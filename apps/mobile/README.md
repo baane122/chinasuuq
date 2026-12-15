@@ -4,8 +4,8 @@ ChinaSuuq Mobile is a React Native/Expo application for the ChinaSuuq logistics 
 
 ## Tech Stack
 
-- **Framework**: Expo SDK 57 (React Native 0.86)
-- **Navigation**: Expo Router v5 + React Navigation v7
+- **Framework**: Expo SDK 58 (React Native 0.88)
+- **Navigation**: Expo Router
 - **State Management**: Zustand v5
 - **Database**: Supabase (PostgreSQL)
 - **Styling**: React Native core + Tailwind-like utilities
@@ -156,6 +156,12 @@ Scan the QR code with Expo Go app.
 eas build --profile development --platform android
 eas build --profile development --platform ios
 ```
+
+### Mac release launcher
+
+On a clean `release/chinasuuq-<version>` branch, run `./Release-ChinaSuuq.command --check` at the repository root to check the existing signed APK and version settings offline. The launcher expects Node 22+, EAS CLI, GitHub SSH or a signed-in GitHub CLI, Java and Android SDK Build Tools.
+
+Double-click `Release-ChinaSuuq.command` to push the release branch, start or resume both EAS builds and download the artifacts to `.build/<version>/`. Complete any Apple signing prompts in Terminal. The launcher checks the Android package, ARM support, certificate, increasing version code and source commit before it replaces the website APK and pushes to `main` without forcing. The Android update can publish while iOS is still building. Rerun after a connection failure to resume. Neither app is submitted to a store.
 
 ### Android APK and iOS release
 
