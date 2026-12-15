@@ -122,7 +122,7 @@ export default function StaffMarketplacesScreen() {
           <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
             <ArrowLeft size={20} color="#111111" />
           </TouchableOpacity>
-          <Text style={styles.title}>Staff Marketplaces</Text>
+          <Text style={styles.title}>{tt("Staff Marketplaces", "Suuqyada Shaqaalaha")}</Text>
           <View style={styles.spacer} />
         </View>
         <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: SPACING.xl }}>
@@ -142,7 +142,38 @@ export default function StaffMarketplacesScreen() {
     );
   }
 
-  if (!isStaff) return null;
+  if (!isStaff) {
+    /* A bare `return null` left a blank white screen. The alert above is
+       dismissible (Android hardware back / tap outside), and once dismissed the
+       user was stranded with no header and no way out. */
+    return (
+      <SafeAreaView style={styles.container} edges={["top"]}>
+        <View style={styles.header}>
+          <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
+            <ArrowLeft size={20} color="#111111" />
+          </TouchableOpacity>
+          <Text style={styles.title}>{tt("Staff Marketplaces", "Suuqyada Shaqaalaha")}</Text>
+          <View style={styles.spacer} />
+        </View>
+        <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: SPACING.xl }}>
+          <Text style={{ fontSize: 15, color: "#374151", textAlign: "center", marginBottom: SPACING.md }}>
+            {tt(
+              "This screen is for staff accounts only. Sign in with a staff account to manage marketplace sessions.",
+              "Shaashaddan waa kuwa shaqaalaha ah oo kaliya. Gal akoon shaqaale si aad u maamusho fadhiga suuqyada."
+            )}
+          </Text>
+          <TouchableOpacity
+            onPress={() => router.replace("/(auth)/login")}
+            style={{ backgroundColor: "#FF5A0A", paddingHorizontal: SPACING.xl, paddingVertical: SPACING.sm, borderRadius: RADIUS.md }}
+          >
+            <Text style={{ color: "#FFFFFF", fontSize: 14, fontWeight: "600" }}>
+              {tt("Sign in", "Gal")}
+            </Text>
+          </TouchableOpacity>
+        </View>
+      </SafeAreaView>
+    );
+  }
 
   return (
     <SafeAreaView style={styles.container} edges={["top"]}>
@@ -151,7 +182,7 @@ export default function StaffMarketplacesScreen() {
         <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
           <ArrowLeft size={20} color="#111111" />
         </TouchableOpacity>
-        <Text style={styles.title}>Staff Marketplaces</Text>
+        <Text style={styles.title}>{tt("Staff Marketplaces", "Suuqyada Shaqaalaha")}</Text>
         <View style={styles.spacer} />
       </View>
 
@@ -159,7 +190,10 @@ export default function StaffMarketplacesScreen() {
       <View style={styles.infoBanner}>
         <Cookie size={16} color="#FF5A0A" />
         <Text style={styles.infoText}>
-          Open each marketplace below, log in inside the webview, then tap "Sync session" in the header to save the cookies.
+          {tt(
+            'Open each marketplace below, log in inside the webview, then tap "Sync session" in the header to save the cookies.',
+            'Fur suuq kasta hoos, kudhex gal webview-ka, kadib taabo "Isku xidh fadhiga" ee madaxa si aad u kaydiso cookies-ka.'
+          )}
         </Text>
       </View>
 

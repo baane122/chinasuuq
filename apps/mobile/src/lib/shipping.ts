@@ -88,6 +88,20 @@ export function getShippingEstimates(
   ];
 }
 
+/** Unsuffixed marketplace values can mean grams or kilograms.
+ * Checkout waits for a measurement when the supplier gave no units. */
+export function knownWeightKg(attributes: Record<string, string>): number | null {
+  for (const key of ["weight_kg", "weight", "重量", "毛重", "净重", "gross_weight", "net_weight"]) {
+    const match = /^(\d+(?:\.\d+)?)\s*(kg|g|千克|克|公斤)?$/i.exec(String(attributes[key] ?? "").trim());
+    if (!match || (!match[2] && key !== "weight_kg")) continue;
+    const amount = Number(match[1]);
+    if (Number.isFinite(amount) && amount > 0) {
+      return /^(g|克)$/i.test(match[2] ?? "") ? amount / 1000 : amount;
+    }
+  }
+  return null;
+}
+
 /**
  * Parse weight from product attributes or description
  * Common patterns: "500g", "1.5kg", "重量: 2kg", "weight: 500g"
@@ -135,7 +149,7 @@ function parseWeightString(value: string): number {
  * that `moq = 1` is the column default rather than a one-piece rule). Use
  * resolveMoq()/moqOrderRules()/describeMoq() there. This copy has no confidence,
  * no provenance and reads the marketing title as if it stated a rule, and it is
- * kept ONLY because src/components/home/ProductCard.tsx still imports it.
+ * kept for older clients.
  * Do not add new callers.
  *
  * Examples:

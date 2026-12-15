@@ -1,3 +1,5 @@
+import { SignInPrompt } from "@/components/ui/SignInPrompt";
+import { ScreenHeader } from "@/components/ui/ScreenHeader";
 import React, { useEffect, useState } from "react";
 import {
   View,
@@ -11,10 +13,8 @@ import {
   Modal,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useRouter } from "expo-router";
 import { Image } from "expo-image";
 import {
-  ArrowLeft,
   CreditCard,
   Check,
   Wallet,
@@ -23,10 +23,10 @@ import {
   X,
 } from "lucide-react-native";
 import * as Haptics from "expo-haptics";
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import { COLORS, SPACING, RADIUS, FONTS } from "@/lib/theme";
 import { useI18n } from "@/lib/i18n";
 import { useAuthStore } from "@/store/auth";
+import { readPaymentPref, writePaymentPref } from "@/lib/prefs";
 import {
   getPaymentsByUser,
   getSavedPaymentMethods,
@@ -35,17 +35,15 @@ import {
   type PaymentRecord,
 } from "@/db/index";
 
-const PAYMENT_IMG = require("../../assets/screens/payment_methods.png");
-
-const PREF_KEY = "chinasuuq-preferred-payment";
+const PAYMENT_IMG = require("../../assets/icons/payment.webp");
 
 const METHODS = [
-  { id: "zaad", name: "ZAAD", desc: "Hormuud Telecom", kind: "mobile_money" },
-  { id: "edahab", name: "Edahab", desc: "Telesom", kind: "mobile_money" },
-  { id: "evc_plus", name: "EVC Plus", desc: "Somtel", kind: "mobile_money" },
-  { id: "premier", name: "Premier Wallet", desc: "Golis / Telesom", kind: "mobile_money" },
-  { id: "sahal", name: "Sahal", desc: "Sahal Bank", kind: "mobile_money" },
-  { id: "bank_transfer", name: "Bank Transfer", desc: "Amana / Dahabshil", kind: "bank" },
+  { id: "zaad", name: "ZAAD", kind: "mobile_money" },
+  { id: "edahab", name: "Edahab", kind: "mobile_money" },
+  { id: "evc_plus", name: "EVC Plus", kind: "mobile_money" },
+  { id: "premier", name: "Premier Wallet", kind: "mobile_money" },
+  { id: "sahal", name: "Sahal", kind: "mobile_money" },
+  { id: "bank_transfer", name: "Bank Transfer", kind: "bank" },
 ];
 
 interface SavedMethod {
@@ -56,13 +54,21 @@ interface SavedMethod {
   is_default: boolean;
 }
 export default function PaymentMethodsScreen() {
+  const owner = useAuthStore((s) => s.user?.id);
+  return <PaymentMethodsContent key={owner ?? "guest"} />;
+}
+
+function PaymentMethodsContent() {
   const { t, locale } = useI18n();
-  const router = useRouter();
   const user = useAuthStore((s) => s.user);
-  const [selected, setSelected] = useState("zaad");
+  const [selected, setSelected] = useState("");
   const [payments, setPayments] = useState<PaymentRecord[]>([]);
+  const [historyFailed, setHistoryFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saved, setSaved] = useState<SavedMethod[]>([]);
+  // A failed read must not render as "no saved methods" — that told a customer
+  // their saved accounts were gone and invited them to add them again.
+  const [savedFailed, setSavedFailed] = useState(false);
   const [modalMethod, setModalMethod] = useState<string | null>(null);
   const [phone, setPhone] = useState("");
   const [saving, setSaving] = useState(false);
@@ -75,30 +81,44 @@ export default function PaymentMethodsScreen() {
       // so one broken read cannot blank the other two.
       const [history, pref, methods] = await Promise.allSettled([
         getPaymentsByUser(user.id),
-        AsyncStorage.getItem(PREF_KEY),
+        readPaymentPref(),
         // Resilient read in db/ — cached methods when the backend is down.
         getSavedPaymentMethods(user.id),
       ]);
       if (history.status === "fulfilled") setPayments(history.value);
-      else console.warn("[payment-methods] payment history load failed", history.reason);
+      else {
+        // Render a failed read as a failure, never as "no payment history".
+        setHistoryFailed(true);
+        console.warn("[payment-methods] payment history load failed", history.reason);
+      }
       if (pref.status === "fulfilled") {
         if (pref.value) setSelected(pref.value);
       } else {
         console.warn("[payment-methods] preferred method read failed", pref.reason);
       }
       if (methods.status === "fulfilled") setSaved(methods.value);
-      else console.warn("[payment-methods] saved methods load failed", methods.reason);
+      else {
+        setSavedFailed(true);
+        console.warn("[payment-methods] saved methods load failed", methods.reason);
+      }
       setLoading(false);
     })();
   }, [user?.id]);
 
   const choose = async (id: string) => {
     Haptics.selectionAsync();
+    const previous = selected;
     setSelected(id);
-    try {
-      await AsyncStorage.setItem(PREF_KEY, id);
-    } catch (e) {
-      console.warn("[payment-methods] default method not persisted", e);
+    const stored = await writePaymentPref(id);
+    if (!stored) {
+      // Keep the highlight on the method the device actually remembered.
+      setSelected(previous);
+      Alert.alert(
+        locale === "en" ? "Not saved" : "Lama kaydin",
+        locale === "en"
+          ? "This device refused to store your preferred method, so checkout will not preselect it."
+          : "Qalabkan wuu diiday inuu kaydiyo habka aad doorbiday, sidaas darteed checkout ma horay u dooran doono."
+      );
     }
   };
 
@@ -109,7 +129,7 @@ export default function PaymentMethodsScreen() {
 
   const saveMethod = async () => {
     if (!user?.id || !modalMethod) return;
-    if (!/^[0-9+\s-]{7,}$/.test(phone.trim())) {
+    if (!/^\+?[0-9\s-]+$/.test(phone.trim()) || phone.replace(/\D/g, "").length < 7) {
       Alert.alert(
         locale === "en" ? "Invalid number" : "Lambarka khaldan",
         locale === "en"
@@ -141,35 +161,48 @@ export default function PaymentMethodsScreen() {
     }
   };
 
-  const removeMethod = async (id: string) => {
+  const removeMethod = (id: string) => {
     if (!user?.id) return;
-    try {
-      // Confirm the delete before touching the list — the old optimistic
-      // filter + empty catch let a refused removal still hide the row.
-      const res = await deleteSavedPaymentMethod(user.id, id);
-      if (!res.ok) {
-        Alert.alert("Error", res.error || "Could not remove payment method.");
-        return;
-      }
-      setSaved((prev) => prev.filter((m) => m.id !== id));
-    } catch (e: any) {
-      Alert.alert("Error", e?.message || "Could not remove payment method.");
-    }
+    // The old comment claimed a confirmation that did not exist: one tap on
+    // the X deleted a saved payment identifier for good. addresses.tsx already
+    // confirms its deletes; this now matches it.
+    Alert.alert(
+      locale === "en" ? "Remove this method?" : "Ma saarayaa habkan?",
+      locale === "en"
+        ? "The saved account number will be deleted from your profile."
+        : "Lambarka akoonka ee kaydsan ayaa laga tirtiri doonaa borofaylkaaga.",
+      [
+        { text: t("common.cancel"), style: "cancel" },
+        {
+          text: t("common.delete"),
+          style: "destructive",
+          onPress: () => {
+            void (async () => {
+              try {
+                const res = await deleteSavedPaymentMethod(user.id, id);
+                if (!res.ok) {
+                  Alert.alert(t("common.error"), res.error || "Could not remove payment method.");
+                  return;
+                }
+                setSaved((prev) => prev.filter((m) => m.id !== id));
+              } catch (e: any) {
+                Alert.alert(t("common.error"), e?.message || "Could not remove payment method.");
+              }
+            })();
+          },
+        },
+      ]
+    );
   };
 
   return (
     <SafeAreaView style={styles.container} edges={["top"]}>
       {/* Header */}
-      <View style={styles.header}>
-        <Pressable style={styles.backButton} onPress={() => router.back()}>
-          <ArrowLeft size={22} color={COLORS.black} />
-        </Pressable>
-        <Text style={styles.headerTitle}>
-          {locale === "en" ? "Payment Methods" : "Hababka Lacag Bixinta"}
-        </Text>
-        <View style={{ width: 40 }} />
-      </View>
+      <ScreenHeader>{locale === "en" ? "Payment Methods" : "Hababka Lacag Bixinta"}</ScreenHeader>
 
+      {!user?.id ? <SignInPrompt image={PAYMENT_IMG}
+        title={locale === "so" ? "Soo gal si aad u maamusho lacag bixinta" : "Sign in to manage payments"}
+        detail={locale === "so" ? "Dooro habka aad lacagta ku bixiso oo eeg lacag bixintaadii hore." : "Save your preferred method and review past payments."} /> :
       <FlatList
         style={{ flex: 1 }}
         contentContainerStyle={{ padding: SPACING.lg, paddingBottom: 80 }}
@@ -198,7 +231,7 @@ export default function PaymentMethodsScreen() {
                     <React.Fragment key={m.id}>
                       {i > 0 && <View style={styles.divider} />}
                       <Pressable
-                        style={styles.methodRow}
+                        style={styles.methodRow} accessibilityRole="radio" accessibilityState={{ checked: isSel }}
                         onPress={() => choose(m.id)}
                       >
                         <View style={styles.methodIconWrap}>
@@ -210,7 +243,9 @@ export default function PaymentMethodsScreen() {
                         </View>
                         <View style={{ flex: 1 }}>
                           <Text style={styles.methodName}>{m.name}</Text>
-                          <Text style={styles.methodDesc}>{m.desc}</Text>
+                          <Text style={styles.methodDesc}>{m.kind === "bank"
+                            ? (locale === "en" ? "Direct deposit" : "Lacag dhigasho bangi")
+                            : (locale === "en" ? "Mobile money" : "Lacagta taleefanka")}</Text>
                         </View>
                         <View style={[styles.radio, isSel && styles.radioSelected]}>
                           {isSel && <Check size={13} color={COLORS.white} />}
@@ -226,7 +261,13 @@ export default function PaymentMethodsScreen() {
             return (
               <View style={styles.card}>
                 <Text style={styles.sectionTitle}>{item.title}</Text>
-                {saved.length === 0 ? (
+                {savedFailed ? (
+                  <Text style={[styles.emptyText, { color: COLORS.error }]}>
+                    {locale === "en"
+                      ? "Your saved accounts could not be loaded — this is a connection problem, not an empty list. Reopen this screen to try again."
+                      : "Akoonadaada la keydiyay lama soo qaadan karin — waa dhibaato xiriir, ma aha liis madhan. Dib u fur shaashaddan si aad mar kale isku daydo."}
+                  </Text>
+                ) : saved.length === 0 ? (
                   <Text style={styles.emptyText}>
                     {locale === "en"
                       ? "Add a mobile money or bank account below for faster checkout."
@@ -252,7 +293,15 @@ export default function PaymentMethodsScreen() {
                             </Text>
                             <Text style={styles.methodDesc}>{m.identifier}</Text>
                           </View>
-                          <Pressable hitSlop={8} onPress={() => removeMethod(m.id)}>
+                          <Pressable
+                            hitSlop={12}
+                            onPress={() => removeMethod(m.id)}
+                            accessibilityRole="button"
+                            accessibilityLabel={
+                              locale === "en" ? "Remove saved account" : "Ka saar akoonka kaydsan"
+                            }
+                            style={{ width: 32, height: 32, alignItems: "center", justifyContent: "center" }}
+                          >
                             <X size={16} color={COLORS.textMuted} />
                           </Pressable>
                         </View>
@@ -282,9 +331,13 @@ export default function PaymentMethodsScreen() {
                 <ActivityIndicator color={COLORS.primary} style={{ marginVertical: 20 }} />
               ) : payments.length === 0 ? (
                 <Text style={styles.emptyText}>
-                  {locale === "en"
-                    ? "No payment history yet. Payments appear after you place orders."
-                    : "Wali taariikh lacag bixin ma jiro."}
+                  {historyFailed
+                    ? locale === "en"
+                      ? "Could not load your payment history. This is a connection problem, not an empty history."
+                      : "Lama soo qaadan karin taariikhda lacag bixintaada. Waa dhibaato xiriir, maaha taariikh madhan."
+                    : locale === "en"
+                      ? "No payment history yet. Payments appear after you place orders."
+                      : "Wali taariikh lacag bixin ma jiro."}
                 </Text>
               ) : (
                 payments.map((p, i) => (
@@ -308,10 +361,10 @@ export default function PaymentMethodsScreen() {
             </View>
           );
         }}
-      />
+      />}
 
       {/* Add method modal */}
-      <Modal visible={!!modalMethod} animationType="slide" transparent>
+      <Modal onRequestClose={() => setModalMethod(null)} visible={!!modalMethod} animationType="slide" transparent>
         <View style={styles.modalBackdrop}>
           <View style={styles.modalSheet}>
             <View style={styles.modalHeader}>
@@ -366,19 +419,7 @@ export default function PaymentMethodsScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.warmWhite },
   heroWrap: { alignItems: "center", marginBottom: SPACING.sm },
-  heroImg: { width: 220, height: 150 },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: SPACING.lg,
-    paddingVertical: SPACING.md,
-    backgroundColor: COLORS.white,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.border,
-  },
-  backButton: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center" },
-  headerTitle: { fontSize: 17, fontFamily: FONTS.semibold, color: COLORS.black },
+  heroImg: { width: 96, height: 96 },
   card: {
     backgroundColor: COLORS.white,
     borderRadius: RADIUS.lg,

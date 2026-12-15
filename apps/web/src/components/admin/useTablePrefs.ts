@@ -53,11 +53,20 @@ export interface TablePreferenceApi {
   headClassName: string;
 }
 
-/** Parse one table's stored preferences, tolerating anything corrupt. */
-function readPrefs(tableId: string): TablePrefs {
+// React compares snapshots with Object.is. Returning a freshly parsed object
+// here would make unchanged settings look like another store update on every
+// render, including immediately after an operator changes density or columns.
+function readSnapshot(tableId: string): string | null {
   try {
-    const raw = window.localStorage.getItem(storageKey(tableId));
-    if (!raw) return DEFAULTS;
+    return window.localStorage.getItem(storageKey(tableId));
+  } catch {
+    return null;
+  }
+}
+
+function parsePrefs(raw: string | null): TablePrefs {
+  if (!raw) return DEFAULTS;
+  try {
     const parsed = JSON.parse(raw) as Partial<TablePrefs>;
     return {
       density: parsed.density === "compact" ? "compact" : "comfortable",
@@ -92,11 +101,12 @@ export function useTablePrefs(tableId: string): TablePreferenceApi {
    * `ready` distinguishes "this is the stored value" from "this is the
    * server-render default" — some screens use it to hold off column-dependent
    * decisions until the real preferences have landed. */
-  const prefs = useSyncExternalStore(
+  const raw = useSyncExternalStore(
     subscribePrefs,
-    () => readPrefs(tableId),
-    () => DEFAULTS
+    () => readSnapshot(tableId),
+    () => null
   );
+  const prefs = useMemo(() => parsePrefs(raw), [raw]);
   const ready = useSyncExternalStore(
     subscribePrefs,
     () => true, // on the client the read above is already the stored value

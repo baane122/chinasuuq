@@ -45,25 +45,6 @@
     "askTitle": "Ask about this product on WhatsApp",
     "photos": "photos"
   },
-  "trending": {
-    "title": "Trending this week",
-    "subtitle": "What customers in Somalia are viewing and adding",
-    "window": "Last {days} days",
-    "refreshTip": "Re-read the live ranking",
-    "selectedForYou": "Selected for you",
-    "byViews": "Trending by views",
-    "byViewsCount": "{n} views & carts this week",
-    "bestseller": "Most sold in China",
-    "bestsellerOn": "Most sold on {marketplace}",
-    "pinnedNote": "Featured products are picked by our team, not ranked by traffic.",
-    "behaviourNote": "The rest is ranked by real views, searches and carts from the last {days} days.",
-    "cacheServed": "Showing the last shelf we saved on this device.",
-    "cacheStale": "This shelf is older than 10 minutes.",
-    "emptyTitle": "Nothing is trending yet",
-    "emptyBody": "No views or carts have been recorded in this window, and no product is featured right now.",
-    "unavailable": "We could not reach the catalogue.",
-    "getTheApp": "Get the app to browse everything"
-  },
   "categories": {
     "title": "Browse by Category",
     "subtitle": "Find exactly what you need from thousands of product categories",
@@ -261,7 +242,7 @@
   },
   "quote": {
     "title": "Get a Free Quote",
-    "subtitle": "Paste a product link from any Chinese marketplace — or just tell us what you need. Our sourcing agent replies with a USD quote on WhatsApp, usually within 24 hours.",
+    "subtitle": "Tell us what you need and where to deliver it. We’ll send a price in US dollars on WhatsApp, usually within 24 hours.",
     "urlLabel": "Product link (optional)",
     "marketplace": "Marketplace",
     "notSure": "Not sure yet",
@@ -269,7 +250,7 @@
     "detected": "Detected from link:",
     "quantity": "Quantity",
     "descLabel": "What are you looking for?",
-    "descPlaceholder": "e.g. Women's summer dresses, sizes M–XL, about 50 pieces. Share colors, sizes, or a photo description…",
+    "descPlaceholder": "For example, 50 cotton shirts in blue, sizes M to XL.",
     "city": "Delivery city",
     "name": "Your name",
     "phone": "WhatsApp number",
@@ -285,6 +266,8 @@
     "errDescription": "Please describe what you're looking for (at least 10 characters).",
     "errContact": "Please add your name and WhatsApp number so we can reply.",
     "soNote": "Waxaan kala hadalnaa af-Soomaali oo English.",
-    "subtitleShort": "Paste any China marketplace link — we source it, quote in USD, and ship to Somalia."
+    "subtitleShort": "Describe what you need for a quote in US dollars.",
+    "errUrl": "Use a product link starting with https:// or http://",
+    "errSubmit": "We couldn’t confirm your request. Check your connection and try again."
   }
 }

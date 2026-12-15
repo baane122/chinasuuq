@@ -157,26 +157,20 @@ eas build --profile development --platform android
 eas build --profile development --platform ios
 ```
 
-### Preview Build (Internal Testing)
+### Android APK and iOS release
+
+Run these commands from `apps/mobile` with an authenticated EAS CLI. The APK uses the existing Android signing key. The IPA requires Apple distribution credentials for `com.chinasuuq.app`. EAS increments the internal build numbers independently of the version in `app.json`.
 
 ```bash
-# Build for internal testing
-eas build --profile preview --platform android
-eas build --profile preview --platform ios
+eas build --platform android --profile preview
+eas build --platform ios --profile production
 ```
 
-### Production Build (App Store / Play Store)
+With GitHub linked to the Expo project, run `eas workflow:run mobile-release.yml` to build both without submitting them. Use the separate manual `production.yml` workflow only when ready to submit both apps to the stores.
 
-```bash
-# Android (APK for testing)
-eas build --profile production --platform android
+For an iOS Simulator build without Apple signing, run `eas build --platform ios --profile ios-simulator`. This release build runs without Metro on a Mac and cannot be installed on an iPhone.
 
-# Android (AAB for Google Play)
-eas build --profile production --platform android --auto-submit
-
-# iOS (IPA for App Store)
-eas build --profile production --platform ios --auto-submit
-```
+For a Google Play bundle, run `eas build --platform android --profile production`.
 
 ### Submit to Stores
 

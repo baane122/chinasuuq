@@ -3,7 +3,7 @@ import { View, Text, StyleSheet, TouchableOpacity, Linking } from "react-native"
 import { Image } from "expo-image";
 import { COLORS, SPACING, RADIUS, FONTS, WHATSAPP_LINK } from "@/lib/theme";
 
-const WA_ICON = require("../../../assets/brand/whatsapp.png");
+const WA_ICON = require("../../../assets/brand/whatsapp.webp");
 
 export function WhatsAppCard() {
   return (

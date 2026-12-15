@@ -17,7 +17,7 @@ export default function StepIndicator({ steps, currentStep }: StepIndicatorProps
 
         return (
           <React.Fragment key={i}>
-            <View style={styles.stepWrapper}>
+            <View accessible accessibilityLabel={`${i + 1}. ${label}`} accessibilityState={{ selected: isActive }} style={styles.stepWrapper}>
               <View
                 style={[
                   styles.circle,
@@ -44,7 +44,7 @@ export default function StepIndicator({ steps, currentStep }: StepIndicatorProps
                   isCompleted && styles.labelCompleted,
                   isActive && styles.labelActive,
                 ]}
-                numberOfLines={1}
+                numberOfLines={2}
               >
                 {label}
               </Text>
@@ -69,8 +69,8 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "flex-start",
     justifyContent: "center",
-    paddingVertical: SPACING.xl,
-    paddingHorizontal: SPACING.lg,
+    paddingVertical: SPACING.md,
+    paddingHorizontal: SPACING.sm,
     backgroundColor: COLORS.white,
   },
   stepWrapper: {
@@ -106,7 +106,7 @@ const styles = StyleSheet.create({
   label: {
     fontSize: 11,
     fontFamily: FONTS.medium,
-    color: COLORS.gray400,
+    color: COLORS.textSecondary,
     marginTop: SPACING.xs,
     textAlign: "center",
   },
@@ -118,11 +118,11 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.semibold,
   },
   connector: {
-    flex: 0.5,
+    width: 8,
     height: 2,
     backgroundColor: COLORS.gray200,
     marginTop: 15,
-    marginHorizontal: SPACING.xs,
+    marginHorizontal: 1,
   },
   connectorCompleted: {
     backgroundColor: COLORS.primary,

@@ -31,11 +31,14 @@ const MAX_BATCH = 40;
 /** A single string longer than this is not sent at all (it maps to itself). */
 const MAX_CHARS = 2000;
 /**
- * gtx is a GET: the whole batch rides in the query string. 40 x 2000-char
- * strings would be an ~80 KB URL the endpoint refuses, so a batch is cut at the
- * item cap AND at this joined-character budget.
+ * gtx is a GET: the whole batch rides in the query string. A 4500-CHARACTER
+ * budget is not a 4500-BYTE budget — one Chinese character percent-encodes to
+ * 9 bytes, so 40 x 2000 CJK strings still produced a 700 KB URL. Budget the
+ * ENCODED query instead, and never put a single string on the wire whose own
+ * encoding exceeds it (there is nothing to split it on safely here).
  */
-const MAX_BATCH_CHARS = 4500;
+const MAX_BATCH_ENCODED = 6000;
+const encodedCost = (text: string): number => encodeURIComponent(text).length + BATCH_DELIMITER.length;
 
 const GTX_ENDPOINT = "https://translate.googleapis.com/translate_a/single";
 /** One socket attempt. The device is on the customer's network, not ours. */
@@ -506,16 +509,16 @@ function requestBatch(batch: string[], tl: string): Promise<string[] | null> {
 function planBatches(items: string[]): string[][] {
   const batches: string[][] = [];
   let current: string[] = [];
-  let chars = 0;
+  let encoded = 0;
   for (const text of items) {
-    const cost = text.length + BATCH_DELIMITER.length;
-    if (current.length > 0 && (current.length >= MAX_BATCH || chars + cost > MAX_BATCH_CHARS)) {
+    const cost = encodedCost(text);
+    if (current.length > 0 && (current.length >= MAX_BATCH || encoded + cost > MAX_BATCH_ENCODED)) {
       batches.push(current);
       current = [];
-      chars = 0;
+      encoded = 0;
     }
     current.push(text);
-    chars += cost;
+    encoded += cost;
   }
   if (current.length > 0) batches.push(current);
   return batches;
@@ -560,9 +563,10 @@ async function resolveLanguage(
       if (writeAs !== fetchLang) remember(cacheKey(writeAs, text), hit);
       continue;
     }
-    if (text.length > MAX_CHARS) {
+    if (text.length > MAX_CHARS || encodedCost(text) > MAX_BATCH_ENCODED) {
       // The endpoint would refuse it (and the URL would be absurd). Not a
-      // failure — this string is simply served as-is.
+      // failure — this string is simply served as-is. The WebView's collector
+      // only sends short product/listing fragments, so this is a safety net.
       out[text] = text;
       continue;
     }

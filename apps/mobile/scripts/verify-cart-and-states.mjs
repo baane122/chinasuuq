@@ -72,6 +72,7 @@ const shippingSource = shippingOriginal.replace(
 
 const cartPath = join(TMP, "cart.ts");
 const shippingPath = join(TMP, "shipping.ts");
+const utilsPath = join(ROOT, "src/lib/utils.ts");
 writeFileSync(cartPath, cartSource);
 writeFileSync(shippingPath, shippingSource);
 
@@ -242,6 +243,21 @@ await check("the same scope twice is a no-op, so a re-render cannot blank the ba
 });
 
 // ── 2. the three money numbers describe ONE moment ───────────────────────────
+await check("the same options merge in any order, while different stores or variants stay separate", async () => {
+  const { mod } = await freshCart();
+  const { addItem } = mod.useCartStore.getState();
+  addItem(product({ marketplace: "1688" }), 3, { Color: "Navy", Size: "M" });
+  addItem(product({ marketplace: "1688", title_english: "Current title" }), 2, { Size: "M", Color: "Navy" });
+  addItem(product({ marketplace: "taobao" }), 1, { Color: "Navy", Size: "M" });
+  addItem(product({ marketplace: "1688" }), 1, { Color: "Sand", Size: "M" });
+  const lines = mod.useCartStore.getState().items;
+  assert.deepEqual(lines.map(line => line.quantity), [5, 1, 1]);
+  assert.equal(lines[0].product.title_english, "Current title");
+  assert.equal(mod.describeCartOptions(lines[0]), "Color: Navy · Size: M");
+  assert.equal(mod.describeCartOptions({ variant: { name: "XL" } }), "XL");
+  assert.match(read("app/cart/checkout.tsx"), /variant: describeCartOptions\(it\)/);
+});
+
 await check("a re-add restamps CNY, USD and the rate together (no max, no stale rate)", async () => {
   const { mod } = await freshCart();
   fxRate = 7;
@@ -272,6 +288,16 @@ let shipping;
 await check("shipping.ts loads with the FX store stubbed", async () => {
   shipping = await import(pathToFileURL(shippingPath).href);
   assert.equal(typeof shipping.getShippingEstimates, "function");
+});
+
+await check("freight uses the listed units and waits for unknown weights", async () => {
+  assert.equal(shipping.knownWeightKg({ weight: "500g" }), 0.5);
+  assert.equal(shipping.knownWeightKg({ weight: "200 克" }), 0.2);
+  assert.equal(shipping.knownWeightKg({ weight: "1.2 kg" }), 1.2);
+  assert.equal(shipping.knownWeightKg({ weight_kg: 3 }), 3);
+  assert.equal(shipping.knownWeightKg({ weight: "400" }), null);
+  assert.equal(shipping.knownWeightKg({ weight: "1-3kg" }), null);
+  assert.equal(shipping.knownWeightKg({}), null);
 });
 
 await check("air and sea are different numbers for the same weight", async () => {
@@ -313,6 +339,10 @@ const addressesText = read("app/profile/addresses.tsx");
 const addAddressText = read("app/profile/add-address.tsx");
 const boundaryText = read("src/components/ui/ErrorBoundary.tsx");
 const dbText = read("src/db/index.ts");
+const emptyCartText = read("src/components/cart/EmptyCart.tsx");
+const cartScreenText = read("app/cart/index.tsx");
+const enDict = JSON.parse(read("src/i18n/en.json"));
+const soDict = JSON.parse(read("src/i18n/so.json"));
 
 await check("checkout quotes each freight card its own price", async () => {
   assert.match(checkoutText, /const shippingQuotes = useMemo\(/, "both methods must be computed per cart");
@@ -321,6 +351,35 @@ await check("checkout quotes each freight card its own price", async () => {
   const airAt = checkoutText.indexOf("shippingQuotes.air");
   const seaAt = checkoutText.indexOf("shippingQuotes.sea");
   assert.ok(airAt !== seaAt, "one card per value, never the same variable twice");
+});
+
+await check("empty-cart translation keys resolve in both dictionaries", async () => {
+  const keys = [...emptyCartText.matchAll(/t\("(cart\.[^"]+)"\)/g)].map((m) => m[1]);
+  assert.ok(keys.length >= 3, `expected the title, subtitle and CTA keys, saw ${keys.join(", ")}`);
+  for (const key of keys) {
+    const leaf = key.slice("cart.".length);
+    assert.ok(typeof enDict.cart?.[leaf] === "string", `EN dictionary is missing ${key}`);
+    assert.ok(typeof soDict.cart?.[leaf] === "string", `SO dictionary is missing ${key}`);
+  }
+});
+
+await check("the cart WhatsApp handoff carries the real basket", async () => {
+  const utils = await import(pathToFileURL(utilsPath).href);
+  const msg = utils.buildCartOrderMessage(
+    [
+      { title: "Steel pot", quantity: 2, priceUsd: 10 },
+      { title: "Glass set", quantity: 1, priceUsd: 7 },
+    ],
+    27
+  );
+  assert.match(msg, /Steel pot x2 — \$20\.00/);
+  assert.match(msg, /Glass set x1 — \$7\.00/);
+  assert.match(msg, /Total: \$27\.00/);
+  assert.match(
+    cartScreenText,
+    /whatsappOrderLink\(whatsappMessage\)/,
+    "the cart screen must pass the composed message, not the blank template"
+  );
 });
 
 await check("a failed order lookup is not drawn as a missing order", async () => {

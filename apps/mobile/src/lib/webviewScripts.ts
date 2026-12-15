@@ -24,6 +24,9 @@ import { RISK_INSIDE_FN } from "./webviewScripts.risk";
 //   posts a JSON message back to RN via postMessage({type:"CAPTURE",payload})
 // ---------------------------------------------------------------------------
 export const PRODUCT_CAPTURE_SCRIPT = `(function () {
+  // PERF: the scraper is a named function so a SPA route can re-run it with a
+  // short hook instead of pushing this 10KB script across the bridge again.
+  function run() {
   // Run-once guard (per document+href): the app re-injects the full suite on
   // every onLoadEnd AND every SPA NAV ping; without this each ping re-ran the
   // whole scrape (title selectors, price regexes over 20k chars of innerText,
@@ -227,6 +230,13 @@ export const PRODUCT_CAPTURE_SCRIPT = `(function () {
     window.ReactNativeWebView && window.ReactNativeWebView.postMessage(JSON.stringify({ type: "CAPTURE", payload: {}, error: String(e) }));
   }
   return true;
+  }
+
+  window.__csCaptureRun = function (force) {
+    try { if (force) window.__csCapForce = location.href; } catch (e) {}
+    return run();
+  };
+  return run();
 })(); true;`;
 
 // ---------------------------------------------------------------------------
@@ -344,6 +354,9 @@ export const NAV_WATCH_SCRIPT = `(function () {
 //   We hide only elements explicitly named as bottom/tab navigation.
 // ---------------------------------------------------------------------------
 export const HIDE_MARKET_NAV_SCRIPT = `(function () {
+  // PERF: the sweep is named so a SPA route can re-arm the cheap selector pass
+  // with a short hook instead of pushing this 9.7KB script across the bridge.
+  function install() {
   // Install-once guard (per document+href): every re-inject on the SAME page
   // used to re-run the full three-pass DOM sweep (querySelectorAll over 40+
   // selectors, plus a getComputedStyle loop over every div/section/footer).
@@ -524,15 +537,27 @@ export const HIDE_MARKET_NAV_SCRIPT = `(function () {
     function runDeep() { return deepSweep(); }
 
     if (window.__cs) {
-      // Fast, cheap selector pass on mutations; the full document walk runs on
-      // a slower cadence and backs off / stops once the page stops producing
-      // chrome. Previously both ran on every 250ms mutation burst forever.
-      window.__cs.add("marketNav", { every: 700, maxEvery: 5000, idleStop: 6, watches: true, fn: function () {
-        var h = 0;
-        try { h += runPass1(); } catch (e) {}
-        try { h += runDeep(); } catch (e) {}
-        return h;
-      } });
+      // PERF: pass 1 is selector-driven and cheap, so it stays mutation-aware.
+      // The deep sweep walks a/div/li/span/button and calls getComputedStyle
+      // on every shell — that must NOT wake on each 300ms mutation burst of a
+      // live product page. Give it its own slow task that backs off and
+      // retires; a real SPA route re-arms both through the hook below.
+      window.__cs.add("marketNav", {
+        every: 700, maxEvery: 4000, idleStop: 6, watches: true,
+        fn: function () {
+          var h = 0;
+          try { h += runPass1(); } catch (e) {}
+          return h;
+        }
+      });
+      window.__cs.add("marketNavDeep", {
+        every: 1800, maxEvery: 7000, idleStop: 4, watches: false,
+        fn: function () {
+          var h = 0;
+          try { h += runDeep(); } catch (e) {}
+          return h;
+        }
+      });
       setTimeout(runPass1, 0);
       return true;
     }
@@ -549,5 +574,15 @@ export const HIDE_MARKET_NAV_SCRIPT = `(function () {
     }
     return true;
   } catch (e) { return true; }
+  }
+
+  // Cheap SPA re-arm. The real navigation already changed location.href, so
+  // clearing the per-href guard lets the selector pass re-hide the new page's
+  // own bottom bar without re-sending this script.
+  window.__csHideNavRun = function () {
+    try { window.__csHideNavHref = ""; } catch (e) {}
+    return install();
+  };
+  return install();
 })(); true;`;
 

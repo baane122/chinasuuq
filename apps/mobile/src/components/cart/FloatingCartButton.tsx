@@ -1,5 +1,6 @@
 import React from "react";
 import { View, Text, TouchableOpacity, StyleSheet } from "react-native";
+import { useI18n } from "@/lib/i18n";
 import { useRouter } from "expo-router";
 import * as Haptics from "expo-haptics";
 import { ShoppingCart } from "lucide-react-native";
@@ -13,12 +14,14 @@ import { useCartStore } from "@/store/cart";
  */
 export function FloatingCartButton() {
   const router = useRouter();
+  const { t } = useI18n();
   const count = useCartStore((s) => s.items.reduce((sum, i) => sum + i.quantity, 0));
 
   if (count <= 0) return null;
 
   return (
     <TouchableOpacity
+      accessibilityRole="button" accessibilityLabel={t("nav.cart") + " " + count}
       style={styles.fab}
       activeOpacity={0.85}
       onPress={() => {
@@ -26,11 +29,11 @@ export function FloatingCartButton() {
         router.push("/cart");
       }}
     >
-      <ShoppingCart size={22} color={COLORS.white} strokeWidth={2.2} />
+      <ShoppingCart size={22} color={COLORS.black} strokeWidth={2.2} />
       <View style={styles.badge}>
         <Text style={styles.badgeText}>{count > 99 ? "99+" : count}</Text>
       </View>
-      <Text style={styles.label}>Cart</Text>
+      <Text style={styles.label}>{t("nav.cart")}</Text>
     </TouchableOpacity>
   );
 }
@@ -39,7 +42,7 @@ const styles = StyleSheet.create({
   fab: {
     position: "absolute",
     right: SPACING.lg,
-    bottom: 96, // sits above the tab bar
+    bottom: 16,
     minWidth: 56,
     height: 56,
     borderRadius: 28,
@@ -77,6 +80,6 @@ const styles = StyleSheet.create({
   label: {
     fontSize: 13,
     fontFamily: FONTS.bold,
-    color: COLORS.white,
+    color: COLORS.black,
   },
 });

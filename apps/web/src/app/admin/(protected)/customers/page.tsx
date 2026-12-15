@@ -1,5 +1,7 @@
 "use client";
 
+import { StatusBadge } from "@/components/admin/StatusBadge";
+
 import { useLoaderEffect } from "@/lib/useLoaderEffect";
 /**
  * Customers list.
@@ -15,8 +17,9 @@ import { useLoaderEffect } from "@/lib/useLoaderEffect";
  *     from admin_customers_view / admin_orders_view / admin_order_items_view.
  *     The old panel matched orders to customers by name/phone string, which
  *     silently mixed up everyone who shares a name; the drawer joins on the
- *     real `orders.profile_id`. Staff notes are kept — they live in this
- *     browser (localStorage) and are passed to the drawer as its footer.
+ *     real `orders.profile_id`. Staff notes live in public.customer_notes
+ *     (staff-only RLS), so they are shared between devices and attributed to
+ *     their author, and they are passed to the drawer as its footer.
  *
  * Colours: only the tokens in globals.css (brand/dark/warm scales + the flat
  * success, warning, error, info tokens used as `bg-warning/10`, never
@@ -26,15 +29,16 @@ import { useLoaderEffect } from "@/lib/useLoaderEffect";
 import { Suspense, useCallback, useMemo, useState } from "react";
 import {
   Users, X, MapPin, Save, MessageSquare, Package, DollarSign,
-  CalendarDays, Download, Filter, User as UserIcon, RotateCcw, Plus, Trash2, Pencil,
-  LogOut,
+  CalendarDays, Download, Filter, User as UserIcon, RotateCcw, Plus, Power, Pencil,
+  LogOut, Loader2,
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import {
+  adminErrorMessage,
   listCustomers,
   createCustomer,
   updateCustomer,
-  deleteCustomer,
+  setCustomerAccess,
   type AdminCustomerRow,
 } from "@/lib/admin/supabase-data";
 import { motion, AnimatePresence } from "framer-motion";
@@ -68,19 +72,22 @@ const CUSTOMER_COLUMNS: { key: string; label: string }[] = [
   { key: "orders", label: "Orders" },
   { key: "spent", label: "Spent" },
   { key: "joined", label: "Joined" },
-  { key: "notes", label: "Notes (this device)" },
+  { key: "notes", label: "Staff notes" },
 ];
 
 /** listCustomers reads the newest 500 profiles — never claim more than that. */
 const LOAD_CAP = 500;
 
 interface CustomerNote {
+  id: string;
   text: string;
   author: string;
+  /** null for notes written by a since-deleted staff account. */
+  authorId: string | null;
   timestamp: string;
+  /** True when the signed-in admin may delete this note (own note, or super_admin). */
+  deletable: boolean;
 }
-
-const NOTES_KEY = "chinasuuq_customer_notes";
 
 export default function CustomersPage() {
   // useSearchParams() in a statically prerendered page must be inside a
@@ -129,9 +136,16 @@ function CustomersPageContent() {
     joinedAt?: string | null;
   } | null>(null);
 
-  // Staff notes (this browser only — there is no notes table behind them)
+  // Staff notes, read from public.customer_notes. Loaded for the whole roster in
+  // one query (it is capped at LOAD_CAP customers) so the table column can show
+  // a count per row without a request per row.
   const [notes, setNotes] = useState<Record<string, CustomerNote[]>>({});
+  const [notesError, setNotesError] = useState<string | null>(null);
+  const [savingNote, setSavingNote] = useState(false);
   const [newNote, setNewNote] = useState("");
+  /* Deletion is gated server-side by RLS (own note, or super_admin); mirroring
+   * that here only decides whether to show the button. */
+  const [viewer, setViewer] = useState<{ id: string | null; isSuperAdmin: boolean }>({ id: null, isSuperAdmin: false });
 
   const uniqueCities = useMemo(() => {
     const cities = new Set<string>();
@@ -154,17 +168,73 @@ function CustomersPageContent() {
 
   useLoaderEffect(() => load(committedSearch), [committedSearch, load, liveVersion]);
 
-  /* Notes are a browser-only convenience (there is no notes table), so they are
-   * hydrated once on mount. Reading localStorage during render would break
-   * hydration: the static export prerenders this page with an empty map. */
-  useLoaderEffect(() => {
-    try {
-      const stored = localStorage.getItem(NOTES_KEY);
-      if (stored) setNotes(JSON.parse(stored));
-    } catch {
-      // Corrupt notes must not break the list.
+  /* Notes come from public.customer_notes (staff-only, RLS-gated). Loaded after
+   * the roster so the set of customer ids is known. A failed notes read is
+   * reported, NOT rendered as "no notes": losing a colleague's note from the
+   * view is a data-integrity claim the page must not make. */
+  const loadNotes = useCallback(async () => {
+    const { data: auth } = await supabase.auth.getUser();
+    const me = auth?.user?.id ?? null;
+    let isSuperAdmin = false;
+    if (me) {
+      const { data: prof } = await supabase
+        .from("profiles")
+        .select("role")
+        .eq("id", me)
+        .maybeSingle();
+      isSuperAdmin = (prof as { role?: string } | null)?.role === "super_admin";
     }
+    setViewer({ id: me, isSuperAdmin });
+
+    const { data, error: readErr } = await supabase
+      .from("customer_notes")
+      .select("id, customer_id, body, author_id, created_at")
+      .order("created_at", { ascending: false })
+      .limit(2000);
+    if (readErr) {
+      setNotesError(readErr.message || "Could not load customer notes.");
+      setNotes({});
+      return;
+    }
+    setNotesError(null);
+    const rows = (data || []) as {
+      id: string; customer_id: string; body: string;
+      author_id: string | null; created_at: string;
+    }[];
+    // Resolve author names in one batched read; an unreadable profile falls back
+    // to the id prefix rather than hiding the note.
+    const authorIds = [...new Set(rows.map((r) => r.author_id).filter(Boolean) as string[])];
+    const nameById = new Map<string, string>();
+    if (authorIds.length) {
+      const { data: profs } = await supabase
+        .from("profiles")
+        .select("id, full_name")
+        .in("id", authorIds);
+      for (const p of (profs || []) as { id: string; full_name: string | null }[]) {
+        if (p.full_name) nameById.set(p.id, p.full_name);
+      }
+    }
+    const map: Record<string, CustomerNote[]> = {};
+    for (const r of rows) {
+      (map[r.customer_id] ||= []).push({
+        id: r.id,
+        text: r.body,
+        author: r.author_id
+          ? nameById.get(r.author_id) || `${r.author_id.slice(0, 8)}…`
+          : "deleted staff account",
+        authorId: r.author_id,
+        timestamp: r.created_at,
+        deletable: isSuperAdmin || (!!me && r.author_id === me),
+      });
+    }
+    setNotes(map);
   }, []);
+
+  /* customer_notes is not in the realtime publication, so this reads once and
+   * the add/delete handlers keep the local map in step. */
+  useLoaderEffect(() => {
+    loadNotes();
+  }, [loadNotes]);
 
   /* ── Filtered (client-side refinements over the loaded page) ──── */
 
@@ -210,33 +280,64 @@ function CustomersPageContent() {
 
   /* ── Notes ───────────────────────────────────────────────────── */
 
-  const saveNotes = useCallback(
-    (customerId: string, updated: CustomerNote[]) => {
-      const next = { ...notes, [customerId]: updated };
-      setNotes(next);
-      try {
-        localStorage.setItem(NOTES_KEY, JSON.stringify(next));
-      } catch {
-        toastError("Could not save the note in this browser");
-      }
-    },
-    [notes, toastError]
-  );
-
-  const handleAddNote = () => {
-    if (!selected || !newNote.trim()) return;
-    const note: CustomerNote = {
-      text: newNote.trim(),
-      author: "Admin",
-      timestamp: new Date().toISOString(),
-    };
-    saveNotes(selected.id, [note, ...(notes[selected.id] || [])]);
+  const handleAddNote = async () => {
+    if (!selected || !newNote.trim() || savingNote) return;
+    setSavingNote(true);
+    const body = newNote.trim();
+    const { data, error: writeErr } = await supabase
+      .from("customer_notes")
+      .insert({ customer_id: selected.id, body })
+      .select("id, customer_id, body, author_id, created_at")
+      .single();
+    setSavingNote(false);
+    if (writeErr || !data) {
+      toastError(
+        writeErr?.message
+          ? `Could not save the note: ${writeErr.message}`
+          : "Could not save the note — the server returned no row."
+      );
+      return;
+    }
+    const row = data as { id: string; customer_id: string; body: string; author_id: string | null; created_at: string };
+    setNotes((prev) => ({
+      ...prev,
+      [row.customer_id]: [
+        {
+          id: row.id,
+          text: row.body,
+          author: viewer.id && row.author_id === viewer.id ? "You" : row.author_id?.slice(0, 8) || "you",
+          authorId: row.author_id,
+          timestamp: row.created_at,
+          deletable: true,
+        },
+        ...(prev[row.customer_id] || []),
+      ],
+    }));
     setNewNote("");
-    success("Note added");
+    success("Note saved — visible to every staff member.");
   };
 
-  const handleDeleteNote = (customerId: string, idx: number) => {
-    saveNotes(customerId, (notes[customerId] || []).filter((_, i) => i !== idx));
+  const handleDeleteNote = async (customerId: string, note: CustomerNote) => {
+    const { data, error: delErr } = await supabase
+      .from("customer_notes")
+      .delete()
+      .eq("id", note.id)
+      .select("id");
+    if (delErr) {
+      toastError(`Could not delete the note: ${delErr.message}`);
+      return;
+    }
+    // RLS denial answers 204 with no rows and no error — do not claim a delete
+    // that did not happen.
+    if (!data || data.length === 0) {
+      toastError("That note was not deleted — only its author or a super admin may remove it.");
+      return;
+    }
+    setNotes((prev) => ({
+      ...prev,
+      [customerId]: (prev[customerId] || []).filter((n) => n.id !== note.id),
+    }));
+    success("Note deleted");
   };
 
   const selectedNotes = selected ? notes[selected.id] || [] : [];
@@ -276,7 +377,7 @@ function CustomersPageContent() {
   const [panelOpen, setPanelOpen] = useState(false);
   const [editingCustomer, setEditingCustomer] = useState<AdminCustomerRow | null>(null);
   const [saving, setSaving] = useState(false);
-  const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
+  const [accessTarget, setAccessTarget] = useState<AdminCustomerRow | null>(null);
   const [deleting, setDeleting] = useState(false);
 
   interface CustomerForm {
@@ -359,7 +460,7 @@ function CustomersPageContent() {
       setForm(emptyForm);
       load(committedSearch);
     } catch (e) {
-      toastError(e instanceof Error ? e.message : "Failed to save customer");
+      toastError(adminErrorMessage(e, "Failed to save customer"));
     } finally {
       setSaving(false);
     }
@@ -394,24 +495,27 @@ function CustomersPageContent() {
       );
     } catch (e) {
       toastError(
-        e instanceof Error ? e.message : "Could not sign that account out."
+        adminErrorMessage(e, "Could not sign that account out.")
       );
     } finally {
       setRevokingId(null);
     }
   };
 
-  const handleDelete = async (id: string) => {
+  const changeAccess = async () => {
+    if (!accessTarget || deleting) return;
+    const { id } = accessTarget;
+    const active = accessTarget.is_active === false;
     setDeleting(true);
     try {
-      const res = await deleteCustomer(id);
-      if (!res.ok) throw new Error(res.error || "Delete failed");
-      success("Customer deleted");
-      setDeleteTargetId(null);
+      const res = await setCustomerAccess(id, active);
+      if (!res.ok) throw new Error(res.error || "Account status was not changed");
+      success(active ? "Customer reactivated" : "Customer deactivated");
+      setAccessTarget(null);
       if (selected?.id === id) setSelected(null);
       load(committedSearch);
     } catch (e) {
-      toastError(e instanceof Error ? e.message : "Failed to delete customer");
+      toastError(adminErrorMessage(e, "Failed to update customer access"));
     } finally {
       setDeleting(false);
     }
@@ -513,8 +617,8 @@ function CustomersPageContent() {
           <SearchInput
             value={search}
             onChange={setSearch}
-            placeholder="Search by name, email, phone, city…"
-            className="flex-1 max-w-md"
+            placeholder="Search name, phone or city"
+            className="min-w-0 flex-[1_1_250px] max-w-md"
           />
           <button
             onClick={() => setShowFilters(!showFilters)}
@@ -611,7 +715,7 @@ function CustomersPageContent() {
         emptySubtitle="Customer profiles appear here after the first order."
       >
         <div className="overflow-hidden rounded-2xl border border-dark-900/[0.06] bg-white">
-          <table
+          <table data-mobile-rows
             className={cn(
               "admin-table min-w-full w-full",
               tablePrefs.className,
@@ -630,9 +734,9 @@ function CustomersPageContent() {
                 {!tablePrefs.isHidden("notes") && (
                   <th
                     className="hidden lg:table-cell"
-                    title="Saved on this device only — staff notes live in this browser's localStorage, not in the database, so they are not shared between devices or staff accounts."
+                    title="Internal notes from all staff, stored in the database. Customers never see them."
                   >
-                    Notes (this device)
+                    Staff notes
                   </th>
                 )}
                 <th className="w-16"><span className="sr-only">Actions</span></th>
@@ -651,7 +755,7 @@ function CustomersPageContent() {
                   }
                   className="cursor-pointer transition hover:bg-dark-50/30"
                 >
-                  <td>
+                  <td data-label="Customer">
                     <div className="flex items-center gap-3">
                       <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand-500/10 text-sm font-semibold text-brand-600">
                         {(c.full_name || c.email || "?").slice(0, 1).toUpperCase()}
@@ -660,6 +764,7 @@ function CustomersPageContent() {
                         <p className="truncate font-semibold text-dark-900">
                           {c.full_name || c.email || "—"}
                         </p>
+                        {c.is_active === false && <StatusBadge status="inactive" />}
                         {c.business_name ? (
                           <p className="truncate text-xs text-dark-900/45">{c.business_name}</p>
                         ) : null}
@@ -667,18 +772,18 @@ function CustomersPageContent() {
                     </div>
                   </td>
                   {!tablePrefs.isHidden("contact") && (
-                    <td>
+                    <td data-label="Contact">
                       <p className="max-w-[180px] truncate text-dark-900/70">{c.email || "—"}</p>
                       <p className="text-xs text-dark-900/45">{c.phone || "—"}</p>
                     </td>
                   )}
                   {!tablePrefs.isHidden("city") && (
-                    <td className="hidden text-xs text-dark-600 md:table-cell">
+                    <td data-label="City" className="hidden text-xs text-dark-600 md:table-cell">
                       {c.city || "—"}
                     </td>
                   )}
                   {!tablePrefs.isHidden("tier") && (
-                    <td>
+                    <td data-label="Tier">
                       {c.tier ? (
                         <span className="rounded-full border border-warning/30 bg-warning/10 px-2 py-0.5 text-[11px] font-bold uppercase text-warning">
                           {c.tier}
@@ -689,26 +794,26 @@ function CustomersPageContent() {
                     </td>
                   )}
                   {!tablePrefs.isHidden("orders") && (
-                    <td className="hidden font-semibold md:table-cell">
+                    <td data-label="Orders" className="hidden font-semibold md:table-cell">
                       {c.total_orders || 0}
                     </td>
                   )}
                   {!tablePrefs.isHidden("spent") && (
-                    <td className="hidden font-semibold text-success md:table-cell">
+                    <td data-label="Spent" className="hidden font-semibold text-success md:table-cell">
                       {formatUSD(Number(c.total_spent) || 0)}
                     </td>
                   )}
                   {!tablePrefs.isHidden("joined") && (
-                    <td className="hidden text-xs text-dark-900/50 lg:table-cell">
+                    <td data-label="Joined" className="hidden text-xs text-dark-900/50 lg:table-cell">
                       {c.created_at ? formatDate(c.created_at) : "—"}
                     </td>
                   )}
                   {!tablePrefs.isHidden("notes") && (
-                    <td className="hidden lg:table-cell">
+                    <td data-label="Staff notes" className="hidden lg:table-cell">
                       {(notes[c.id]?.length ?? 0) > 0 ? (
                         <span
                           className="inline-flex items-center gap-1 rounded-full bg-brand-500/10 px-2 py-0.5 text-[10px] font-semibold text-brand-700"
-                          title="Saved on this device only — not stored in the database or shared between staff."
+                          title="Shared with staff on this account."
                         >
                           <MessageSquare className="h-3 w-3" />
                           {notes[c.id].length}
@@ -718,7 +823,7 @@ function CustomersPageContent() {
                       )}
                     </td>
                   )}
-                  <td className="whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                  <td data-label="Actions" className="whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
                     <div className="flex items-center justify-end gap-1">
                       <button
                         onClick={() => openEdit(c)}
@@ -738,12 +843,12 @@ function CustomersPageContent() {
                         <LogOut className="h-4 w-4" />
                       </button>
                       <button
-                        onClick={() => setDeleteTargetId(c.id)}
+                        onClick={() => setAccessTarget(c)}
                         className="rounded-lg p-1.5 text-dark-400 transition-colors hover:bg-error/10 hover:text-error"
-                        title="Delete customer"
-                        aria-label={`Delete ${c.full_name || c.email}`}
+                        title={c.is_active === false ? "Reactivate customer" : "Deactivate customer"}
+                        aria-label={`${c.is_active === false ? "Reactivate" : "Deactivate"} ${c.full_name || c.email}`}
                       >
-                        <Trash2 className="h-4 w-4" />
+                        <Power className="h-4 w-4" />
                       </button>
                     </div>
                   </td>
@@ -767,9 +872,8 @@ function CustomersPageContent() {
                   Staff notes
                 </p>
                 <p className="text-[11px] text-dark-900/40">
-                  Saved on this device only — staff notes are kept in this browser&apos;s
-                  localStorage (there is no notes table in the database yet), so they do not
-                  sync between devices or staff accounts.
+                  Stored in the database and visible to every staff member. Customers
+                  never see these notes.
                 </p>
                 <div className="flex gap-2">
                   <input
@@ -777,38 +881,49 @@ function CustomersPageContent() {
                     value={newNote}
                     onChange={(e) => setNewNote(e.target.value)}
                     onKeyDown={(e) => {
-                      if (e.key === "Enter") handleAddNote();
+                      if (e.key === "Enter" && !savingNote) handleAddNote();
                     }}
                     placeholder="Add a note…"
-                    title="Saved on this device only — not stored in the database."
                     className="admin-input flex-1 text-xs"
                   />
                   <button
                     onClick={handleAddNote}
-                    disabled={!newNote.trim()}
+                    disabled={!newNote.trim() || savingNote}
                     className="admin-btn-primary h-10 px-3"
                     aria-label="Save note"
                   >
-                    <Save className="h-4 w-4" />
+                    {savingNote ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
                   </button>
                 </div>
+                {notesError && (
+                  <p className="rounded-lg bg-rose-50 px-2 py-1.5 text-[11px] font-medium text-rose-700 dark:bg-rose-500/10 dark:text-rose-400">
+                    Notes could not be read: {notesError} — this is a failed read, not an empty
+                    history.
+                  </p>
+                )}
                 {selectedNotes.length === 0 ? (
-                  <p className="text-xs italic text-dark-900/30">No notes yet</p>
+                  <p className="text-xs italic text-dark-900/30">
+                    {notesError ? "Notes unavailable" : "No notes yet"}
+                  </p>
                 ) : (
                   <div className="max-h-40 space-y-2 overflow-y-auto">
-                    {selectedNotes.map((note, idx) => (
-                      <div key={idx} className="group relative rounded-lg bg-white px-3 py-2">
-                        <p className="text-xs text-dark-700">{note.text}</p>
+                    {selectedNotes.map((note) => (
+                      <div key={note.id} className="group relative rounded-lg bg-white px-3 py-2">
+                        <p className="whitespace-pre-wrap text-xs text-dark-700">{note.text}</p>
                         <p className="mt-1 text-[10px] text-dark-900/40">
                           {note.author} · {formatDateTime(note.timestamp)}
                         </p>
-                        <button
-                          onClick={() => handleDeleteNote(selected.id, idx)}
-                          className="absolute right-2 top-2 rounded p-0.5 text-dark-300 opacity-0 transition-all hover:text-error group-hover:opacity-100"
-                          aria-label="Delete note"
-                        >
-                          <X className="h-3 w-3" />
-                        </button>
+                        {/* RLS is the real gate; this only hides a button that would
+                            be refused. */}
+                        {note.deletable && (
+                          <button
+                            onClick={() => handleDeleteNote(selected.id, note)}
+                            className="absolute right-2 top-2 rounded p-0.5 text-dark-300 opacity-0 transition-all hover:text-error group-hover:opacity-100"
+                            aria-label="Delete note"
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        )}
                       </div>
                     ))}
                   </div>
@@ -942,14 +1057,14 @@ function CustomersPageContent() {
 
       {/* ── Delete confirmation ── */}
       <ConfirmDialog
-        open={deleteTargetId !== null}
-        title="Delete Customer"
-        message="Delete this customer? Their order history will remain but they will no longer appear in the customer directory."
-        onCancel={() => setDeleteTargetId(null)}
-        onConfirm={() => deleteTargetId && handleDelete(deleteTargetId)}
-        confirmText="Delete"
+        open={!!accessTarget}
+        title={accessTarget?.is_active === false ? "Restore customer access?" : "Deactivate customer?"}
+        message={`${accessTarget?.full_name || accessTarget?.phone || "The customer"} will ${accessTarget?.is_active === false ? "regain" : "lose"} account access. Order history stays in the directory.`}
+        onCancel={() => setAccessTarget(null)}
+        onConfirm={changeAccess}
+        confirmText={accessTarget?.is_active === false ? "Reactivate" : "Deactivate"}
         loading={deleting}
-        danger
+        danger={accessTarget?.is_active !== false}
       />
     </div>
   );

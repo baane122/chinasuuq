@@ -1,9 +1,11 @@
-import React, { useCallback, useEffect, useState } from "react";
-import { View, Text, StyleSheet, FlatList, Pressable, ActivityIndicator, Image, Alert, RefreshControl } from "react-native";
+import { useFx } from "@/lib/exchange";
+import { ScreenHeader } from "@/components/ui/ScreenHeader";
+import React, { useCallback, useState } from "react";
+import { View, Text, StyleSheet, FlatList, Pressable, ActivityIndicator, Alert, RefreshControl } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import { Image as ExpoImage } from "expo-image";
-import { ArrowLeft, Heart, Trash2, ShoppingCart } from "lucide-react-native";
+import { Heart, Trash2, ShoppingCart } from "lucide-react-native";
 import * as Haptics from "expo-haptics";
 import { COLORS, SPACING, RADIUS, FONTS } from "@/lib/theme";
 import { useI18n } from "@/lib/i18n";
@@ -15,7 +17,7 @@ import type { Product } from "@/types";
 import { WHATSAPP_LINK } from "@/lib/constants";
 import { Linking } from "react-native";
 
-const EMPTY_WISHLIST_IMG = require("../../assets/screens/empty_wishlist.png");
+const EMPTY_WISHLIST_IMG = require("../../assets/icons/wishlist.webp");
 
 /** The MOQ evidence a stored product carries — same inputs the product and
  *  cart screens hand to moqOrderRules(), the app's only MOQ reader. */
@@ -34,6 +36,12 @@ export default function WishlistScreen() {
   const router = useRouter();
   const { t, locale } = useI18n();
   const user = useAuthStore((s) => s.user);
+  const { cnyPerUsd } = useFx();
+  const price = (item: Product) => item.price_cny_min > 0
+    ? item.price_cny_min / cnyPerUsd : item.price_usd_estimated;
+  const canAdd = (item: Product) => !item.variants?.length && price(item) > 0 && item.stock_status !== "out_of_stock";
+  const priceLabel = (item: Product) => price(item) > 0
+    ? "$" + price(item).toFixed(2) : (locale === "so" ? "Weydii qiimaha" : "Price on request");
   const addItem = useCartStore((s) => s.addItem);
   const [items, setItems] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
@@ -44,6 +52,7 @@ export default function WishlistScreen() {
     if (!user?.id) { setLoading(false); return; }
     try {
       const list = await getFavorites(user.id);
+      if (useAuthStore.getState().user?.id !== user.id) return;
       setItems(list);
       setLoadFailed(false);
     } catch (e) {
@@ -55,9 +64,7 @@ export default function WishlistScreen() {
     setLoading(false);
   }, [user?.id]);
 
-  useEffect(() => {
-    load();
-  }, [load]);
+  useFocusEffect(useCallback(() => { void load(); }, [load]));
 
   const onRefresh = async () => {
     setRefreshing(true);
@@ -69,22 +76,42 @@ export default function WishlistScreen() {
   const orderOnWhatsApp = (product: Product) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     const title = product.title_english || product.title_somali || "product";
-    const text = encodeURIComponent(`Hi ChinaSuuq, I'd like to order this item:\n\n${title}\nPrice: $${(product.price_usd_estimated ?? 0).toFixed(2)}\n\nPlease assist me.`);
+    const text = encodeURIComponent(`Hi ChinaSuuq, I'd like to order this item:\n\n${title}\n${priceLabel(product)}\n\nPlease assist me.`);
     Linking.openURL(`${WHATSAPP_LINK}${WHATSAPP_LINK.includes("?") ? "&" : "?"}text=${text}`).catch(() => {});
   };
 
   const removeFromWishlist = async (item: Product) => {
     if (!user?.id) return;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    try {
-      await toggleFavorite(user.id, String(item.id));
-      setItems((prev) => prev.filter((p) => p.id !== item.id));
-    } catch {
+    // toggleFavorite reports both facts: a refused delete keeps `saved` true and
+    // `ok` false, so the row is only dropped when the server really removed it.
+    const res = await toggleFavorite(user.id, String(item.id));
+    if (!res.ok || res.saved) {
       Alert.alert(t("wishlist.couldNotRemove"), t("wishlist.tryAgain"));
+      load();
+      return;
     }
+    setItems((prev) => prev.filter((p) => p.id !== item.id));
+  };
+
+  const confirmRemove = (item: Product) => {
+    // Saving a product is one tap; discarding it should not be. The row's own
+    // trash icon sits beside Add to Cart and was easy to hit by accident.
+    Alert.alert(
+      t("wishlist.removeTitle"),
+      item.title_english || item.title_somali || t("common.item"),
+      [
+        { text: t("common.cancel"), style: "cancel" },
+        { text: t("common.delete"), style: "destructive", onPress: () => { void removeFromWishlist(item); } },
+      ]
+    );
   };
 
   const addToCart = (item: Product) => {
+    if (!user?.id || !canAdd(item)) {
+      router.push({ pathname: "/product/[id]", params: { id: item.id } });
+      return;
+    }
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     // Same authority as the product sheet and the cart: moqOrderRules resolves
     // the stored MOQ provenance (manual > confident machine reading > stated).
@@ -96,13 +123,7 @@ export default function WishlistScreen() {
   return (
     <SafeAreaView style={styles.container} edges={["top"]}>
       {/* Header */}
-      <View style={styles.header}>
-        <Pressable style={styles.backButton} onPress={() => router.back()} android_ripple={{ color: COLORS.gray100 }}>
-          <ArrowLeft size={22} color={COLORS.black} />
-        </Pressable>
-        <Text style={styles.headerTitle}>{t("wishlist.title")}</Text>
-        <View style={{ width: 40 }} />
-      </View>
+      <ScreenHeader>{t("wishlist.title")}</ScreenHeader>
 
       {loading ? (
         <View style={styles.centerLoading}><ActivityIndicator color={COLORS.primary} /></View>
@@ -115,6 +136,19 @@ export default function WishlistScreen() {
           </Text>
           <Pressable style={styles.shopBtn} onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); load(); }}>
             <Text style={styles.shopBtnText}>{locale === "en" ? "Try again" : "Isku day mar kale"}</Text>
+          </Pressable>
+        </View>
+      ) : !user?.id ? (
+        <View style={styles.empty}>
+          <ExpoImage source={EMPTY_WISHLIST_IMG} style={styles.emptyImg} contentFit="contain" transition={150} />
+          <Text style={styles.emptyTitle}>{t("wishlist.signInTitle")}</Text>
+          <Text style={styles.emptySub}>{t("wishlist.signInSub")}</Text>
+          <Pressable
+            style={styles.shopBtn}
+            accessibilityRole="button"
+            onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); router.push({ pathname: "/(auth)/login", params: { resume: "1" } }); }}
+          >
+            <Text style={styles.shopBtnText}>{t("wishlist.signIn")}</Text>
           </Pressable>
         </View>
       ) : items.length === 0 ? (
@@ -143,23 +177,29 @@ export default function WishlistScreen() {
           keyExtractor={(p) => String(p.id)}
           renderItem={({ item }) => (
             <View style={styles.itemCard}>
-              <Pressable style={styles.itemMain} onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); router.push({ pathname: "/product/[id]", params: { id: String(item.id) } } as any); }}>
+              <Pressable style={styles.itemMain} onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); router.push({ pathname: "/product/[id]", params: { id: String(item.id) } }); }}>
                 {item.images?.[0] ? (
-                  <Image source={{ uri: item.images[0] }} style={styles.itemImage} resizeMode="cover" />
+                  <ExpoImage source={{ uri: item.images[0] }} style={styles.itemImage} contentFit="cover" cachePolicy="memory-disk" transition={150} />
                 ) : (
                   <View style={[styles.itemImage, styles.itemImagePlaceholder]}><ShoppingCart size={24} color={COLORS.gray400} /></View>
                 )}
                 <View style={{ flex: 1 }}>
                   <Text style={styles.itemName} numberOfLines={2}>{item.title_english || item.title_somali}</Text>
-                  <Text style={styles.itemPrice}>${(item.price_usd_estimated ?? 0).toFixed(2)}</Text>
+                  <Text style={styles.itemPrice}>{priceLabel(item)}</Text>
                 </View>
               </Pressable>
               <View style={styles.itemActions}>
-                <Pressable style={styles.removeBtn} onPress={() => removeFromWishlist(item)} hitSlop={8}>
+                <Pressable
+                  style={styles.removeBtn}
+                  onPress={() => confirmRemove(item)}
+                  hitSlop={6}
+                  accessibilityRole="button"
+                  accessibilityLabel={t("wishlist.remove")}
+                >
                   <Trash2 size={18} color={COLORS.error} />
                 </Pressable>
                 <Pressable style={styles.cartBtn} onPress={() => addToCart(item)}>
-                  <Text style={styles.cartBtnText}>{t("product.addToCart")}</Text>
+                  <Text style={styles.cartBtnText}>{canAdd(item) ? t("product.addToCart") : locale === "so" ? "Eeg" : "View"}</Text>
                 </Pressable>
                 <Pressable style={styles.whatsBtn} onPress={() => orderOnWhatsApp(item)}>
                   <Text style={styles.whatsBtnText}>{t("wishlist.order")}</Text>
@@ -175,12 +215,9 @@ export default function WishlistScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.warmWhite },
-  header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: SPACING.lg, paddingVertical: SPACING.md, backgroundColor: COLORS.white, borderBottomWidth: 1, borderBottomColor: COLORS.border },
-  backButton: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center" },
-  headerTitle: { fontSize: 17, fontFamily: FONTS.semibold, color: COLORS.black },
   centerLoading: { flex: 1, alignItems: "center", justifyContent: "center" },
   empty: { flex: 1, alignItems: "center", justifyContent: "center", padding: SPACING.xxxl },
-  emptyImg: { width: 200, height: 200, marginBottom: SPACING.lg },
+  emptyImg: { width: 122, height: 122, marginBottom: SPACING.lg },
   emptyTitle: { fontSize: 18, fontFamily: FONTS.bold, color: COLORS.black, marginBottom: 4 },
   emptySub: { fontSize: 14, fontFamily: FONTS.regular, color: COLORS.textSecondary, textAlign: "center" },
   shopBtn: { marginTop: SPACING.lg, backgroundColor: COLORS.primary, paddingHorizontal: SPACING.xxl, paddingVertical: SPACING.md, borderRadius: RADIUS.pill },

@@ -183,7 +183,14 @@ function makeStubs(handler) {
     }
     const texts = String(url.searchParams.get("q") ?? "").split("\n");
     const lang = url.searchParams.get("tl");
-    calls.push({ at: now, texts, lang, sl: url.searchParams.get("sl"), chars: texts.join("\n").length });
+    calls.push({
+      at: now,
+      texts,
+      lang,
+      sl: url.searchParams.get("sl"),
+      chars: texts.join("\n").length,
+      encoded: String(url.searchParams.get("q") ?? "").length,
+    });
 
     const reply = handler({ texts, lang, calls: calls.length }, calls.length);
     if (reply === "hang") {
@@ -262,17 +269,28 @@ await check("85 strings cost 3 requests, each at the cap of 40", async () => {
   assert.equal(calls[0].lang, "so");
 });
 
-await check("a batch is also cut by bytes, because gtx is a GET", async () => {
-  // 40 x 2000 chars would be an ~80 KB query line the endpoint refuses.
-  const texts = Array.from({ length: 20 }, (_, i) => "行".repeat(1500) + i);
+await check("a batch is also cut by ENCODED bytes, because gtx is a GET", async () => {
+  // One CJK character is 9 percent-encoded bytes; a raw-character budget let
+  // 20 x 1500-character strings produce a ~270 KB query line.
+  const texts = Array.from({ length: 20 }, (_, i) => "行".repeat(200) + i);
   const { mod, calls } = await freshTranslate(({ texts: t, lang }) => ok(t, lang));
   const out = await mod.translateTextsDetailed(texts, "en");
   assert.ok(calls.length > 1, `a ${texts.length}-string batch went out as one URL`);
   for (const call of calls) {
     assert.ok(call.texts.length <= 40, `a request carried ${call.texts.length} strings`);
-    assert.ok(call.chars < 8000, `a request URL carried ${call.chars} chars`);
+    assert.ok(call.encoded <= 6200, `a request URL carried ${call.encoded} encoded characters`);
   }
   assert.equal(out.failed.length, 0, "every byte-capped batch must still be served");
+  assert.equal(Object.keys(out.map).length, texts.length, "a byte-capped string was dropped");
+});
+
+await check("a single overlong CJK string is skipped before it becomes a huge URL", async () => {
+  const long = "行".repeat(1000); // ~9000 encoded characters
+  const { mod, calls } = await freshTranslate(({ texts: t, lang }) => ok(t, lang));
+  const out = await mod.translateTextsDetailed([long], "en");
+  assert.equal(calls.length, 0, "an overlong string still went out on the wire");
+  assert.equal(out.map[long], long, "an overlong string must be shown unchanged");
+  assert.equal(out.failed.length, 0, "a skipped string is not a network failure");
 });
 
 await check("warm strings never hit the network again", async () => {

@@ -1,9 +1,10 @@
+import { ScreenHeader } from "@/components/ui/ScreenHeader";
 import React, { useEffect, useState } from "react";
 import { View, Text, StyleSheet, FlatList, Pressable, ActivityIndicator, RefreshControl } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { Image } from "expo-image";
-import { ArrowLeft, ShoppingBag, ChevronRight, Truck, Plane } from "lucide-react-native";
+import { ShoppingBag, ChevronRight, Truck, Plane } from "lucide-react-native";
 import * as Haptics from "expo-haptics";
 import { COLORS, SPACING, RADIUS, FONTS } from "@/lib/theme";
 import { useI18n } from "@/lib/i18n";
@@ -11,7 +12,7 @@ import { useAuthStore } from "@/store/auth";
 import { getOrdersByUser, type LocalOrder } from "@/db/index";
 import { ErrorState } from "@/components/ui/ErrorState";
 
-const EMPTY_ORDERS_IMG = require("../../assets/screens/empty_orders.png");
+const EMPTY_ORDERS_IMG = require("../../assets/icons/orders.webp");
 
 const STATUS_COLORS: Record<string, string> = {
   pending: COLORS.warning,
@@ -30,7 +31,6 @@ export default function OrderHistoryScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [loadError, setLoadError] = useState<any>(null);
-
   const load = async (refresh = false) => {
     if (refresh) setRefreshing(true); else setLoading(true);
     if (!user?.id) { setOrders([]); setLoading(false); setRefreshing(false); return; }
@@ -59,30 +59,40 @@ export default function OrderHistoryScreen() {
   return (
     <SafeAreaView style={styles.container} edges={["top"]}>
       {/* Header */}
-      <View style={styles.header}>
-        <Pressable style={styles.backButton} onPress={() => router.back()} android_ripple={{ color: COLORS.gray100 }}>
-          <ArrowLeft size={22} color={COLORS.black} />
-        </Pressable>
-        <Text style={styles.headerTitle}>Order History</Text>
-        <View style={{ width: 40 }} />
-      </View>
+      <ScreenHeader>{t("orders.historyTitle")}</ScreenHeader>
 
       {loading ? (
         <View style={styles.centerLoading}><ActivityIndicator color={COLORS.primary} /></View>
+      ) : !user?.id ? (
+        /* A signed-out visitor has orders on their account, but this screen
+           showed "No orders yet" — the same illustration as a genuinely empty
+           history. They concluded the app had lost them. */
+        <View style={styles.empty}>
+          <Image source={EMPTY_ORDERS_IMG} style={styles.emptyImg} contentFit="contain" transition={150} />
+          <Text style={styles.emptyTitle}>{t("orders.signInTitle")}</Text>
+          <Text style={styles.emptySub}>{t("orders.signInSub")}</Text>
+          <Pressable
+            style={styles.shopBtn}
+            accessibilityRole="button"
+            onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); router.push({ pathname: "/(auth)/login", params: { resume: "1" } }); }}
+          >
+            <Text style={styles.shopBtnText}>{t("wishlist.signIn")}</Text>
+          </Pressable>
+        </View>
       ) : loadError && orders.length === 0 ? (
         <ErrorState
           error={loadError}
-          title="Couldn’t load your orders"
-          body="Your orders are safe — this was a connection problem, not a lost order. Pull down to retry."
+          title={t("orders.loadFailed")}
+          body={t("orders.loadFailedBody")}
           onRetry={() => load()}
         />
       ) : orders.length === 0 ? (
         <View style={styles.empty}>
           <Image source={EMPTY_ORDERS_IMG} style={styles.emptyImg} contentFit="contain" transition={150} />
-          <Text style={styles.emptyTitle}>No orders yet</Text>
-          <Text style={styles.emptySub}>Your orders from China will appear here with live tracking.</Text>
+          <Text style={styles.emptyTitle}>{t("orders.emptyTitle")}</Text>
+          <Text style={styles.emptySub}>{t("orders.emptySub")}</Text>
           <Pressable style={styles.shopBtn} onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); router.replace("/(tabs)/home"); }}>
-            <Text style={styles.shopBtnText}>Start Shopping</Text>
+            <Text style={styles.shopBtnText}>{t("orders.startShopping")}</Text>
           </Pressable>
         </View>
       ) : (
@@ -94,7 +104,9 @@ export default function OrderHistoryScreen() {
           keyExtractor={(o) => o.id}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => load(true)} tintColor={COLORS.primary} />}
           ListHeaderComponent={
-            <Text style={styles.count}>{orders.length} order{orders.length !== 1 ? "s" : ""}</Text>
+            <Text style={styles.count}>
+              {orders.length} {orders.length === 1 ? t("orders.countOne") : t("orders.countMany")}
+            </Text>
           }
           renderItem={({ item }) => {
             const statusColor = STATUS_COLORS[item.status?.toLowerCase()] || COLORS.textSecondary;
@@ -104,6 +116,8 @@ export default function OrderHistoryScreen() {
                 style={styles.orderCard}
                 onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); router.push({ pathname: "/orders/[id]", params: { id: item.id } } as any); }}
                 android_ripple={{ color: COLORS.gray100 }}
+                accessibilityRole="button"
+                accessibilityLabel={`${item.reference} — ${item.status}`}
               >
                 <View style={styles.orderTop}>
                   <View style={{ flex: 1 }}>
@@ -117,7 +131,9 @@ export default function OrderHistoryScreen() {
                 <View style={styles.orderMid}>
                   <View style={styles.shipMethod}>
                     {IsSea ? <Plane size={14} color={COLORS.primary} /> : <Truck size={14} color={COLORS.primary} />}
-                    <Text style={styles.shipText}>{IsSea ? "Sea" : "Air"} freight</Text>
+                    <Text style={styles.shipText}>
+                      {IsSea ? t("orders.seaFreight") : t("orders.airFreight")}
+                    </Text>
                   </View>
                   {item.city ? <Text style={styles.orderCity}>→ {item.city}</Text> : null}
                 </View>
@@ -137,9 +153,6 @@ export default function OrderHistoryScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.warmWhite },
-  header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: SPACING.lg, paddingVertical: SPACING.md, backgroundColor: COLORS.white, borderBottomWidth: 1, borderBottomColor: COLORS.border },
-  backButton: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center" },
-  headerTitle: { fontSize: 17, fontFamily: FONTS.semibold, color: COLORS.black },
   centerLoading: { flex: 1, alignItems: "center", justifyContent: "center" },
   count: { fontSize: 13, fontFamily: FONTS.medium, color: COLORS.textSecondary, marginBottom: SPACING.sm },
   empty: { flex: 1, alignItems: "center", justifyContent: "center", padding: SPACING.xxxl },

@@ -5,31 +5,39 @@ import { useRouter } from "expo-router";
 import * as Haptics from "expo-haptics";
 import { COLORS, SPACING, RADIUS, FONTS } from "@/lib/theme";
 import { useI18n } from "@/lib/i18n";
-import { addRecentlyVisited } from "@/lib/marketplaces";
 
-// PNG category icons (generated, consistent style)
-const CATEGORY_ICONS: Record<string, any> = {
-  home: require("../../../assets/categories/home.png"),
-  fashion: require("../../../assets/categories/fashion.png"),
-  electronics: require("../../../assets/categories/electronics.png"),
-  baby: require("../../../assets/categories/baby.png"),
-  hardware: require("../../../assets/categories/hardware.png"),
-  beauty: require("../../../assets/categories/beauty.png"),
-  packaging: require("../../../assets/categories/packaging.png"),
-  shoes: require("../../../assets/categories/shoes.png"),
+
+// Bundled category artwork stays available offline.
+const CATEGORY_ICONS: Record<string, number> = {
+  home: require("../../../assets/icons/home.webp"),
+  fashion: require("../../../assets/icons/fashion.webp"),
+  electronics: require("../../../assets/icons/electronics.webp"),
+  baby: require("../../../assets/icons/baby.webp"),
+  hardware: require("../../../assets/icons/hardware.webp"),
+  beauty: require("../../../assets/icons/beauty.webp"),
+  packaging: require("../../../assets/icons/packaging.webp"),
+  shoes: require("../../../assets/icons/shoes.webp"),
+  automotive: require("../../../assets/icons/automotive.webp"),
+  machinery: require("../../../assets/icons/machinery.webp"),
+  construction: require("../../../assets/icons/construction.webp"),
+  business: require("../../../assets/icons/business.webp"),
 };
 
 // Icon-driven categories. Each opens a real 1688 keyword search inside
 // the marketplace browser (browse-first, never fabricated products).
 const CATEGORIES = [
-  { id: "home", color: "#F0780A", en: "Home", so: "Guryo", q: "home goods" },
-  { id: "fashion", color: "#8347E5", en: "Fashion", so: "Dhar", q: "clothing" },
-  { id: "electronics", color: "#1E6FD9", en: "Electronics", so: "Elektronik", q: "electronics" },
-  { id: "baby", color: "#E84400", en: "Baby", so: "Dhallaanka", q: "baby products" },
-  { id: "hardware", color: "#3F6212", en: "Hardware", so: "Qalab", q: "tools" },
-  { id: "beauty", color: "#C026D3", en: "Beauty", so: "Quruxda", q: "beauty" },
-  { id: "packaging", color: "#0F766E", en: "Packaging", so: "Baakad", q: "packaging" },
-  { id: "shoes", color: "#B45309", en: "Shoes & Bags", so: "Kabaha", q: "shoes bags" },
+  { id: "home", en: "Home", so: "Guriga", q: "home goods" },
+  { id: "fashion", en: "Fashion", so: "Dhar", q: "clothing" },
+  { id: "electronics", en: "Electronics", so: "Elektronik", q: "electronics" },
+  { id: "baby", en: "Baby", so: "Dhallaanka", q: "baby products" },
+  { id: "hardware", en: "Hardware", so: "Qalab", q: "tools" },
+  { id: "beauty", en: "Beauty", so: "Quruxda", q: "beauty" },
+  { id: "packaging", en: "Packaging", so: "Baakad", q: "packaging" },
+  { id: "shoes", en: "Shoes & Bags", so: "Kabaha", q: "shoes bags" },
+  { id: "automotive", en: "Auto parts", so: "Baabuur", q: "auto parts" },
+  { id: "machinery", en: "Machinery", so: "Mashiinno", q: "machinery" },
+  { id: "construction", en: "Building", so: "Dhismaha", q: "building materials" },
+  { id: "business", en: "Office", so: "Xafiiska", q: "office supplies" },
 ];
 
 export function ShopByCategory() {
@@ -38,20 +46,20 @@ export function ShopByCategory() {
 
   const open = (q: string) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    addRecentlyVisited("1688").catch(() => {});
+
     router.push({ pathname: "/marketplace/[marketplace]", params: { marketplace: "1688", q } });
   };
 
   return (
     <View style={styles.grid}>
       {CATEGORIES.map((c) => (
-        <TouchableOpacity
+        <TouchableOpacity accessibilityRole="button"
           key={c.id}
           style={styles.cell}
           activeOpacity={0.7}
           onPress={() => open(c.q)}
         >
-          <View style={[styles.tile, { backgroundColor: c.color + "1A" }]}>
+          <View style={styles.tile}>
             <Image
               source={CATEGORY_ICONS[c.id]}
               style={styles.categoryImg}
@@ -59,7 +67,7 @@ export function ShopByCategory() {
               transition={100}
             />
           </View>
-          <Text style={styles.label} numberOfLines={1}>
+          <Text style={styles.label} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
             {locale === "en" ? c.en : c.so}
           </Text>
         </TouchableOpacity>
@@ -73,22 +81,21 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     flexWrap: "wrap",
     paddingHorizontal: SPACING.lg,
-    gap: SPACING.md,
+    rowGap: SPACING.md,
   },
   cell: {
-    width: "22%",
-    flexGrow: 1,
+    width: "25%",
     alignItems: "center",
     gap: 6,
   },
   tile: {
-    width: 60,
-    height: 60,
+    width: "85%", maxWidth: 76, aspectRatio: 1.1,
+    backgroundColor: COLORS.softOrange, overflow: "hidden",
     borderRadius: RADIUS.lg,
     alignItems: "center",
     justifyContent: "center",
   },
-  categoryImg: { width: 36, height: 36 },
+  categoryImg: { width: "80%", height: "80%" },
   label: {
     fontSize: 12,
     fontFamily: FONTS.semibold,

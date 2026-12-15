@@ -122,13 +122,31 @@ await check("unreachable is a distinct UI state from not-found", () => {
   assert.match(pageText, /Try again/, "an unreachable page must offer the one action that helps");
 });
 
-await check("shape probing stops as soon as the network is the problem", () => {
+await check("shape probing stops as soon as a lookup cannot be answered", () => {
   // Without this the page fires a second doomed query on the connection that
   // just failed, doubling the wait before the honest message appears.
+  //
+  // The flag was renamed from `sawTransportFailure` to `sawReadFailure` when the
+  // page stopped treating only transport errors as failure: `maybeSingle()`
+  // returns (null, null) for "no such row", so ANY error — a dead socket, a
+  // permission denial, a dropped column — means the check could not be answered
+  // and must not be reported as "order not found". That is a strictly wider
+  // trigger for the same break, so this asserts the READ-failure name and keeps
+  // the original transport name accepted, instead of pinning a variable name
+  // that describes the narrower thing the page has outgrown.
+  const flag = /if \(row \|\| (saw[A-Za-z]*Failure)\) break/.exec(pageText)?.[1];
+  assert.ok(flag, "the shape loop must break on the read-failure flag");
+  // The same flag must also gate the raw-UUID fallback, or a transport failure
+  // would still cost a second doomed round trip down that branch.
   assert.match(
     pageText,
-    /if \(row \|\| sawTransportFailure\) break|&& !sawTransportFailure/,
-    "the second column-shape probe must be skipped on a transport failure"
+    new RegExp(`if \\(!row && isUuid && !${flag}\\)`),
+    "the raw-uuid fallback must be gated on the same flag"
+  );
+  assert.match(
+    pageText,
+    new RegExp(`${flag} = true`),
+    "the flag must actually be set when a read fails"
   );
 });
 

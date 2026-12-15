@@ -182,7 +182,7 @@ export default function PinPicker({ open, onClose, pinnedRank, onPin }: PinPicke
             <ErrorState message={error} onRetry={() => void run()} />
           ) : shown === 0 ? (
             <EmptyState
-              image="/admin/empty_products.webp"
+              image="/admin/icons/packaging.webp"
               compact
               title="No active products match"
               subtitle="Try a different search, marketplace or category. Draft and archived listings are never shown here because customers could not buy them."

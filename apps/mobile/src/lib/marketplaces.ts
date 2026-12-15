@@ -3,6 +3,8 @@
 
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
+import { registryFor } from "@/config/marketplaceRegistry";
+
 export type MarketplaceId =
   | "1688"
   | "taobao"
@@ -37,7 +39,7 @@ export const MARKETPLACES: Marketplace[] = [
     desc_so: "Qiimo jumlo oo toos u ah",
     stat_en: "50M+ items",
     stat_so: "50M+ alaab",
-    icon: require("../../assets/marketplaces/1688.png"),
+    icon: require("../../assets/marketplaces/1688.webp"),
     brandColor: "#FF5000",
     shortMark: "1688",
     homeUrl: "https://m.1688.com",
@@ -52,7 +54,7 @@ export const MARKETPLACES: Marketplace[] = [
     desc_so: "Alaab caan ah, hal shay",
     stat_en: "100M+ items",
     stat_so: "100M+ alaab",
-    icon: require("../../assets/marketplaces/taobao.png"),
+    icon: require("../../assets/marketplaces/taobao.webp"),
     brandColor: "#FF6A00",
     shortMark: "淘",
     homeUrl: "https://m.taobao.com",
@@ -67,7 +69,7 @@ export const MARKETPLACES: Marketplace[] = [
     desc_so: "Suuqa yaryar ee ugu weyn",
     stat_en: "5M+ items",
     stat_so: "5M+ alaab",
-    icon: require("../../assets/marketplaces/yiwugo.png"),
+    icon: require("../../assets/marketplaces/yiwugo.webp"),
     brandColor: "#1A8CFF",
     shortMark: "YWG",
     homeUrl: "https://www.yiwugo.com",
@@ -82,7 +84,7 @@ export const MARKETPLACES: Marketplace[] = [
     desc_so: "Alaab yaryar oo qiimo warshadeed ah",
     stat_en: "2M+ items",
     stat_so: "2M+ alaab",
-    icon: require("../../assets/marketplaces/chinagoods.png"),
+    icon: require("../../assets/marketplaces/chinagoods.webp"),
     brandColor: "#E60012",
     shortMark: "CG",
     homeUrl: "https://www.chinagoods.com",
@@ -90,14 +92,14 @@ export const MARKETPLACES: Marketplace[] = [
   },
   {
     id: "dollarstore",
-    name: "1$ Dollar Store",
+    name: "$1 Store",
     tagline_en: "Everything $1 — bulk bargains",
     tagline_so: "Walxashii $1 — qiimo jumlo",
     desc_en: "One-dollar wholesale store, curated for resellers",
     desc_so: "Dukaan dollar ah, loo diyaariyay ganacsatada",
     stat_en: "10K+ items",
     stat_so: "10K+ alaab",
-    icon: require("../../assets/marketplaces/dollarstore.png"),
+    icon: require("../../assets/marketplaces/dollarstore.webp"),
     brandColor: "#FF5A0A",
     shortMark: "$1",
     homeUrl: "https://www.huolangjun666.com/#/home",
@@ -115,13 +117,7 @@ export const MARKETPLACE_BY_ID: Record<string, Marketplace> = MARKETPLACES.reduc
 
 // Detect a marketplace from a pasted URL. Returns the slug or null.
 export function detectMarketplaceFromUrl(input: string): MarketplaceId | null {
-  const lower = (input || "").toLowerCase();
-  if (lower.includes("1688.com")) return "1688";
-  if (lower.includes("taobao.com")) return "taobao";
-  if (lower.includes("yiwugo.com")) return "yiwugo";
-  if (lower.includes("chinagoods.com")) return "chinagoods";
-  if (lower.includes("huolangjun666.com")) return "dollarstore";
-  return null;
+  return registryFor(input)?.slug ?? null;
 }
 
 export function getMarketplace(id: string): Marketplace {
@@ -139,7 +135,7 @@ export async function getRecentlyVisited(): Promise<Marketplace[]> {
     const ids: string[] = JSON.parse(raw);
     if (!Array.isArray(ids)) return [];
     return ids
-      .filter((id) => MARKETPLACE_BY_ID[id])
+      .filter((id) => typeof id === "string" && Object.hasOwn(MARKETPLACE_BY_ID, id))
       .map((id) => MARKETPLACE_BY_ID[id]);
   } catch {
     return [];

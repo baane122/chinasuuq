@@ -1,3 +1,5 @@
+import { useAuthStore } from "@/store/auth";
+import { ScreenHeader } from "@/components/ui/ScreenHeader";
 import React, { useState, useEffect } from "react";
 import {
   View,
@@ -15,7 +17,6 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter, useLocalSearchParams } from "expo-router";
 import { Image } from "expo-image";
 import {
-  ArrowLeft,
   Search,
   Package,
   Truck,
@@ -32,7 +33,7 @@ import type { LocalOrder, OrderLookupState } from "@/db/index";
 import { Timeline, TimelineEvent } from "@/components/orders/Timeline";
 import { ErrorState } from "@/components/ui/ErrorState";
 
-const TRACKING_IMG = require("../../assets/screens/tracking.png");
+const TRACKING_IMG = require("../../assets/screens/tracking.webp");
 
 /** Payment statuses the rest of the app treats as money actually received
  *  (checkout writes "pending"; staff flip it server-side — see OrderInsights).
@@ -111,9 +112,13 @@ function buildTrackingTimeline(order: LocalOrder): TimelineEvent[] {
 }
 
 export default function TrackingScreen() {
+  const owner = useAuthStore((s) => s.user?.id);
+  return <TrackingScreenContent key={owner ?? "guest"} />;
+}
+
+function TrackingScreenContent() {
   const { t, locale } = useI18n();
   const tt = (en: string, so: string) => (locale === "en" ? en : so);
-  const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
   const [searchQuery, setSearchQuery] = useState("");
   const [order, setOrder] = useState<LocalOrder | null>(null);
@@ -217,16 +222,7 @@ export default function TrackingScreen() {
   return (
     <SafeAreaView style={styles.container} edges={["top"]}>
       {/* Header */}
-      <View style={styles.header}>
-        <Pressable
-          style={styles.backButton}
-          onPress={() => router.back()}
-          accessibilityLabel="Go back"
-        >
-          <ArrowLeft size={24} color={COLORS.black} />
-        </Pressable>
-        <Text style={styles.headerTitle}>{t("orders.track")}</Text>
-      </View>
+      <ScreenHeader fallback="/(tabs)/orders">{t("orders.track")}</ScreenHeader>
 
       <ScrollView
         style={styles.content}
@@ -413,17 +409,6 @@ export default function TrackingScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.warmWhite },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingHorizontal: SPACING.lg,
-    paddingVertical: SPACING.md,
-    backgroundColor: COLORS.white,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.border,
-  },
-  backButton: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
-  headerTitle: { flex: 1, fontSize: 18, fontWeight: "600", color: COLORS.black, fontFamily: FONTS.semibold, marginLeft: SPACING.sm },
   content: { flex: 1 },
   searchContainer: {
     flexDirection: "row",

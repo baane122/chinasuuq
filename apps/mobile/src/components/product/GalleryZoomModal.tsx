@@ -63,7 +63,14 @@ export default function GalleryZoomModal({
   const scaleRef = useRef(1);
   const xRef = useRef(0);
   const yRef = useRef(0);
-  scale.addListener(({ value }) => (scaleRef.current = value));
+
+  // Subscribe once. This used to run in the render body, so every gesture-frame
+  // re-render added another listener that was never removed — the listener list
+  // grew for the life of the modal.
+  useEffect(() => {
+    const id = scale.addListener(({ value }) => (scaleRef.current = value));
+    return () => scale.removeListener(id);
+  }, [scale]);
 
   useEffect(() => {
     let mounted = true;

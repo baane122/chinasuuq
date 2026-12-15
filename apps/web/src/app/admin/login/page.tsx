@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import { cn } from "@/lib/utils";
 import { setAdminFallbackSession, hasAdminFallbackSession, defaultRecoveryCode, isDevBuild, showRecoveryEntry } from "@/lib/adminSession";
-import { Eye, EyeOff, Loader2, LogIn, Lock, Mail, ShieldCheck, AlertTriangle, Globe, Package, Truck, CreditCard, TrendingUp, KeyRound } from "lucide-react";
+import { Eye, EyeOff, Loader2, LogIn, Lock, Mail, ShieldCheck, AlertTriangle, Globe, Package, Truck, CreditCard, KeyRound } from "lucide-react";
 
 export default function AdminLoginPage() {
   const router = useRouter();
@@ -17,6 +17,7 @@ export default function AdminLoginPage() {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [errorType, setErrorType] = useState<"credentials" | "backend" | "network" | null>(null);
+  const [passwordHelp, setPasswordHelp] = useState(false);
   const [showRecovery, setShowRecovery] = useState(false);
   const [recoveryCode, setRecoveryCode] = useState("");
 
@@ -32,8 +33,10 @@ export default function AdminLoginPage() {
     if (isDevBuild && hasAdminFallbackSession()) {
       router.replace("/admin");
     }
-    const saved = localStorage.getItem("chinasuuq-admin-email");
-    if (saved) setEmail(saved);
+    try {
+      const saved = localStorage.getItem("chinasuuq-admin-email");
+      if (saved) setEmail(saved);
+    } catch { /* Private browsing may disable storage. */ }
   }, [router]);
 
   const submitRecovery = (e: React.FormEvent) => {
@@ -87,7 +90,7 @@ export default function AdminLoginPage() {
           setError("This email hasn't been confirmed yet. Check your inbox or contact support.");
         } else {
           setErrorType("credentials");
-          setError(authError.message);
+          setError("Sign-in failed. Please check your details or contact support.");
         }
         return;
       }
@@ -115,7 +118,7 @@ export default function AdminLoginPage() {
   };
 
   const featureItems = [
-    { icon: Package, label: "Products", sub: "Full CRUD + marketplace sync" },
+    { icon: Package, label: "Products", sub: "Manage listings and sync marketplaces" },
     { icon: Truck, label: "Orders & Shipments", sub: "Track from China to Somalia" },
     { icon: CreditCard, label: "Payments", sub: "Zaad · EVC · Bank transfers" },
   ];
@@ -123,10 +126,10 @@ export default function AdminLoginPage() {
   return (
     <div className="flex min-h-screen bg-warm-50">
       {/* ── Left brand panel (desktop) ── */}
-      <div className="relative hidden w-[45%] flex-col overflow-hidden bg-gradient-to-br from-brand-600 via-brand-500 to-orange-700 p-12 lg:flex">
+      <div className="relative hidden w-[45%] flex-col overflow-hidden bg-gradient-to-br from-dark-950 via-dark-900 to-black p-10 lg:flex">
         {/* Decorative */}
         <div className="pointer-events-none absolute inset-0">
-          <div className="absolute -top-24 -right-24 h-96 w-96 rounded-full bg-white/10 blur-3xl" />
+          <div className="absolute -top-24 -right-24 h-96 w-96 rounded-full bg-brand-500/25 blur-3xl" />
           <div className="absolute bottom-0 left-0 h-80 w-80 rounded-full bg-black/10 blur-2xl" />
           <div
             className="absolute inset-0 opacity-10"
@@ -134,29 +137,15 @@ export default function AdminLoginPage() {
           />
         </div>
 
-        {/* Logo row */}
-        <div className="relative flex items-center gap-3">
-          <div className="flex h-11 items-center justify-center rounded-xl bg-white/15 p-1.5 backdrop-blur">
-            <img src="/admin/logo.jpg" alt="ChinaSuuq" className="h-full w-auto object-contain" />
-          </div>
-          <div>
-            <p className="text-lg font-bold text-white">ChinaSuuq</p>
-            <p className="text-xs text-white/70">Mission Control</p>
-          </div>
-        </div>
-
-        {/* Headline + features */}
-        <div className="relative mt-14">
-          <div className="mb-6 inline-flex items-center gap-2 rounded-full bg-white/10 px-4 py-1.5 text-xs font-medium text-white/90 backdrop-blur">
-            <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-            Advanced Admin Platform
-          </div>
-          <h1 className="text-4xl font-bold leading-tight text-white">
-            Complete Control of
-            <span className="block text-white/90">Your Sourcing Empire</span>
-          </h1>
-          <p className="mt-4 max-w-sm text-sm text-white/70">
-            Manage products, marketplaces, orders, payments, and logistics — all from one mission-critical dashboard.
+        <div className="relative my-auto">
+          <p className="mb-5 text-xs font-bold tracking-[0.16em] text-brand-400 uppercase">
+            China to Somalia
+          </p>
+          <h2 className="text-4xl font-bold tracking-tight text-white">
+            From supplier to <span className="text-brand-400">delivery.</span>
+          </h2>
+          <p className="mt-4 max-w-sm text-sm leading-relaxed text-white/75">
+            Follow each order from purchase through inspection, payment and delivery.
           </p>
 
           <div className="mt-8 space-y-3">
@@ -178,38 +167,26 @@ export default function AdminLoginPage() {
         </div>
 
         {/* Hero + footer */}
-        <div className="relative mt-auto pt-12">
+        <div className="relative pt-6">
           <img
             src="/admin/login_hero.webp"
             alt="ChinaSuuq Mission Control"
             loading="lazy"
             decoding="async"
-            className="mx-auto w-full max-w-md drop-shadow-2xl"
+            className="mx-auto max-h-[26vh] w-full max-w-md object-contain"
           />
-          <p className="mt-6 text-center text-xs text-white/50">© 2026 ChinaSuuq · Hargeisa → China</p>
+          <p className="mt-6 text-center text-xs text-white/50">© 2026 ChinaSuuq · China → Hargeisa</p>
         </div>
       </div>
 
       {/* ── Right login panel ── */}
       <div className="flex flex-1 items-center justify-center p-6">
         <div className="w-full max-w-md">
-          {/* Mobile brand strip */}
-          <div className="mb-8 flex items-center justify-center gap-3 lg:hidden">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/10 p-1.5 shadow-sm ring-1 ring-dark-900/10">
-              <img src="/admin/logo.jpg" alt="ChinaSuuq" className="h-full w-full object-contain" />
-            </div>
-            <div>
-              <p className="text-base font-bold text-dark-900">ChinaSuuq</p>
-              <p className="text-xs text-dark-900/50">Mission Control</p>
-            </div>
-          </div>
-
-          {/* Login card */}
-          <div className="rounded-3xl bg-white p-8 shadow-xl shadow-dark-900/[0.04] ring-1 ring-dark-900/[0.06] sm:p-10">
-            {/* Logo + heading */}
+          <div className="rounded-3xl bg-white p-5 shadow-xl shadow-dark-900/[0.04] ring-1 ring-dark-900/[0.06] sm:p-10">
             <div className="mb-8 text-center">
-              <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-warm-50 p-2 shadow ring-1 ring-dark-900/10">
-                <img src="/admin/logo.jpg" alt="ChinaSuuq" className="h-full w-full object-contain" />
+              <div className="flex items-center justify-center gap-1.5 text-2xl font-bold tracking-tight text-dark-900">
+                <img src="/admin/icons/mark.webp" alt="ChinaSuuq" width="44" height="44" />
+                <span aria-hidden="true">China<span className="text-brand-500">Suuq</span></span>
               </div>
               <h1 className="mt-5 text-2xl font-bold tracking-tight text-dark-900">Mission Control</h1>
               <p className="mt-1.5 text-sm text-dark-900/50">Sign in to manage ChinaSuuq</p>
@@ -217,7 +194,7 @@ export default function AdminLoginPage() {
 
             {/* Error banner */}
             {error && (
-              <div className="mb-5 flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700">
+              <div role="alert" className="mb-5 flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700">
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
                 <div className="min-w-0">
                   <p className="font-semibold">
@@ -226,7 +203,7 @@ export default function AdminLoginPage() {
                   <p className="mt-0.5 opacity-80">{error}</p>
                   {errorType === "backend" && (
                     <p className="mt-1.5 opacity-70">
-                      The Supabase auth schema may need repair. Run <code className="rounded bg-rose-100 px-1">supabase link</code> + <code className="rounded bg-rose-100 px-1">supabase db push</code> or contact Supabase support.
+                      Please try again in a moment. If this continues, contact the operations administrator.
                     </p>
                   )}
                 </div>
@@ -260,10 +237,18 @@ export default function AdminLoginPage() {
                   <label htmlFor="password" className="admin-label">
                     Password
                   </label>
-                  <button type="button" className="text-xs font-medium text-dark-900/40 transition-colors hover:text-brand-500">
+                  <button type="button" onClick={() => setPasswordHelp((visible) => !visible)}
+                    aria-expanded={passwordHelp} aria-controls="password-help" className="min-h-10 text-xs font-semibold text-brand-700 hover:underline">
                     Forgot password?
                   </button>
                 </div>
+                {passwordHelp && (
+                  <p role="status" id="password-help" className="mb-3 rounded-xl bg-warm-50 p-3 text-sm text-dark-700">
+                    Ask your staff administrator to restore access or{" "}
+                    <a className="font-semibold text-brand-700 underline" href={WHATSAPP_LINK} target="_blank" rel="noopener noreferrer">contact support</a>.
+                    Never share your password or verification codes.
+                  </p>
+                )}
                 <div className="relative">
                   <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-dark-900/30" />
                   <input
@@ -309,14 +294,14 @@ export default function AdminLoginPage() {
               </button>
             </form>
 
-            {/* Recovery access divider */}
+            {showRecoveryEntry && (<>
             <div className="my-5 flex items-center gap-3">
               <div className="h-px flex-1 bg-dark-900/[0.08]" />
               <span className="text-[11px] font-medium uppercase tracking-wider text-dark-900/30">or</span>
               <div className="h-px flex-1 bg-dark-900/[0.08]" />
             </div>
 
-            {showRecoveryEntry && !showRecovery ? (
+            {!showRecovery ? (
               <button
                 type="button"
                 onClick={() => setShowRecovery(true)}
@@ -357,13 +342,7 @@ export default function AdminLoginPage() {
               </form>
             )}
 
-            {/* Quick access hint */}
-            <div className="mt-6 flex items-center gap-2 rounded-xl bg-warm-50 px-4 py-3">
-              <TrendingUp className="h-4 w-4 shrink-0 text-brand-500" />
-              <p className="text-xs text-dark-900/50">
-                Full access to products, orders, marketplaces & payments
-              </p>
-            </div>
+            </>)}
           </div>
 
           {/* Footer */}

@@ -169,11 +169,14 @@ export const RISK_INSIDE_FN = `function __csInRisk(el) {
       if (p.tagName === "IFRAME") return true;
       var id = (p.id || "").toLowerCase();
       var cls = (typeof p.className === "string" ? p.className : "").toLowerCase();
+      // TOKEN-PREFIX match, not a substring match. A class such as
+      // "sync_nc_bar" on a normal listing used to be treated as a captcha and
+      // skipped every descendant, which left whole YiwuGo/ChinaGoods pages in
+      // Chinese. Only classes that START with a risk token are widgets.
+      var riskCls = /(^|[\\s])[-_]?(nc[_-]|baxia|punish|captcha|slider)/.test(cls);
       if (id.indexOf("baxia") > -1 || id.indexOf("punish") > -1 || id.indexOf("captcha") > -1 ||
-          id === "nc_1_wrapper" || id.indexOf("nc_") === 0 ||
-          cls.indexOf("baxia") > -1 || cls.indexOf("nc-container") > -1 ||
-          cls.indexOf("nc_") > -1 || cls.indexOf("punish") > -1 || cls.indexOf("captcha") > -1 ||
-          cls.indexOf("slider") > -1 || p.getAttribute && p.getAttribute("data-chinasuuq-risk") === "1") return true;
+          id === "nc_1_wrapper" || id.indexOf("nc_") === 0 || riskCls ||
+          p.getAttribute && p.getAttribute("data-chinasuuq-risk") === "1") return true;
       p = p.parentElement; depth++;
     }
   } catch (e) {}

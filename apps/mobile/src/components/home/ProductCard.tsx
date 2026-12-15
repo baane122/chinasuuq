@@ -1,3 +1,4 @@
+import { useAuthStore } from "@/store/auth";
 import React, { useCallback, useMemo, useRef, useState } from "react";
 import {
   View,
@@ -7,13 +8,12 @@ import {
   Animated,
 } from "react-native";
 import { Image } from "expo-image";
-import { LinearGradient } from "expo-linear-gradient";
-import { Plus, Package, Star, Flame, Images } from "lucide-react-native";
+import { Plus, Star, Flame, Images } from "lucide-react-native";
 import * as Haptics from "expo-haptics";
 import { COLORS, SPACING, RADIUS, FONTS } from "@/lib/theme";
 import type { Product } from "@/types";
 import { useCartStore } from "@/store/cart";
-import { parseMOQ, getMOQText } from "@/lib/shipping";
+import { describeMoq, resolveMoq } from "@/lib/moqIngest";
 import { useFx, DEFAULT_CNY_PER_USD } from "@/lib/exchange";
 import { useI18n } from "@/lib/i18n";
 import { trackAddToCart, trackProductView, trackSearchClick } from "@/api/browseEvents";
@@ -31,12 +31,6 @@ interface ProductCardProps {
   eventKind?: "view" | "search_click";
 }
 
-/** Bundled gray placeholder — replaces the old external picsum.photos URL. */
-const PLACEHOLDER_IMAGE = require("../../../assets/images/placeholder.png");
-
-/** RN's typings here lack absoluteFillObject; the scrim needs the four sides. */
-const FILL = { position: "absolute", top: 0, left: 0, right: 0, bottom: 0 } as const;
-
 // Module-level so a memoized card doesn't allocate a new lookup object on
 // every render of every visible card while the list scrolls.
 const MARKETPLACE_BADGE_COLORS: Record<string, string> = {
@@ -52,16 +46,8 @@ export const ProductCard = React.memo(
     const addItem = useCartStore((s) => s.addItem);
     const { cnyPerUsd } = useFx();
 
-    // Image pipeline: the FIRST photo is the card; a second, slimmer photo
-    // peeks along the right edge so a multi-image listing reads as "there is
-    // more here" without any carousel machinery in a list cell (that would
-    // cost a scroll listener and an animation per card). If the photo CDN
-    // rejects the request the card degrades to the bundled placeholder plus a
-    // "No photo" caption — a loaded-looking empty grey box is the failure this
-    // used to have.
     const photos = product.images ?? [];
     const thumb = photos[0] || null;
-    const second = photos.length > 1 ? photos[1] : null;
     const [failedUri, setFailedUri] = useState<string | null>(null);
     const thumbFailed = failedUri === thumb;
     const showPhoto = thumb !== null && !thumbFailed;
@@ -93,16 +79,8 @@ export const ProductCard = React.memo(
 
     // Smart MOQ parsing — only re-derived when the product itself changes, not
     // on every rate tick or list re-render.
-    const smartMOQ = useMemo(
-      () =>
-        parseMOQ(
-          product.moq || 1,
-          product.attributes || {},
-          product.title_original || product.title_english,
-          product.description_original || product.description_english
-        ),
-      [product]
-    );
+    const minimum = useMemo(() => resolveMoq(product), [product]);
+    const smartMOQ = Math.max(1, minimum.displayMoq);
 
     // Press feedback: a small scale/elevation dip (the old card only dimmed via
     // activeOpacity). Honours the device's reduce-motion setting; the flag is
@@ -136,11 +114,17 @@ export const ProductCard = React.memo(
       onPress?.();
     }, [eventKind, onPress, product]);
 
+    const signedIn = useAuthStore((state) => !!state.user?.id);
+    const quickAdd = signedIn && !product.variants?.length && usdPrice > 0;
+    const addLabel = quickAdd
+      ? (locale === "so" ? "Ku dar" : "Add to cart")
+      : (locale === "so" ? "Eeg alaabta" : "View product");
     const handleAdd = useCallback(() => {
+      if (!quickAdd) return handleOpen();
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
       addItem(product, smartMOQ);
       trackAddToCart(product);
-    }, [addItem, product, smartMOQ]);
+    }, [addItem, product, smartMOQ, quickAdd, handleOpen]);
 
     const featured = product.curation?.featured === true;
     const lowStock = product.stock_status !== "in_stock";
@@ -149,6 +133,7 @@ export const ProductCard = React.memo(
     <Animated.View style={[styles.cardOuter, { transform: [{ scale: pressScale }] }]}>
       <TouchableOpacity
         style={styles.card}
+        accessibilityRole="button"
         activeOpacity={0.9}
         onPress={handleOpen}
         onPressIn={beginPress}
@@ -168,40 +153,13 @@ export const ProductCard = React.memo(
             />
           ) : (
             <View style={styles.imageFallback}>
-              <Package size={26} color={COLORS.gray400} strokeWidth={1.6} />
+              <Image source={require("../../../assets/icons/packaging.webp")} style={{width: 46, height: 46}} contentFit="contain" />
               <Text style={styles.imageFallbackText} numberOfLines={1}>
                 {locale === "so" ? "Sawir ma jiro" : "No photo yet"}
               </Text>
             </View>
           )}
 
-          {/* Bottom scrim: the title overlays the photo, so a bright product
-              shot can never make white text unreadable. */}
-          {showPhoto && (
-            <LinearGradient
-              colors={["transparent", "rgba(0,0,0,0.55)"]}
-              locations={[0.55, 1]}
-              style={styles.scrim}
-              pointerEvents="none"
-            />
-          )}
-
-          {/* Second-photo peek: a slim strip of images[1] on the right edge,
-              reading as a stacked deck. Static — costs nothing while scrolling. */}
-          {second && showPhoto && (
-            <View style={styles.peekWrap}>
-              <Image
-                source={{ uri: second }}
-                style={styles.peekImage}
-                contentFit="cover"
-                cachePolicy="memory-disk"
-                recyclingKey={second}
-                placeholder={COLORS.gray100}
-              />
-            </View>
-          )}
-
-          {/* Photo count: the peek alone cannot say how deep the stack is. */}
           {photos.length > 1 && (
             <View style={styles.imageCountPill}>
               <Images size={10} color={COLORS.white} />
@@ -256,8 +214,14 @@ export const ProductCard = React.memo(
           </Text>
 
           <View style={styles.priceRow}>
+            {/* No price is not a price: "$0.00" tells a customer the item is
+                free. Say the price is on request instead. */}
             <Text style={styles.price}>
-              ${usdPrice.toFixed(2)}
+              {usdPrice > 0
+                ? `$${usdPrice.toFixed(2)}`
+                : locale === "so"
+                  ? "Qiimo la weydiiyo"
+                  : "Price on request"}
             </Text>
             <View
               style={[
@@ -300,7 +264,9 @@ export const ProductCard = React.memo(
 
           <View style={styles.metaRow}>
             <View style={styles.moqChip}>
-              <Text style={styles.moqChipText}>{getMOQText(smartMOQ)}</Text>
+              <Text accessibilityLabel={describeMoq(minimum, locale)} numberOfLines={1} style={styles.moqChipText}>
+                {minimum.enforce ? (locale === "so" ? "Ugu yar " : "Min. ") + smartMOQ : (locale === "so" ? "Hubi tirada" : "Check minimum")}
+              </Text>
             </View>
             {Boolean(product.category) && (
               <Text style={styles.categoryChip} numberOfLines={1}>
@@ -310,17 +276,19 @@ export const ProductCard = React.memo(
           </View>
         </View>
 
+      </TouchableOpacity>
+      {product.stock_status !== "out_of_stock" && (
         <TouchableOpacity
           style={styles.addButton}
-          activeOpacity={0.7}
-          hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+          activeOpacity={0.75}
           onPress={handleAdd}
           accessibilityRole="button"
-          accessibilityLabel={locale === "so" ? "Ku dar gaariga" : "Add to cart"}
+          accessibilityLabel={`${addLabel} · ${displayTitle}`}
         >
-          <Plus size={19} color={COLORS.white} strokeWidth={2.5} />
+          {quickAdd && <Plus size={16} color={COLORS.black} strokeWidth={2.5} />}
+          <Text style={styles.addText}>{addLabel}</Text>
         </TouchableOpacity>
-      </TouchableOpacity>
+      )}
     </Animated.View>
   );
   },
@@ -338,9 +306,6 @@ const styles = StyleSheet.create({
   cardOuter: {
     width: "48%",
     marginBottom: SPACING.md,
-  },
-  card: {
-    flex: 1,
     backgroundColor: COLORS.white,
     borderRadius: RADIUS.xl,
     borderWidth: 1,
@@ -348,22 +313,20 @@ const styles = StyleSheet.create({
     overflow: "hidden",
     shadowColor: COLORS.black,
     shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.09,
+    shadowOpacity: 0.035,
     shadowRadius: 12,
-    elevation: 4,
+    elevation: 1,
   },
+  card: { flex: 1 },
   photoBox: {
     width: "100%",
-    height: 178,
+    aspectRatio: 1,
     backgroundColor: COLORS.gray100,
     position: "relative",
   },
   image: {
     width: "100%",
     height: "100%",
-  },
-  scrim: {
-    ...FILL,
   },
   imageFallback: {
     flex: 1,
@@ -376,22 +339,7 @@ const styles = StyleSheet.create({
   imageFallbackText: {
     fontSize: 10,
     fontFamily: FONTS.regular,
-    color: COLORS.textMuted,
-  },
-  peekWrap: {
-    position: "absolute",
-    top: 6,
-    right: 6,
-    bottom: 6,
-    width: 14,
-    borderRadius: RADIUS.sm,
-    overflow: "hidden",
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.8)",
-  },
-  peekImage: {
-    width: "100%",
-    height: "100%",
+    color: COLORS.gray600,
   },
   marketBadge: {
     position: "absolute",
@@ -470,11 +418,13 @@ const styles = StyleSheet.create({
     lineHeight: 17.5,
   },
   priceRow: {
+    flexWrap: "wrap",
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
   },
   price: {
+    flexShrink: 1,
     fontSize: 17,
     fontFamily: FONTS.bold,
     color: COLORS.primary,
@@ -486,10 +436,12 @@ const styles = StyleSheet.create({
     borderRadius: 3,
   },
   cnyRange: {
+    flexShrink: 1,
     fontSize: 10,
     color: COLORS.textMuted,
   },
   statsRow: {
+    flexWrap: "wrap",
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
@@ -516,6 +468,7 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   moqChip: {
+    maxWidth: "100%",
     alignSelf: "flex-start",
     backgroundColor: COLORS.softOrange,
     borderRadius: RADIUS.pill,
@@ -538,19 +491,10 @@ const styles = StyleSheet.create({
     letterSpacing: 0.4,
   },
   addButton: {
-    position: "absolute",
-    bottom: 12,
-    right: 12,
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: COLORS.primary,
-    alignItems: "center",
-    justifyContent: "center",
-    shadowColor: COLORS.primary,
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.35,
-    shadowRadius: 6,
-    elevation: 4,
+    flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4,
+    paddingHorizontal: 6, paddingVertical: 8, marginHorizontal: SPACING.sm,
+    marginBottom: SPACING.sm, minHeight: 44, borderRadius: RADIUS.md,
+    backgroundColor: COLORS.softOrange,
   },
+  addText: { flexShrink: 1, fontFamily: FONTS.semibold, fontSize: 12, color: COLORS.black, textAlign: "center" },
 });

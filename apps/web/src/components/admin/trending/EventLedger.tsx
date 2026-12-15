@@ -159,7 +159,7 @@ export default function EventLedger({
       ) : error ? (
         <div className="rounded-2xl border border-dark-900/[0.06] bg-white shadow-sm dark:border-white/[0.08] dark:bg-dark-900">
           <EmptyState
-            image="/admin/empty_generic.webp"
+            image="/admin/icons/search.webp"
             compact
             title="The event ledger could not be reached"
             subtitle={`${error} — this is a failed read, not an empty ledger. Try Refresh.`}

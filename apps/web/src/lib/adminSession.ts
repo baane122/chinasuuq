@@ -10,9 +10,9 @@
 // NEXT_PUBLIC_ADMIN_RECOVERY_CODE on the server and verify it in an Edge
 // Function or a server-side route. Never embed a recovery code here.
 
-// DEV-ONLY. NEXT_PUBLIC_DEV_BUILD is set only in local .env.local; it is
-// absent in production builds, so every fallback below is inert there.
-export const isDevBuild = process.env.NEXT_PUBLIC_DEV_BUILD === "1";
+// Next also reads .env.local during static production builds. Only the
+// development server may opt into the local preview, even on this machine.
+export const isDevBuild = process.env.NODE_ENV === "development" && process.env.NEXT_PUBLIC_DEV_BUILD === "1";
 
 const FALLBACK_FLAG = "chinasuuq-admin-fallback";
 
@@ -24,7 +24,7 @@ export const showRecoveryEntry = isDevBuild;
 
 export function setAdminFallbackSession(active: boolean): void {
   try {
-    if (active) localStorage.setItem(FALLBACK_FLAG, "1");
+    if (isDevBuild && active) localStorage.setItem(FALLBACK_FLAG, "1");
     else localStorage.removeItem(FALLBACK_FLAG);
   } catch (e) {
     // Safari private mode and blocked third-party storage both throw here. The
@@ -38,7 +38,7 @@ export function setAdminFallbackSession(active: boolean): void {
 // `isDevBuild` — a stray localStorage flag must never unlock the admin UI.
 export function hasAdminFallbackSession(): boolean {
   try {
-    return localStorage.getItem(FALLBACK_FLAG) === "1";
+    return isDevBuild && localStorage.getItem(FALLBACK_FLAG) === "1";
   } catch {
     return false;
   }

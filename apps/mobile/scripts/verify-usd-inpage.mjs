@@ -154,6 +154,14 @@ check("a repeated sweep never compounds an already-converted price", () => {
   assert.equal(page.count(), before, "the data-cs-usd guard let a repeat sweep spend conversions");
 });
 
+check("an already-converted labelled price is not counted as work", () => {
+  const page = runScript({ texts: ["价格：35.00"] });
+  assert.ok(page.count() > 0, "the install pass should convert the labelled price");
+  // The word "价格" remains, so a candidate-counting sweep would report work
+  // forever and the shared runtime could never back off or retire this task.
+  assert.equal(page.sweep(), 0, "a converted price kept the sweeper awake");
+});
+
 check("zero and negative figures are left alone", () => {
   const page = runScript({ texts: ["¥0", "¥0.00"] });
   assert.equal(page.nodes[0].nodeValue, "¥0", "¥0 must not become $0.00");

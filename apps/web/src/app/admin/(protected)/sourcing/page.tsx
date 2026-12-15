@@ -1,9 +1,16 @@
 "use client";
 
+import { usePanelFocus } from "@/components/admin/usePanelFocus";
+
+import { RecordPicker } from "@/components/admin/RecordPicker";
+
+import { mutate } from "@/lib/admin/mutations";
+
 import { useLoaderEffect } from "@/lib/useLoaderEffect";
 import { Suspense, useState, useMemo, useCallback } from "react";
 import { waLink } from "@/lib/whatsapp";
 import { supabase } from "@/lib/supabase";
+import { adminErrorMessage } from "@/lib/admin/supabase-data";
 import { cn, formatDate, formatUSD, formatCNY } from "@/lib/utils";
 import {
   ClipboardList, Loader2, Plus, Edit3, Trash2, ExternalLink,
@@ -22,6 +29,8 @@ import { useUrlFilters, useDebouncedFilterValue } from "@/components/admin/useUr
 import { useTablePrefs } from "@/components/admin/useTablePrefs";
 import SourcingBoard from "@/components/admin/SourcingBoard";
 import { RowCapNotice } from "@/components/admin/RowCapNotice";
+import { RowWindowBar } from "@/components/admin/RowWindowBar";
+import { useRowWindow } from "@/lib/admin/useRowWindow";
 import { useLiveVersion } from "@/lib/admin/live-store";
 import { roundCents, normalizeCnyPerUsd, useFx, usdFromCny } from "@/lib/fx";
 import { motion, AnimatePresence } from "framer-motion";
@@ -146,7 +155,7 @@ export default function SourcingPage() {
 
 function SourcingPageContent() {
   const toast = useToast();
-  const { values, set, reset, isFiltered } = useUrlFilters(FILTER_DEFAULTS);
+  const { values, set, setMany, reset, isFiltered } = useUrlFilters(FILTER_DEFAULTS);
   const tablePrefs = useTablePrefs("sourcing-requests");
   const liveVersion = useLiveVersion(["sourcing_requests", "orders", "order_items"]);
 
@@ -180,6 +189,7 @@ function SourcingPageContent() {
 
   // Detail / price comparison
   const [selected, setSelected] = useState<SourcingRequest | null>(null);
+  const detailRef = usePanelFocus<HTMLDivElement>(!!selected, () => setSelected(null));
   const [quotes, setQuotes] = useState<Record<string, QuoteEntry[]>>({});
   const [showQuoteModal, setShowQuoteModal] = useState(false);
   const [quoteForm, setQuoteForm] = useState(defaultQuoteForm);
@@ -209,9 +219,16 @@ function SourcingPageContent() {
   const fetchRequests = useCallback(async () => {
     try {
       setIsLoading(true);
+      setError(null);
+      /* Named projection. `sourcing_requests` also carries `internal_notes`,
+       * `customer_notes`, `product_image`, `preferred_shipping` and
+       * `assigned_agent_id`; none of them is rendered on this board and the two
+       * notes columns are the fattest in the row. The guest quote form embeds the
+       * sender's name and WhatsApp number inside `product_description`, which IS
+       * selected because the board displays it. */
       const { data, error: fetchError } = await supabase
         .from("sourcing_requests")
-        .select("*")
+        .select("id, user_id, marketplace, product_url, product_description, quantity, destination_city, status, created_at")
         .order("created_at", { ascending: false })
         .limit(1000);
       if (fetchError) throw fetchError;
@@ -219,7 +236,7 @@ function SourcingPageContent() {
       setRequests(rows);
       setRowCapHit(rows.length >= 1000);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load sourcing requests");
+      setError(adminErrorMessage(err, "Failed to load sourcing requests"));
     } finally {
       setIsLoading(false);
     }
@@ -264,6 +281,10 @@ function SourcingPageContent() {
     }
     return result;
   }, [requests, search, statusFilter, appFilter, dateFrom, dateTo]);
+
+  /* Renders one window of rows; KPIs and the CSV export keep reading the
+   * full `filteredRequests` list, so nothing they report changes. */
+  const rowWindow = useRowWindow(filteredRequests);
 
   /* ── KPIs ──────────────────────────────────────────────────── */
 
@@ -326,7 +347,12 @@ function SourcingPageContent() {
   };
 
   const handleSave = async () => {
-    if (!form.user_id || !form.product_description || !form.destination_city) {
+    if (saving) return;
+    if (!Number.isSafeInteger(Number(form.quantity)) || Number(form.quantity) < 1) {
+      toast.error("Enter a positive whole quantity.");
+      return;
+    }
+    if (!form.user_id || !form.product_description.trim() || !form.destination_city.trim()) {
       toast.error("Please fill in all required fields");
       return;
     }
@@ -335,28 +361,38 @@ function SourcingPageContent() {
       const payload = {
         user_id: form.user_id,
         marketplace: form.marketplace || null,
-        product_description: form.product_description,
+        product_description: form.product_description.trim(),
         product_url: form.product_url || null,
         quantity: form.quantity,
-        destination_city: form.destination_city,
-        status: "pending" as const,
+        destination_city: form.destination_city.trim(),
       };
 
       if (editId) {
-        const { error: updateError } = await supabase
-          .from("sourcing_requests").update({ ...payload, updated_at: new Date().toISOString() }).eq("id", editId);
+        // `status` is deliberately NOT part of the edit payload: the form has no
+        // status field, so sending status:'pending' would silently rewind a
+        // request that was already quoted or fulfilled back to the queue.
+        const { data: updated, error: updateError } = await supabase
+          .from("sourcing_requests")
+          .update({ ...payload, updated_at: new Date().toISOString() })
+          .eq("id", editId)
+          .select("id");
         if (updateError) throw updateError;
+        // RLS denial returns 204 / 0 rows with NO error.
+        if (!updated || updated.length === 0) {
+          throw new Error("The server changed no rows — this sourcing request was not updated. It may have been deleted, or your role cannot edit it.");
+        }
         toast.success("Sourcing request updated");
       } else {
         const { error: insertError } = await supabase
-          .from("sourcing_requests").insert({ ...payload, created_at: new Date().toISOString() });
+          .from("sourcing_requests")
+          .insert({ ...payload, status: "pending", created_at: new Date().toISOString() });
         if (insertError) throw insertError;
         toast.success("Sourcing request created");
       }
       setModalOpen(false);
       fetchRequests();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to save sourcing request");
+      toast.error(adminErrorMessage(err, "Failed to save sourcing request"));
     } finally {
       setSaving(false);
     }
@@ -381,7 +417,7 @@ function SourcingPageContent() {
       setSelected(null);
       fetchRequests();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to delete sourcing request");
+      toast.error(adminErrorMessage(err, "Failed to delete sourcing request"));
     } finally {
       setDeleting(false);
     }
@@ -392,18 +428,14 @@ function SourcingPageContent() {
   const handleStatusChange = async (id: string, newStatus: string) => {
     setUpdatingStatus(id);
     try {
-      const { error: updateError } = await supabase
-        .from("sourcing_requests")
-        .update({ status: newStatus, updated_at: new Date().toISOString() })
-        .eq("id", id);
-      if (updateError) throw updateError;
+      await mutate("sourcing_requests", { op: "update", id, payload: { status: newStatus } });
       setRequests((prev) =>
         prev.map((r) => (r.id === id ? { ...r, status: newStatus as SourcingRequest["status"] } : r))
       );
       if (selected?.id === id) setSelected({ ...selected, status: newStatus as SourcingRequest["status"] });
       toast.success(`Status updated to ${statusLabels[newStatus] || newStatus}`);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to update status");
+      toast.error(adminErrorMessage(err, "Failed to update status"));
     } finally {
       setUpdatingStatus(null);
     }
@@ -431,7 +463,11 @@ function SourcingPageContent() {
       return;
     }
     const unitPrice = Number(quoteForm.unit_price_cny);
-    const qty = Math.max(1, Math.floor(Number(quoteForm.quantity) || 1));
+    const qty = Number(quoteForm.quantity);
+    if (!Number.isSafeInteger(qty) || qty < 1) {
+      toast.error("Enter a positive whole quantity.");
+      return;
+    }
     if (!Number.isFinite(unitPrice) || unitPrice <= 0) {
       toast.error("Enter a valid unit price in CNY");
       return;
@@ -480,7 +516,10 @@ function SourcingPageContent() {
       });
       if (itemError) {
         // Best-effort rollback so a failed item write leaves no orphan quote.
-        await supabase.from("quotes").delete().eq("id", quoteRow.id);
+        const cleanup = await supabase.from("quotes").delete().eq("id", quoteRow.id).eq("status", "draft").select("id");
+        if (cleanup.error || !cleanup.data?.length) {
+          throw new Error(`Could not add the item. Check quote ${quoteRow.reference} before retrying.`);
+        }
         throw itemError;
       }
 
@@ -503,7 +542,7 @@ function SourcingPageContent() {
       toast.success(`Quote ${quoteRow.reference} created`);
       fetchRequests();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to create quote");
+      toast.error(adminErrorMessage(err, "Failed to create quote"));
     } finally {
       setSavingQuote(false);
     }
@@ -610,9 +649,7 @@ function SourcingPageContent() {
 
       {view === "board" && (
         <p className="-mt-2 text-xs text-dark-900/45">
-          This board is the <strong className="font-semibold text-dark-900/70">line items of real
-          orders</strong>, staged by the four flags stored on each line. It is click-to-advance:
-          there is no drag-and-drop in this build, and nothing is installed that would provide it.
+          Select an order line to move it to the next stage.
         </p>
       )}
 
@@ -643,10 +680,7 @@ function SourcingPageContent() {
             <button
               onClick={() => {
                 setSearch("");
-                set("q", "");
-                set("app", "");
-                set("from", "");
-                set("to", "");
+                setMany({ q: "", app: "", from: "", to: "" });
               }}
               className="text-xs text-brand-700 hover:underline"
             >
@@ -673,7 +707,7 @@ function SourcingPageContent() {
             />
           </div>
         )}
-        <div className="flex items-center gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
           <label className="text-[11px] font-bold uppercase tracking-wider text-dark-900/40">
             Created
           </label>
@@ -732,7 +766,7 @@ function SourcingPageContent() {
       >
       <div className="rounded-2xl bg-white border border-dark-900/[0.06] shadow-sm overflow-hidden">
         <div className="overflow-x-auto">
-          <table
+          <table data-mobile-rows
             className={cn(
               "admin-table w-full",
               tablePrefs.className,
@@ -754,21 +788,21 @@ function SourcingPageContent() {
               </tr>
             </thead>
             <tbody className="divide-y divide-dark-900/[0.04]">
-              {filteredRequests.map((req) => (
+              {rowWindow.visible.map((req) => (
                   <tr
                     key={req.id}
                     onClick={() => setSelected(req)}
                     className="hover:bg-dark-50/50 transition-colors cursor-pointer"
                   >
-                    <td className="px-6 py-3.5">
+                    <td data-label="Customer" className="px-6 py-3.5">
                       <span className="text-sm font-medium text-dark-900">{req.user_id}</span>
                     </td>
-                    <td className="px-6 py-3.5">
+                    <td data-label="Marketplace" className="px-6 py-3.5">
                       <span className="inline-flex items-center rounded-full border border-orange-200 bg-orange-50 text-orange-700 px-2.5 py-0.5 text-xs font-medium">
                         {req.marketplace ?? "—"}
                       </span>
                     </td>
-                    <td className="px-6 py-3.5">
+                    <td data-label="Product" className="px-6 py-3.5">
                       <div>
                         <span className="text-sm text-dark-600 max-w-[250px] truncate inline-block" title={req.product_description}>
                           {truncate(req.product_description, 60)}
@@ -786,16 +820,16 @@ function SourcingPageContent() {
                         )}
                       </div>
                     </td>
-                    <td className="px-6 py-3.5">
+                    <td data-label="Qty" className="px-6 py-3.5">
                       <span className="text-sm font-medium text-dark-900">{req.quantity}</span>
                     </td>
-                    <td className="px-6 py-3.5">
+                    <td data-label="Destination" className="px-6 py-3.5">
                       <div className="flex items-center gap-1 text-sm text-dark-600">
                         <MapPin className="h-3 w-3 text-dark-400" />
                         {req.destination_city}
                       </div>
                     </td>
-                    <td className="px-6 py-3.5">
+                    <td data-label="Status" className="px-6 py-3.5">
                       <select
                         value={req.status}
                         onChange={(e) => {
@@ -814,12 +848,12 @@ function SourcingPageContent() {
                         ))}
                       </select>
                     </td>
-                    <td className="px-6 py-3.5 hidden lg:table-cell">
+                    <td data-label="Date" className="px-6 py-3.5 hidden lg:table-cell">
                       <span className="text-xs text-dark-400">
                         {req.created_at ? formatDate(req.created_at) : "—"}
                       </span>
                     </td>
-                    <td className="px-6 py-3.5">
+                    <td data-label="Actions" className="px-6 py-3.5">
                       <div className="flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
                         <button
                           onClick={() => openEdit(req)}
@@ -842,9 +876,10 @@ function SourcingPageContent() {
             </tbody>
           </table>
         </div>
+        <RowWindowBar win={rowWindow} noun="requests" />
         {filteredRequests.length > 0 && (
           <div className="border-t border-dark-900/[0.04] px-4 py-2.5 text-xs text-dark-400">
-            Showing {filteredRequests.length} of {requests.length} requests
+            {filteredRequests.length} of {requests.length} requests match
           </div>
         )}
       </div>
@@ -868,6 +903,7 @@ function SourcingPageContent() {
               animate={{ x: 0 }}
               exit={{ x: "100%" }}
               transition={{ type: "spring", damping: 25, stiffness: 300 }}
+              ref={detailRef} role="dialog" aria-modal="true" aria-label="Sourcing details"
               className="fixed right-0 top-0 z-50 flex h-full w-full max-w-lg flex-col overflow-y-auto bg-white shadow-2xl"
             >
               <div className="flex items-center justify-between border-b border-dark-900/5 px-6 py-4">
@@ -1029,14 +1065,7 @@ function SourcingPageContent() {
         }
       >
         <div className="space-y-4">
-          <FormInput
-            label="Customer User ID"
-            name="user_id"
-            value={form.user_id}
-            onChange={(v) => setForm((f) => ({ ...f, user_id: v }))}
-            placeholder="profiles.id of the customer"
-            required
-          />
+          <RecordPicker kind="customer" required value={form.user_id} onChange={v => setForm(f => ({ ...f, user_id: v }))} />
           <div className="space-y-1.5">
             <label htmlFor="marketplace" className="block text-sm font-medium text-dark-700">
               Marketplace

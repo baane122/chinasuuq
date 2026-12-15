@@ -1,3 +1,5 @@
+import { SafeAreaView } from "react-native-safe-area-context";
+import { ScreenHeader } from "@/components/ui/ScreenHeader";
 import React, { useState, useRef, useEffect, useMemo } from "react";
 import {
   View,
@@ -6,7 +8,6 @@ import {
   TouchableOpacity,
   TextInput,
   StyleSheet,
-  SafeAreaView,
   Linking,
   Alert,
   KeyboardAvoidingView,
@@ -14,8 +15,8 @@ import {
   ActivityIndicator,
 } from "react-native";
 import {
-  ArrowLeft,
   MessageCircle,
+  Smartphone, Wallet, Phone, Landmark,
   ChevronDown,
   Check,
   Plane,
@@ -25,26 +26,39 @@ import { useRouter } from "expo-router";
 import * as Haptics from "expo-haptics";
 import { COLORS, SPACING, RADIUS, FONTS, whatsappOrderLink } from "@/lib/theme";
 import { useI18n } from "@/lib/i18n";
-import { useCartStore } from "@/store/cart";
+import { useCartStore, describeCartOptions } from "@/store/cart";
 import { useAuthStore } from "@/store/auth";
+import { FadeIn } from "@/components/animations/FadeIn";
+import EmptyCart from "@/components/cart/EmptyCart";
 import StepIndicator from "@/components/checkout/StepIndicator";
 import PaymentMethodCard from "@/components/checkout/PaymentMethodCard";
 import { formatUSD, generateOrderRef, WHATSAPP_NUMBER } from "@/lib/utils";
-import { createOrder } from "@/db";
+import { createOrder, getSavedPaymentMethods, readAddresses, type SavedAddress, type SavedPaymentMethod } from "@/db";
 import { validateCartRemote } from "@/lib/cartValidateRemote";
 import { resolveMoq } from "@/lib/moqIngest";
 import { SmartRoute } from "@/components/orders/SmartRoute";
-import { getShippingEstimates } from "@/lib/shipping";
-import { refreshFx } from "@/lib/exchange";
+import { getShippingEstimates, knownWeightKg } from "@/lib/shipping";
+import { refreshFx, useFx } from "@/lib/exchange";
+import { readPaymentPref, readShippingPref, writePaymentPref, writeShippingPref } from "@/lib/prefs";
 
-const STEP_LABELS = ["Contact", "Shipping", "Payment", "Confirm"];
-
-/** Card copy for one freight method: this cart's own figure when it can be
- *  costed, otherwise the same "estimate" wording with NO number. A card must
- *  never print the other method's figure to fill the gap. */
-function shippingQuoteText(cost: number | null): string {
-  return cost === null ? "Est. after weighing" : `Est. ~$${cost}`;
+function validNumber(value: string) {
+  return /^\+?[0-9\s-]+$/.test(value.trim()) && value.replace(/\D/g, "").length >= 7;
 }
+
+/**
+ * Payment Methods saves the customer's preferred channel under its own ids;
+ * this screen's cards predate that list. Without a mapping the preference was
+ * silently ignored and the customer re-picked the same wallet every checkout.
+ */
+const PREF_TO_CHECKOUT_METHOD: Record<string, string> = {
+  zaad: "zaad",
+  edahab: "edahab",
+  evc_plus: "evc",
+  premier: "premier",
+  sahal: "sahal",
+  bank_transfer: "bank",
+};
+
 const CITIES = [
   "Mogadishu",
   "Hargeisa",
@@ -57,8 +71,24 @@ const CITIES = [
 ];
 
 export default function CheckoutScreen() {
+  const owner = useAuthStore((s) => s.user?.id);
+  return <CheckoutScreenContent key={owner ?? "guest"} />;
+}
+
+function CheckoutScreenContent() {
   const router = useRouter();
   const { t, locale } = useI18n();
+  const so = locale === "so";
+  const STEP_LABELS = [t("checkout.contact"), t("checkout.shipping"), t("checkout.payment"), t("checkout.confirm")];
+  const shippingQuoteText = (cost: number | null) => cost === null
+    ? (so ? "Marka la miisaamo" : "Est. after weighing")
+    : `${so ? "Qiyaas" : "Est."} ${formatUSD(cost)}`;
+  const arrival = so ? "Bixi marka uu yimaado" : "Pay on arrival";
+  const reviewTitle = so ? "Dib u eeg dambiisha" : "Cart needs review";
+  const orderError = () => Alert.alert(
+    so ? "Dalabka lama xaqiijin" : "Order unconfirmed",
+    so ? "Hubi Dalabyadayda ka hor intaadan mar kale isku dayin." : "Check My Orders before trying again. Your cart has been kept."
+  );
   const cartItems = useCartStore((s) => s.items);
   const getTotal = useCartStore((s) => s.getTotal);
   const total = getTotal();
@@ -76,7 +106,7 @@ export default function CheckoutScreen() {
   // old advisory banner.
   useEffect(() => {
     if (authReady && !user) {
-      router.replace("/(auth)/login");
+      router.replace({ pathname: "/(auth)/login", params: { resume: "checkout" } });
     }
   }, [authReady, user, router]);
 
@@ -88,17 +118,92 @@ export default function CheckoutScreen() {
   const [showCityDropdown, setShowCityDropdown] = useState(false);
 
   // Step 1 — Contact
-  const [fullName, setFullName] = useState("");
-  const [phone, setPhone] = useState("");
+  const [fullName, setFullName] = useState(user?.full_name ?? "");
+  const [phone, setPhone] = useState(user?.phone ?? "");
   const [city, setCity] = useState("");
   const [address, setAddress] = useState("");
 
+  const [savedAddresses, setSavedAddresses] = useState<SavedAddress[]>([]);
+  const touched = useRef(false);
+  const applyAddress = React.useCallback((row: SavedAddress) => {
+    const destination = CITIES.find((name) => name.toLowerCase() === row.city?.trim().toLowerCase());
+    setCity(destination ?? "");
+    setPhone(row.phone || user?.phone || "");
+    setFullName(row.full_name || user?.full_name || "");
+    setAddress([row.address_line1, row.address_line2, row.district].filter(Boolean).join(", "));
+    setShowCityDropdown(false);
+  }, [user?.full_name, user?.phone]);
+
+  useEffect(() => {
+    if (!user?.id) return;
+    let active = true;
+    void readAddresses(user.id).then(({ addresses }) => {
+      if (!active) return;
+      const own = addresses.filter((row) => row.user_id === user.id);
+      setSavedAddresses(own);
+      const preferred = own.find((row) => row.is_default);
+      if (preferred && !touched.current) applyAddress(preferred);
+    }).catch(() => { /* Manual delivery details remain available offline. */ });
+    return () => { active = false; };
+  }, [user?.id, applyAddress]);
+
   // Step 2 — Shipping
+  const pickedShipping = useRef(false);
   const [shippingMethod, setShippingMethod] = useState<"air" | "sea">("air");
 
   // Step 3 — Payment
   const [paymentMethod, setPaymentMethod] = useState("");
   const [paymentIdentifier, setPaymentIdentifier] = useState("");
+  const [savedMethods, setSavedMethods] = useState<SavedPaymentMethod[]>([]);
+
+  useEffect(() => {
+    if (!user?.id) return;
+    let active = true;
+    void getSavedPaymentMethods(user.id).then(rows => {
+      if (active) setSavedMethods(rows);
+    }).catch(() => { /* The customer can still enter a number manually. */ });
+    return () => { active = false; };
+  }, [user?.id]);
+  const matchingMethods = savedMethods.filter(row => PREF_TO_CHECKOUT_METHOD[row.method] === paymentMethod);
+
+
+  /* Seed both choices from what the customer already told us in Settings and
+     Payment Methods. They were written by those screens but never read back,
+     so every checkout started on air freight and an empty wallet — the two
+     choices with money attached reset themselves each time. */
+  useEffect(() => {
+    let active = true;
+    void (async () => {
+      const [ship, pay] = await Promise.all([readShippingPref(), readPaymentPref()]);
+      if (!active) return;
+      if (ship && !pickedShipping.current) setShippingMethod(ship);
+      const mapped = pay ? PREF_TO_CHECKOUT_METHOD[pay] : undefined;
+      if (mapped) setPaymentMethod((cur) => cur || mapped);
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const pickShipping = (method: "air" | "sea") => {
+    pickedShipping.current = true;
+    setShippingMethod(method);
+    void writeShippingPref(method);
+    Haptics.selectionAsync();
+  };
+
+  const pickPayment = (method: string) => {
+    if (method === paymentMethod) return;
+    setPaymentMethod(method);
+    setPaymentIdentifier("");
+    Haptics.selectionAsync();
+    // Remember it under the id Payment Methods understands, so that screen and
+    // this one agree on one preference instead of two.
+    const prefId = Object.keys(PREF_TO_CHECKOUT_METHOD).find(
+      (k) => PREF_TO_CHECKOUT_METHOD[k] === method
+    );
+    if (prefId) void writePaymentPref(prefId);
+  };
 
   // Step 4 — Confirm
   const [acceptedTerms, setAcceptedTerms] = useState(false);
@@ -108,7 +213,8 @@ export default function CheckoutScreen() {
   // Note: Domestic shipping within China is included in product price
   // Customer pays international shipping (air/sea) when goods arrive in Somalia
   const subtotal = total.subtotalUSD;
-  const serviceFee = Math.round(subtotal * 0.05 * 100) / 100;
+  const { serviceFeeRate } = useFx();
+  const serviceFee = Math.round(subtotal * serviceFeeRate * 100) / 100;
 
   // Auto-calculate estimated international shipping cost (China → Somalia) for
   // BOTH freight methods in one pass keyed on the cart alone: the cards are
@@ -121,9 +227,9 @@ export default function CheckoutScreen() {
     let air = 0;
     let sea = 0;
     for (const item of cartItems) {
-      const weight = item.product.attributes?.weight
-        ? parseFloat(String(item.product.attributes.weight).replace(/[^0-9.]/g, "")) || 0.5
-        : 0.5;
+      const weight = item.estimated_kg && item.estimated_kg > 0
+        ? item.estimated_kg : knownWeightKg(item.product.attributes ?? {});
+      if (!weight || !Number.isFinite(weight)) return { air: null, sea: null };
       const [airEst, seaEst] = getShippingEstimates(
         {
           weight_kg: weight * item.quantity,
@@ -158,12 +264,16 @@ export default function CheckoutScreen() {
     );
   }
 
+  if (!cartItems.length && !submitting) {
+    return <SafeAreaView style={styles.container}><ScreenHeader fallback="/cart">{t("checkout.title")}</ScreenHeader><EmptyCart /></SafeAreaView>;
+  }
+
   const canProceed = () => {
     switch (step) {
       case 0:
         return (
           fullName.trim().length >= 2 &&
-          /^[0-9+\s-]{7,}$/.test(phone.trim()) &&
+          validNumber(phone) &&
           city.trim() &&
           address.trim()
         );
@@ -171,7 +281,7 @@ export default function CheckoutScreen() {
       case 2:
         if (!paymentMethod) return false;
         // require a phone / account for non-WhatsApp methods
-        if (paymentMethod !== "whatsapp" && !/^[0-9+\s-]{7,}$/.test(paymentIdentifier.trim())) {
+        if (paymentMethod !== "whatsapp" && !validNumber(paymentIdentifier)) {
           return false;
         }
         return true;
@@ -182,7 +292,9 @@ export default function CheckoutScreen() {
 
   const handleNext = () => {
     if (!canProceed()) {
-      Alert.alert("Incomplete", "Please fill in all required fields for this step.");
+      Alert.alert(so ? "Xog baa maqan" : "Check your details", step === 3
+        ? (so ? "Aqbal shuruudaha si aad u sii waddo." : "Accept the terms to place your order.")
+        : (so ? "Buuxi xogta oo dhan. Geli ugu yaraan 7 lambar." : "Complete all fields. Phone and account numbers need at least 7 digits."));
       return;
     }
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
@@ -194,6 +306,19 @@ export default function CheckoutScreen() {
   };
 
   const placeOrder = async () => {
+    // An empty cart has nothing to sell: a $0 order would be a phantom row staff
+    // cannot fulfil, and the remote MOQ gate deliberately passes 0 items.
+    if (cartItems.length === 0) {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+      Alert.alert(
+        locale === "en" ? "Your cart is empty" : "Gariinkaagu waa madhan yahay",
+        locale === "en"
+          ? "Add at least one product before placing an order."
+          : "Ku dar ugu yaraan hal badeeco ka hor inta aanad dalab gudbin.",
+        [{ text: locale === "en" ? "OK" : "Hagaag", onPress: () => router.replace("/cart") }]
+      );
+      return;
+    }
     // Defence in depth for the login gate: money only moves for a signed-in
     // account (the session behind this UI, not a typed-in name/phone).
     if (!user) {
@@ -202,11 +327,10 @@ export default function CheckoutScreen() {
         locale === "en"
           ? "You must be signed in to place an order."
           : "Waa inaad gashaa akoonka si aad dalab u gudbiso.",
-        [{ text: locale === "en" ? "Sign In" : "Gal", onPress: () => router.push("/(auth)/login") }]
+        [{ text: locale === "en" ? "Sign In" : "Gal", onPress: () => router.push({ pathname: "/(auth)/login", params: { resume: "1" } }) }]
       );
       return;
     }
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     // One resolution per line: it is the number the customer was shown, the
     // number the offline gate below tests, and the number the order keeps.
     const resolutions = cartItems.map((it) => resolveMoq(it.product));
@@ -228,7 +352,7 @@ export default function CheckoutScreen() {
       refreshFx().catch(() => {}),
     ]);
     if (validation.blocking) {
-      Alert.alert("Cart needs review", validation.messages.join("\n"));
+      Alert.alert(reviewTitle, validation.messages.join("\n"));
       return;
     }
     // ran === false means the function was skipped or unreachable — for a guest
@@ -240,7 +364,7 @@ export default function CheckoutScreen() {
         .filter(({ it, moq }) => moq?.enforce && it.quantity < (moq?.displayMoq ?? 1));
       if (under.length > 0) {
         Alert.alert(
-          "Cart needs review",
+          reviewTitle,
           under
             .map(({ it, moq }) =>
               `${it.product.title_english || it.product.title_original}: minimum ${moq?.displayMoq} (you have ${it.quantity}).`
@@ -281,7 +405,7 @@ export default function CheckoutScreen() {
         // supplier minimum the parser read off the page never reaches this
         // row unless the cart enforced it.
         moq: resolutions[i]?.displayMoq ?? it.product.moq,
-        variant: it.variant?.name,
+        variant: describeCartOptions(it) || undefined,
       })),
       total_usd: grandTotal,
       shipping_method: shippingMethod,
@@ -294,21 +418,16 @@ export default function CheckoutScreen() {
       notes,
       created_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
-    });
+    }, user.id);
 
+    if (useAuthStore.getState().user?.id !== user.id) return;
     if (!result.ok || !result.id) {
-      // The order was NOT stored. Keep the cart and tell the customer what to do.
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
-      Alert.alert(
-        locale === "en" ? "Order not placed" : "Dalabka lama gudbin",
-        (locale === "en"
-          ? `We could not save your order: ${result.error || "unknown error"}. Your cart is safe — check your connection and try again.`
-          : `Ma aanu kaydin karin dalabkaaga: ${result.error || "khalad aan la aqoonsanayn"}. Gariinkaagu waa badbaaday — hubi internetka oo mar kale isku day.`),
-        [{ text: locale === "en" ? "OK" : "Hagaag" }]
-      );
+      orderError();
       return;
     }
-    useCartStore.getState().clearCart();
+    if (result.stored) Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    if (useCartStore.getState().items === cartItems) useCartStore.getState().clearCart();
     router.replace(`/orders/success?id=${result.id}`);
   };
 
@@ -321,6 +440,8 @@ export default function CheckoutScreen() {
     setSubmitting(true);
     try {
       await placeOrder();
+    } catch {
+      if (useAuthStore.getState().user?.id === user.id) orderError();
     } finally {
       submittingRef.current = false;
       setSubmitting(false);
@@ -329,54 +450,66 @@ export default function CheckoutScreen() {
 
   const renderStep1 = () => (
     <View style={styles.stepContent}>
-      <Text style={styles.stepTitle}>Contact Information</Text>
-      <Text style={styles.label}>Full Name</Text>
-      <TextInput style={styles.input} placeholder="e.g. Ahmed Hassan" placeholderTextColor={COLORS.gray400} value={fullName} onChangeText={setFullName} autoCapitalize="words" />
-      <Text style={styles.label}>Phone Number</Text>
-      <TextInput style={styles.input} placeholder="+252 61 234 5678" placeholderTextColor={COLORS.gray400} value={phone} onChangeText={setPhone} keyboardType="phone-pad" />
-      <Text style={styles.label}>City</Text>
-      <TouchableOpacity style={styles.dropdown} onPress={() => setShowCityDropdown(!showCityDropdown)} activeOpacity={0.7}>
-        <Text style={[styles.dropdownText, !city && styles.placeholder]}>{city || "Select city"}</Text>
+      <Text style={styles.stepTitle}>{t("checkout.contactInfo")}</Text>
+      {savedAddresses.length > 0 && (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled"
+          contentContainerStyle={{ gap: 10, paddingBottom: 15 }}>
+          {savedAddresses.map((row, index) => (
+            <TouchableOpacity key={row.id ?? index} accessibilityRole="button" style={styles.addressChoice}
+              onPress={() => { touched.current = true; applyAddress(row); void Haptics.selectionAsync(); }}>
+              <Text style={styles.addressLabel}>{row.label} · {row.city}</Text>
+              <Text style={styles.addressSummary} numberOfLines={1}>{row.address_line1}</Text>
+            </TouchableOpacity>
+          ))}
+        </ScrollView>
+      )}
+      <Text style={styles.label}>{t("checkout.fullName")}</Text>
+      <TextInput style={styles.input} autoComplete="name" placeholder="Ahmed Hassan" placeholderTextColor={COLORS.gray400} accessibilityLabel={t("checkout.fullName")} value={fullName} onChangeText={(value) => { touched.current = true; setFullName(value); }} autoCapitalize="words" />
+      <Text style={styles.label}>{t("checkout.phoneNumber")}</Text>
+      <TextInput style={styles.input} placeholder="+252 61 234 5678" placeholderTextColor={COLORS.gray400} accessibilityLabel={t("checkout.phoneNumber")} autoComplete="tel" value={phone} onChangeText={(value) => { touched.current = true; setPhone(value); }} keyboardType="phone-pad" />
+      <Text style={styles.label}>{t("checkout.city")}</Text>
+      <TouchableOpacity accessibilityRole="button" accessibilityState={{ expanded: showCityDropdown }} style={styles.dropdown} onPress={() => setShowCityDropdown(!showCityDropdown)} activeOpacity={0.7}>
+        <Text style={[styles.dropdownText, !city && styles.placeholder]}>{city || t("checkout.selectCity")}</Text>
         <ChevronDown size={18} color={COLORS.gray400} style={showCityDropdown ? { transform: [{ rotate: "180deg" }] } : undefined} />
       </TouchableOpacity>
       {showCityDropdown && (
         <View style={styles.dropdownList}>
           {CITIES.map((c) => (
-            <TouchableOpacity key={c} style={[styles.dropdownItem, c === city && styles.dropdownItemActive]} onPress={() => { setCity(c); setShowCityDropdown(false); Haptics.selectionAsync(); }} activeOpacity={0.7}>
+            <TouchableOpacity key={c} accessibilityRole="button" accessibilityState={{ selected: c === city }} style={[styles.dropdownItem, c === city && styles.dropdownItemActive]} onPress={() => { touched.current = true; setCity(c); setShowCityDropdown(false); Haptics.selectionAsync(); }} activeOpacity={0.7}>
               <Text style={[styles.dropdownItemText, c === city && styles.dropdownItemTextActive]}>{c}</Text>
             </TouchableOpacity>
           ))}
         </View>
       )}
-      <Text style={styles.label}>Delivery Address</Text>
-      <TextInput style={[styles.input, styles.textArea]} placeholder="Street address, building, apartment..." placeholderTextColor={COLORS.gray400} value={address} onChangeText={setAddress} multiline numberOfLines={3} textAlignVertical="top" />
+      <Text style={styles.label}>{t("checkout.deliveryAddress")}</Text>
+      <TextInput style={[styles.input, styles.textArea]} placeholder={so ? "Waddada, dhismaha, guriga…" : "Street, building, apartment…"} placeholderTextColor={COLORS.gray400} accessibilityLabel={t("checkout.deliveryAddress")} value={address} onChangeText={(value) => { touched.current = true; setAddress(value); }} multiline numberOfLines={3} textAlignVertical="top" />
     </View>
   );
 
   const renderStep2 = () => (
     <View style={styles.stepContent}>
-      <Text style={styles.stepTitle}>Shipping Method</Text>
-      <TouchableOpacity style={[styles.shippingCard, shippingMethod === "air" && styles.shippingCardActive]} onPress={() => { setShippingMethod("air"); Haptics.selectionAsync(); }} activeOpacity={0.7}>
+      <Text style={styles.stepTitle}>{t("checkout.shippingMethod")}</Text>
+      <TouchableOpacity style={[styles.shippingCard, shippingMethod === "air" && styles.shippingCardActive]} accessibilityRole="radio" accessibilityState={{ checked: shippingMethod === "air" }} onPress={() => pickShipping("air")} activeOpacity={0.7}>
         <View style={styles.shippingIconBox}>
           <Plane size={28} color={shippingMethod === "air" ? COLORS.primary : COLORS.gray400} />
         </View>
         <View style={styles.shippingInfo}>
-          <Text style={[styles.shippingTitle, shippingMethod === "air" && styles.shippingTitleActive]}>Air Freight</Text>
-          <Text style={styles.shippingDesc}>7-14 days from China warehouse</Text>
-          <Text style={styles.shippingCost}>{shippingQuoteText(shippingQuotes.air)} · Pay on arrival</Text>
+          <Text style={[styles.shippingTitle, shippingMethod === "air" && styles.shippingTitleActive]}>{t("checkout.airFreight")}</Text>
+          <Text style={styles.shippingDesc}>7-14 {so ? "maalmood laga bilaabo bakhaarka Shiinaha" : "days from China warehouse"}</Text>
+          <Text style={styles.shippingCost}>{shippingQuoteText(shippingQuotes.air)} · {arrival}</Text>
         </View>
         <View style={[styles.radioOuter, shippingMethod === "air" && styles.radioOuterActive]}>
           {shippingMethod === "air" && <View style={styles.radioDot} />}
         </View>
       </TouchableOpacity>
-      <TouchableOpacity style={[styles.shippingCard, shippingMethod === "sea" && styles.shippingCardActive]} onPress={() => { setShippingMethod("sea"); Haptics.selectionAsync(); }} activeOpacity={0.7}>
+      <TouchableOpacity style={[styles.shippingCard, shippingMethod === "sea" && styles.shippingCardActive]} accessibilityRole="radio" accessibilityState={{ checked: shippingMethod === "sea" }} onPress={() => pickShipping("sea")} activeOpacity={0.7}>
         <View style={styles.shippingIconBox}>
           <Ship size={28} color={shippingMethod === "sea" ? COLORS.primary : COLORS.gray400} />
         </View>
         <View style={styles.shippingInfo}>
-          <Text style={[styles.shippingTitle, shippingMethod === "sea" && styles.shippingTitleActive]}>Sea Freight</Text>
-          <Text style={styles.shippingDesc}>25-35 days from China warehouse</Text>
-          <Text style={styles.shippingCost}>{shippingQuoteText(shippingQuotes.sea)} · Pay on arrival</Text>
+          <Text style={[styles.shippingTitle, shippingMethod === "sea" && styles.shippingTitleActive]}>{t("checkout.seaFreight")}</Text>
+          <Text style={styles.shippingDesc}>25-35 {so ? "maalmood laga bilaabo bakhaarka Shiinaha" : "days from China warehouse"}</Text>
+          <Text style={styles.shippingCost}>{shippingQuoteText(shippingQuotes.sea)} · {arrival}</Text>
         </View>
         <View style={[styles.radioOuter, shippingMethod === "sea" && styles.radioOuterActive]}>
           {shippingMethod === "sea" && <View style={styles.radioDot} />}
@@ -389,7 +522,7 @@ export default function CheckoutScreen() {
           <Text style={styles.routePreviewTitle}>
             {locale === "en" ? "Your delivery route" : "Jidka gaarsiintaada"}
           </Text>
-          <SmartRoute method={shippingMethod} city={city} status="pending" />
+          <SmartRoute method={shippingMethod} city={city} status="pending" preview />
         </View>
       )}
     </View>
@@ -397,20 +530,33 @@ export default function CheckoutScreen() {
 
   const renderStep3 = () => (
     <View style={styles.stepContent}>
-      <Text style={styles.stepTitle}>Payment Method</Text>
-      <PaymentMethodCard icon="📱" name="ZAAD" description="Mobile money transfer" selected={paymentMethod === "zaad"} onSelect={() => { setPaymentMethod("zaad"); setPaymentIdentifier(""); Haptics.selectionAsync(); }} />
-      <PaymentMethodCard icon="💰" name="eDahab" description="Mobile wallet payment" selected={paymentMethod === "edahab"} onSelect={() => { setPaymentMethod("edahab"); setPaymentIdentifier(""); Haptics.selectionAsync(); }} />
-      <PaymentMethodCard icon="📞" name="EVC Plus" description="Prepaid scratch card" selected={paymentMethod === "evc"} onSelect={() => { setPaymentMethod("evc"); setPaymentIdentifier(""); Haptics.selectionAsync(); }} />
-      <PaymentMethodCard icon="🏦" name="Bank Transfer" description="Direct bank deposit" selected={paymentMethod === "bank"} onSelect={() => { setPaymentMethod("bank"); setPaymentIdentifier(""); Haptics.selectionAsync(); }} />
-      <PaymentMethodCard icon="💬" name="Pay on WhatsApp" description="Arrange payment via chat" selected={paymentMethod === "whatsapp"} onSelect={() => { setPaymentMethod("whatsapp"); setPaymentIdentifier(""); Haptics.selectionAsync(); }} />
+      <Text style={styles.stepTitle}>{t("checkout.paymentMethod")}</Text>
+      <PaymentMethodCard icon={Smartphone} name="ZAAD" description={so ? "Lacag ku dir taleefanka" : "Mobile money transfer"} selected={paymentMethod === "zaad"} onSelect={() => pickPayment("zaad")} />
+      <PaymentMethodCard icon={Wallet} name="eDahab" description={so ? "Ku bixi taleefanka" : "Mobile wallet payment"} selected={paymentMethod === "edahab"} onSelect={() => pickPayment("edahab")} />
+      <PaymentMethodCard icon={Phone} name="EVC Plus" description={so ? "Lacag ku dir taleefanka" : "Mobile money transfer"} selected={paymentMethod === "evc"} onSelect={() => pickPayment("evc")} />
+      <PaymentMethodCard icon={Wallet} name="Premier Wallet" description={so ? "Ku bixi taleefanka" : "Mobile wallet payment"} selected={paymentMethod === "premier"} onSelect={() => pickPayment("premier")} />
+      <PaymentMethodCard icon={Wallet} name="Sahal" description={so ? "Lacag ku dir taleefanka" : "Mobile money transfer"} selected={paymentMethod === "sahal"} onSelect={() => pickPayment("sahal")} />
+      <PaymentMethodCard icon={Landmark} name={so ? "Xawaaladda bangiga" : "Bank Transfer"} description={so ? "Lacag ku shub bangiga" : "Direct bank deposit"} selected={paymentMethod === "bank"} onSelect={() => pickPayment("bank")} />
+      <PaymentMethodCard icon={MessageCircle} name={t("checkout.payOnWhatsApp")} description={so ? "Nagula heshii habka lacag bixinta" : "Arrange payment via chat"} selected={paymentMethod === "whatsapp"} onSelect={() => pickPayment("whatsapp")} />
 
       {paymentMethod && paymentMethod !== "whatsapp" ? (
         <View style={styles.paymentIdWrap}>
           <Text style={styles.label}>
             {paymentMethod === "bank"
-              ? "Bank account number"
-              : "Mobile money phone number"}
+              ? (so ? "Lambarka koontada bangiga" : "Bank account number")
+              : (so ? "Taleefanka lacag bixinta" : "Mobile money phone number")}
           </Text>
+          {matchingMethods.length > 0 && (
+            <ScrollView horizontal keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 8, paddingBottom: 10 }}>
+              {matchingMethods.map(row => (
+                <TouchableOpacity key={row.id} accessibilityRole="button" accessibilityState={{ selected: paymentIdentifier === row.identifier }}
+                  style={[styles.addressChoice, paymentIdentifier === row.identifier && {borderColor: COLORS.primary}]}
+                  onPress={() => setPaymentIdentifier(row.identifier)}>
+                  <Text style={styles.addressLabel}>{so ? "Isticmaal" : "Use saved"} · •••• {row.identifier.slice(-4)}</Text>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+          )}
           <TextInput
             style={styles.input}
             placeholder={paymentMethod === "bank" ? "e.g. 1234 5678 9012" : "+252 61 234 5678"}
@@ -421,8 +567,8 @@ export default function CheckoutScreen() {
           />
           <Text style={styles.paymentHint}>
             {paymentMethod === "bank"
-              ? "We will email transfer instructions to confirm."
-              : "We'll confirm the transfer before shipping."}
+              ? (so ? "Tilmaamaha bangiga waxaan kuugu soo diraynaa iimayl." : "We will email transfer instructions to confirm.")
+              : (so ? "Waxaan xaqiijinaynaa lacagta ka hor inta aan la rarin." : "We'll confirm the transfer before shipping.")}
           </Text>
         </View>
       ) : null}
@@ -431,41 +577,50 @@ export default function CheckoutScreen() {
 
   const renderStep4 = () => (
     <View style={styles.stepContent}>
-      <Text style={styles.stepTitle}>Order Summary</Text>
+      <Text style={styles.stepTitle}>{t("checkout.orderSummary")}</Text>
       <View style={styles.summaryCard}>
         {cartItems.map((item) => (
           <View key={item.id} style={styles.summaryRow}>
-            <Text style={styles.summaryItemName} numberOfLines={1}>{item.product.title_english} × {item.quantity}</Text>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.summaryItemName}>{item.quantity} × {item.product.title_english || item.product.title_original}</Text>
+              {!!describeCartOptions(item) && <Text style={styles.addressSummary}>{describeCartOptions(item)}</Text>}
+            </View>
             <Text style={styles.summaryItemPrice}>{formatUSD(item.price_usd_estimated * item.quantity)}</Text>
           </View>
         ))}
         {cartItems.length === 0 && (
-          <View style={styles.summaryRow}>
-            <Text style={styles.summaryItemName}>No items in cart</Text>
-            <Text style={styles.summaryItemPrice}>$0.00</Text>
+          <View style={styles.emptyCartNotice}>
+            <Text style={styles.emptyCartTitle}>
+              {locale === "en" ? "Your cart is empty" : "Gariinkaagu waa madhan yahay"}
+            </Text>
+            <Text style={styles.emptyCartBody}>
+              {locale === "en"
+                ? "Add a product first — there is nothing to order."
+                : "Marka hore ku dar badeeco — ma jiraan wax la dalban karo."}
+            </Text>
           </View>
         )}
         <View style={styles.divider} />
         {/* The server recomputes subtotal + fee authoritatively; everything here is a preview. */}
-        <View style={styles.summaryRow}><Text style={styles.summaryLabel}>Subtotal (estimate)</Text><Text style={styles.summaryValue}>{formatUSD(subtotal)}</Text></View>
-        <View style={styles.summaryRow}><Text style={styles.summaryLabel}>Service Fee (est. 5%)</Text><Text style={styles.summaryValue}>{formatUSD(serviceFee)}</Text></View>
+        <View style={styles.summaryRow}><Text style={styles.summaryLabel}>{t("checkout.subtotal")} ({so ? "qiyaas" : "estimate"})</Text><Text style={styles.summaryValue}>{formatUSD(subtotal)}</Text></View>
+        <View style={styles.summaryRow}><Text style={styles.summaryLabel}>{t("checkout.serviceFee")} ({so ? "qiyaas" : "est."} {Number((serviceFeeRate * 100).toFixed(2))}%)</Text><Text style={styles.summaryValue}>{formatUSD(serviceFee)}</Text></View>
         <View style={styles.divider} />
-        <View style={styles.summaryRow}><Text style={styles.totalLabel}>Subtotal + Service Fee</Text><Text style={styles.totalValue}>{formatUSD(grandTotal)}</Text></View>
-        <View style={styles.shippingNote}><Text style={styles.shippingNoteText}>Shipping: {shippingMethod === "air" ? "Air Freight" : "Sea Freight"} · {shippingQuoteText(estimatedShipping)} · Paid on arrival</Text></View>
+        <View style={styles.summaryRow}><Text style={styles.totalLabel}>{so ? "Wadarta qiyaasta ah" : "Estimated total"}</Text><Text style={styles.totalValue}>{formatUSD(grandTotal)}</Text></View>
+        <View style={styles.shippingNote}><Text style={styles.shippingNoteText}>{t("checkout.shipping")} · {shippingMethod === "air" ? t("checkout.airFreight") : t("checkout.seaFreight")} · {shippingQuoteText(estimatedShipping)} · {arrival}</Text></View>
       </View>
       <View style={styles.infoSummary}>
-        <Text style={styles.infoLabel}>Contact: {fullName}</Text>
-        <Text style={styles.infoLabel}>Phone: {phone}</Text>
-        <Text style={styles.infoLabel}>City: {city}</Text>
-        <Text style={styles.infoLabel}>Address: {address}</Text>
-        <Text style={styles.infoLabel}>Shipping: {shippingMethod === "air" ? "Air Freight" : "Sea Freight"}</Text>
-        <Text style={styles.infoLabel}>Payment: {paymentMethod.toUpperCase()}{paymentIdentifier ? ` (${paymentIdentifier})` : ""}</Text>
+        <Text style={styles.infoLabel}>{t("checkout.contact")} · {fullName}</Text>
+        <Text style={styles.infoLabel}>{t("checkout.phoneNumber")} · {phone}</Text>
+        <Text style={styles.infoLabel}>{t("checkout.city")} · {city}</Text>
+        <Text style={styles.infoLabel}>{t("checkout.deliveryAddress")} · {address}</Text>
+        <Text style={styles.infoLabel}>{t("checkout.shipping")} · {shippingMethod === "air" ? t("checkout.airFreight") : t("checkout.seaFreight")}</Text>
+        <Text style={styles.infoLabel}>{t("checkout.payment")} · {paymentMethod.toUpperCase()}{paymentIdentifier ? ` (${paymentIdentifier})` : ""}</Text>
       </View>
 
-      <Text style={styles.label}>Delivery notes (optional)</Text>
+      <Text style={styles.label}>{so ? "Faahfaahinta gaarsiinta (ikhtiyaari)" : "Delivery notes (optional)"}</Text>
       <TextInput
         style={[styles.input, styles.textArea]}
-        placeholder="Any instructions for the courier..."
+        placeholder={so ? "Tilmaamaha gaarsiinta…" : "Any instructions for the courier..."}
         placeholderTextColor={COLORS.gray400}
         value={deliveryNotes}
         onChangeText={setDeliveryNotes}
@@ -473,12 +628,16 @@ export default function CheckoutScreen() {
         numberOfLines={3}
         textAlignVertical="top"
       />
-      <TouchableOpacity style={styles.termsRow} onPress={() => setAcceptedTerms(!acceptedTerms)} activeOpacity={0.7}>
+      <TouchableOpacity accessibilityRole="checkbox" accessibilityState={{ checked: acceptedTerms }} style={styles.termsRow} onPress={() => setAcceptedTerms(!acceptedTerms)} activeOpacity={0.7}>
         <View style={[styles.checkbox, acceptedTerms && styles.checkboxActive]}>
           {acceptedTerms && <Check size={14} color={COLORS.white} strokeWidth={3} />}
         </View>
-        <Text style={styles.termsText}>I agree to the Terms of Service and Privacy Policy</Text>
+        <Text style={styles.termsText}>{t("checkout.termsAccepted")}</Text>
       </TouchableOpacity>
+      <View style={styles.legalLinks}>
+        <Text style={styles.legalLink} accessibilityRole="link" onPress={() => router.push("/profile/terms")}>{so ? "Shuruudaha" : "Terms of service"}</Text>
+        <Text style={styles.legalLink} accessibilityRole="link" onPress={() => router.push("/profile/privacy")}>{so ? "Asturnaanta" : "Privacy policy"}</Text>
+      </View>
     </View>
   );
 
@@ -495,20 +654,15 @@ export default function CheckoutScreen() {
   return (
     <SafeAreaView style={styles.container}>
       {/* Header */}
-      <View style={styles.header}>
-        <TouchableOpacity style={styles.headerBtn} onPress={() => router.back()} activeOpacity={0.7}>
-          <ArrowLeft size={22} color={COLORS.black} />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>{t("checkout.title")}</Text>
-      </View>
+      <ScreenHeader disabled={submitting} fallback="/cart" onBack={step > 0 ? () => setStep(step - 1) : undefined}>{t("checkout.title")}</ScreenHeader>
 
       {/* Step Indicator */}
       <StepIndicator steps={STEP_LABELS} currentStep={step} />
 
       {/* Content */}
       <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={styles.flex1}>
-        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
-          {renderCurrentStep()}
+        <ScrollView key={step} pointerEvents={submitting ? "none" : "auto"} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
+          <FadeIn duration={200} fromY={7}>{renderCurrentStep()}</FadeIn>
           <View style={styles.bottomSpacer} />
         </ScrollView>
       </KeyboardAvoidingView>
@@ -517,15 +671,16 @@ export default function CheckoutScreen() {
       <View style={styles.bottomBar}>
         <View style={styles.bottomRow}>
           {step > 0 && (
-            <TouchableOpacity style={styles.backBtn} onPress={() => { setStep(step - 1); Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); }} activeOpacity={0.7}>
-              <Text style={styles.backBtnText}>Back</Text>
+            <TouchableOpacity disabled={submitting} accessibilityRole="button" style={styles.backBtn} onPress={() => { setStep(step - 1); Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); }} activeOpacity={0.7}>
+              <Text style={styles.backBtnText}>{t("common.back")}</Text>
             </TouchableOpacity>
           )}
           <TouchableOpacity
-            style={[styles.nextBtn, step === 0 && { flex: 1 }, submitting && styles.nextBtnDisabled]}
-            onPress={handleNext}
+            style={[styles.nextBtn, step === 0 && { flex: 1 }, (submitting || (step === 3 && cartItems.length === 0)) && styles.nextBtnDisabled]}
+            accessibilityRole="button" accessibilityState={{ busy: submitting, disabled: submitting || (step === 3 && cartItems.length === 0) }}
+          onPress={handleNext}
             activeOpacity={0.8}
-            disabled={submitting}
+            disabled={submitting || (step === 3 && cartItems.length === 0)}
           >
             <Text style={styles.nextBtnText}>
               {step === 3
@@ -554,7 +709,7 @@ export default function CheckoutScreen() {
             }
           }}>
             <MessageCircle size={16} color={COLORS.whatsapp} />
-            <Text style={styles.whatsappLinkText}>Need help? Chat on WhatsApp</Text>
+            <Text style={styles.whatsappLinkText}>{so ? "Caawimo? Nagala hadal WhatsApp" : "Need help? Chat on WhatsApp"}</Text>
           </TouchableOpacity>
         )}
       </View>
@@ -563,11 +718,11 @@ export default function CheckoutScreen() {
 }
 
 const styles = StyleSheet.create({
+  addressChoice: { borderWidth: 1, borderColor: COLORS.border, backgroundColor: COLORS.softOrange, borderRadius: 14, padding: 12, gap: 4, maxWidth: 220 },
+  addressLabel: { fontSize: 14, fontFamily: FONTS.semibold, color: COLORS.black },
+  addressSummary: { fontSize: 12, fontFamily: FONTS.medium, color: COLORS.gray600 },
   container: { flex: 1, backgroundColor: COLORS.warmWhite },
   flex1: { flex: 1 },
-  header: { flexDirection: "row", alignItems: "center", paddingHorizontal: SPACING.lg, paddingVertical: SPACING.md, backgroundColor: COLORS.white, borderBottomWidth: 1, borderBottomColor: COLORS.border },
-  headerBtn: { width: 44, height: 44, justifyContent: "center", alignItems: "center" },
-  headerTitle: { flex: 1, fontSize: 18, fontFamily: FONTS.bold, color: COLORS.black, textAlign: "center", marginRight: 44 },
   scrollContent: { padding: SPACING.lg },
   // Route preview
   routePreview: {
@@ -595,7 +750,7 @@ const styles = StyleSheet.create({
   dropdown: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", height: 52, borderRadius: RADIUS.lg, borderWidth: 1, borderColor: COLORS.border, paddingHorizontal: SPACING.lg, backgroundColor: COLORS.white },
   dropdownText: { fontSize: 15, color: COLORS.black },
   placeholder: { color: COLORS.gray400 },
-  dropdownList: { backgroundColor: COLORS.white, borderRadius: RADIUS.lg, borderWidth: 1, borderColor: COLORS.border, marginTop: SPACING.xs, maxHeight: 200 },
+  dropdownList: { backgroundColor: COLORS.white, borderRadius: RADIUS.lg, borderWidth: 1, borderColor: COLORS.border, marginTop: SPACING.xs },
   dropdownItem: { paddingHorizontal: SPACING.lg, paddingVertical: SPACING.md, borderBottomWidth: 1, borderBottomColor: COLORS.gray100 },
   dropdownItemActive: { backgroundColor: COLORS.softOrange },
   dropdownItemText: { fontSize: 15, color: COLORS.black },
@@ -616,29 +771,41 @@ const styles = StyleSheet.create({
   // Summary
   summaryCard: { backgroundColor: COLORS.white, borderRadius: RADIUS.lg, padding: SPACING.lg, borderWidth: 1, borderColor: COLORS.border },
   summaryRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingVertical: SPACING.xs },
-  summaryItemName: { fontSize: 14, color: COLORS.black, flex: 1, marginRight: SPACING.md },
+  summaryItemName: { fontSize: 14, fontFamily: FONTS.semibold, color: COLORS.black, marginRight: SPACING.md },
   summaryItemPrice: { fontSize: 14, fontFamily: FONTS.semibold, color: COLORS.black },
-  summaryLabel: { fontSize: 14, color: COLORS.textSecondary },
+  summaryLabel: { flex: 1, marginRight: 8, fontSize: 14, color: COLORS.textSecondary },
   summaryValue: { fontSize: 14, fontFamily: FONTS.semibold, color: COLORS.black },
   divider: { height: 1, backgroundColor: COLORS.border, marginVertical: SPACING.md },
-  totalLabel: { fontSize: 16, fontFamily: FONTS.bold, color: COLORS.black },
+  totalLabel: { flex: 1, marginRight: 8, fontSize: 16, fontFamily: FONTS.bold, color: COLORS.black },
   totalValue: { fontSize: 18, fontFamily: FONTS.bold, color: COLORS.primary },
   shippingNote: { flexDirection: "row", justifyContent: "flex-end", paddingTop: SPACING.xs },
   shippingNoteText: { fontSize: 12, fontFamily: FONTS.regular, color: COLORS.textMuted, fontStyle: "italic" },
   infoSummary: { backgroundColor: COLORS.white, borderRadius: RADIUS.lg, padding: SPACING.lg, marginTop: SPACING.md, borderWidth: 1, borderColor: COLORS.border },
   infoLabel: { fontSize: 13, color: COLORS.textSecondary, marginBottom: SPACING.xs },
-  termsRow: { flexDirection: "row", alignItems: "center", marginTop: SPACING.lg, gap: SPACING.sm },
+  legalLinks: { flexDirection: "row", flexWrap: "wrap", gap: SPACING.lg, marginLeft: 32 },
+  legalLink: { color: COLORS.primaryDark, fontFamily: FONTS.semibold, paddingVertical: 12, textDecorationLine: "underline" },
+  termsRow: { minHeight: 44, flexDirection: "row", alignItems: "center", marginTop: SPACING.lg, gap: SPACING.sm },
   checkbox: { width: 24, height: 24, borderRadius: RADIUS.sm, borderWidth: 2, borderColor: COLORS.border, alignItems: "center", justifyContent: "center" },
   checkboxActive: { backgroundColor: COLORS.primary, borderColor: COLORS.primary },
   termsText: { fontSize: 13, color: COLORS.textSecondary, flex: 1 },
   // Bottom
-  bottomBar: { padding: SPACING.lg, paddingBottom: SPACING.xxl, backgroundColor: COLORS.white, borderTopWidth: 1, borderTopColor: COLORS.border },
+  bottomBar: { padding: SPACING.lg, paddingBottom: SPACING.sm, backgroundColor: COLORS.white, borderTopWidth: 1, borderTopColor: COLORS.border },
   bottomRow: { flexDirection: "row", gap: SPACING.sm },
-  backBtn: { height: 50, borderRadius: RADIUS.lg, borderWidth: 1.5, borderColor: COLORS.border, justifyContent: "center", alignItems: "center", paddingHorizontal: SPACING.xl },
+  backBtn: { minHeight: 50, paddingVertical: 8, borderRadius: RADIUS.lg, borderWidth: 1.5, borderColor: COLORS.border, justifyContent: "center", alignItems: "center", paddingHorizontal: SPACING.xl },
   backBtnText: { fontSize: 16, fontFamily: FONTS.semibold, color: COLORS.black },
-  nextBtn: { height: 50, borderRadius: RADIUS.lg, backgroundColor: COLORS.primary, justifyContent: "center", alignItems: "center", flex: 1 },
+  nextBtn: { minHeight: 50, paddingVertical: 8, borderRadius: RADIUS.lg, backgroundColor: COLORS.primary, justifyContent: "center", alignItems: "center", flex: 1 },
   nextBtnDisabled: { opacity: 0.6 },
-  nextBtnText: { fontSize: 16, fontFamily: FONTS.bold, color: COLORS.white },
+  emptyCartNotice: {
+    backgroundColor: COLORS.warmWhite,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    padding: SPACING.md,
+    marginVertical: SPACING.sm,
+  },
+  emptyCartTitle: { fontSize: 14, fontFamily: FONTS.bold, color: COLORS.black },
+  emptyCartBody: { fontSize: 12, color: COLORS.gray500, marginTop: 4, lineHeight: 17 },
+  nextBtnText: { textAlign: "center", fontSize: 16, fontFamily: FONTS.bold, color: COLORS.black },
   whatsappLink: { flexDirection: "row", alignItems: "center", justifyContent: "center", marginTop: SPACING.md, gap: SPACING.xs },
   whatsappLinkText: { fontSize: 13, color: COLORS.whatsapp, fontFamily: FONTS.semibold },
   bottomSpacer: { height: 20 },

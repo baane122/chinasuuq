@@ -88,19 +88,23 @@ export const CS_RUNTIME_SCRIPT = `(function () {
         prev.every = prev.base;
         prev.idle = 0;
         prev.stopped = false;
+        prev.wakeStopped = !!opts.wakeStopped;
+        prev.lastMutationWake = 0;
         prev.next = Date.now() + (opts.firstDelay != null ? opts.firstDelay : 0);
         return true;
       }
       api.tasks[name] = {
         fn: opts.fn,
         watches: !!opts.watches,
+        wakeStopped: !!opts.wakeStopped,
         base: opts.every || 1000,
         max: opts.maxEvery || 6000,
         every: opts.every || 1000,
         idle: 0,
         idleStop: opts.idleStop || 0,
         next: Date.now() + (opts.firstDelay != null ? opts.firstDelay : 0),
-        stopped: false
+        stopped: false,
+        lastMutationWake: 0
       };
       api.order.push(name);
       return true;
@@ -122,6 +126,7 @@ export const CS_RUNTIME_SCRIPT = `(function () {
       t.stopped = false;
       t.idle = 0;
       t.every = t.base;
+      t.lastMutationWake = 0;
       t.next = Date.now();
     } catch (e) {}
     return true;
@@ -131,17 +136,39 @@ export const CS_RUNTIME_SCRIPT = `(function () {
   // 300ms: the old USD (80ms) and nav-cleanup (250ms) observers each re-ran a
   // full DOM sweep on their own timers, so one burst of SPA renders paid for it
   // twice. Tasks that care about mutations are woken by setting next=now.
-  function onMutations() {
+  function onMutations(records) {
+    // Text swaps made by USD/translation are mutations too. They must invalidate
+    // the shared text snapshot, but they must NOT wake the sweeps that made
+    // them — otherwise two mutating tasks keep each other permanently busy and
+    // the idle backoff this scheduler exists for never engages.
     api.textCache = null;
     if (api.rafId) return;
+    var structural = true;
+    if (records && records.length) {
+      structural = false;
+      for (var r = 0; r < records.length; r++) {
+        if (records[r] && records[r].type !== "characterData") { structural = true; break; }
+      }
+    }
     api.rafId = (window.requestAnimationFrame || function (f) { setTimeout(f, 16); })(function () {
       api.rafId = 0;
       var now = Date.now();
       if (now - api.lastDispatch < 300) return;
       api.lastDispatch = now;
+      if (!structural) return;
       for (var i = 0; i < api.order.length; i++) {
         var t = api.tasks[api.order[i]];
-        if (t && !t.stopped && t.watches) t.next = now;
+        if (!t || !t.watches) continue;
+        if (t.stopped && !t.wakeStopped) continue;
+        // One early wake per cadence: a burst of lazy-mounted nodes is handled,
+        // but continuous page mutations can no longer collapse a 6s backoff to
+        // the 300ms observer throttle.
+        var floor = t.wakeStopped ? Math.min(t.every, t.base) : t.every;
+        if (now - (t.lastMutationWake || 0) < floor) continue;
+        t.lastMutationWake = now;
+        if (t.stopped) { t.idle = 0; t.every = t.base; }
+        t.stopped = false;
+        t.next = Math.min(t.next || now, now);
       }
     });
   }
@@ -171,6 +198,9 @@ export const CS_RUNTIME_SCRIPT = `(function () {
         var t = api.tasks[api.order[i]];
         if (!t || t.stopped) continue;
         if (now < t.next) continue;
+        // Running on the heartbeat is itself a wake: do not let a mutation burst
+        // that arrives immediately afterwards fire the same task twice.
+        t.lastMutationWake = now;
         var work = 0;
         try { work = Number(t.fn()) || 0; } catch (e) { work = 0; }
         if (work > 0) {
