@@ -78,7 +78,7 @@ export const MARKETPLACE_REGISTRY: Record<MarketplaceSlug, MarketplaceDefinition
     slug: "taobao",
     name: "Taobao",
     baseUrl: "https://m.taobao.com",
-    hosts: ["taobao.com"],
+    hosts: ["taobao.com", "tmall.com"],
     searchUrlTemplate: "https://s.taobao.com/search?q={query}",
     currency: "CNY",
     rateKey: CNY_TO_USD,
@@ -128,16 +128,12 @@ export const MARKETPLACE_SLUGS = Object.keys(MARKETPLACE_REGISTRY) as Marketplac
 
 /** Lowercase hostname of an absolute or bare URL, or null if unparseable. */
 export function hostnameOf(url: string): string | null {
-  let rest = (url || "").trim().toLowerCase();
-  if (!rest) return null;
-  const scheme = rest.indexOf("://");
-  if (scheme >= 0) rest = rest.slice(scheme + 3);
-  // A hash route can carry the host after '#/' with no scheme at all.
-  else if (rest.startsWith("//")) rest = rest.slice(2);
-  const end = rest.search(/[/?#]/);
-  if (end >= 0) rest = rest.slice(0, end);
-  const host = rest.split("@").pop()?.split(":")[0];
-  return host && host.includes(".") ? host : null;
+  const input = (url || "").trim();
+  if (!input || /[\\\s\u0000-\u001f]/.test(input)) return null;
+  const match = /^(?:(?:https?:)?\/\/)?([^/?#]+)/i.exec(input);
+  const host = match?.[1]?.toLowerCase();
+  if (!host || !/^(?:[a-z0-9-]+\.)+[a-z]{2,}$/.test(host)) return null;
+  return host;
 }
 
 function entryForHost(host: string): MarketplaceDefinition | null {
@@ -181,4 +177,13 @@ export function searchUrlFor(slug: MarketplaceSlug, query: string): string {
   const q = (query || "").trim();
   if (!entry.searchUrlTemplate || !q) return entry.baseUrl;
   return entry.searchUrlTemplate.replace("{query}", encodeURIComponent(q));
+}
+
+/** Only permit a route to open an HTTPS page belonging to the selected store.
+ * A query or fragment may itself contain another URL. It never sets the host. */
+export function marketplaceEntry(slug: MarketplaceSlug, link?: string, query?: string): string {
+  if (link && /^https?:\/\//i.test(link) && registryFor(link)?.slug === slug) {
+    return link.replace(/^http:/i, "https:");
+  }
+  return searchUrlFor(slug, query ?? "");
 }

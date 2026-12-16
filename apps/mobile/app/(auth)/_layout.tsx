@@ -1,3 +1,4 @@
+import { usePrefersReduceMotion } from "@/lib/useReduceMotion";
 import { Stack } from "expo-router";
 import { COLORS } from "@/lib/theme";
 
@@ -8,15 +9,16 @@ import { COLORS } from "@/lib/theme";
  * steps, so every screen feels like the same place.
  */
 export default function AuthLayout() {
+  const reduce = usePrefersReduceMotion();
   return (
     <Stack
       screenOptions={{
         headerShown: false,
         contentStyle: { backgroundColor: COLORS.warmWhite },
-        animation: "slide_from_right",
+        animation: reduce ? "none" : "slide_from_right",
       }}
     >
-      <Stack.Screen name="login" options={{ animation: "fade" }} />
+      <Stack.Screen name="login" options={{ animation: reduce ? "none" : "fade" }} />
       <Stack.Screen name="signup" />
       <Stack.Screen name="forgot-password" />
       <Stack.Screen name="verify-email" />

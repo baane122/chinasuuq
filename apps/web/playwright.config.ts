@@ -16,8 +16,9 @@ import { defineConfig, devices } from "@playwright/test";
  * route interception.
  */
 const PORT = Number(process.env.E2E_PORT ?? 4317);
-const BASE_URL = process.env.BASE_URL ?? `http://127.0.0.1:${PORT}`;
-const useExternal = Boolean(process.env.BASE_URL);
+const offline = process.env.E2E_OFFLINE === "1";
+const BASE_URL = offline ? "https://export.invalid" : process.env.BASE_URL ?? `http://127.0.0.1:${PORT}`;
+const useExternal = offline || Boolean(process.env.BASE_URL);
 
 export default defineConfig({
   testDir: "./e2e",

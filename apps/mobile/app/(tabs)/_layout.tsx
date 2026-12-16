@@ -1,14 +1,33 @@
+import { useEffect, useRef, type ReactNode } from "react";
+import { usePrefersReduceMotion } from "@/lib/useReduceMotion";
 import { Tabs, usePathname } from "expo-router";
 import { Home, Store, ShoppingBag, User } from "lucide-react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { View, Text, StyleSheet } from "react-native";
-import { useEffect, useState } from "react";
+import { Animated, View, Text, StyleSheet } from "react-native";
+import { UnreadCount, useUnreadCount } from "@/components/UnreadCount";
 import { COLORS, RADIUS, FONTS } from "@/lib/theme";
 import { useCartStore } from "@/store/cart";
 import { useAuthStore } from "@/store/auth";
-import { getUnreadNotificationCount } from "@/db";
 import { useI18n } from "@/lib/i18n";
 import { ScreenErrorBoundary } from "@/components/ui/ScreenErrorBoundary";
+
+function TabIcon({ focused, children }: { focused: boolean; children: ReactNode }) {
+  const reduced = usePrefersReduceMotion();
+  const progress = useRef(new Animated.Value(focused ? 1 : 0)).current;
+  useEffect(() => {
+    if (reduced) { progress.setValue(focused ? 1 : 0); return; }
+    const motion = Animated.spring(progress, {
+      toValue: focused ? 1 : 0, damping: 15, stiffness: 240, mass: 0.7,
+      useNativeDriver: true, isInteraction: false,
+    });
+    motion.start();
+    return () => motion.stop();
+  }, [focused, progress, reduced]);
+  return <Animated.View style={{transform: [
+    {translateY: progress.interpolate({inputRange: [0, 1], outputRange: [0, -2]})},
+    {scale: progress.interpolate({inputRange: [0, 1], outputRange: [1, 1.07]})},
+  ]}}>{children}</Animated.View>;
+}
 
 export default function TabLayout() {
   const { t } = useI18n();
@@ -18,25 +37,7 @@ export default function TabLayout() {
   const cartCount = useCartStore((s) => s.items.length);
   const authUser = useAuthStore((s) => s.user);
 
-  // Unread notification count badge — poll on mount while signed in.
-  const [notifCount, setNotifCount] = useState(0);
-  useEffect(() => {
-    if (!authUser?.id) {
-      setNotifCount(0);
-      return;
-    }
-    let cancelled = false;
-    const refreshCount = async () => {
-      const n = await getUnreadNotificationCount(authUser.id);
-      if (!cancelled) setNotifCount(n);
-    };
-    refreshCount();
-    const timer = setInterval(refreshCount, 30000);
-    return () => {
-      cancelled = true;
-      clearInterval(timer);
-    };
-  }, [authUser?.id]);
+  const notifCount = useUnreadCount(authUser?.id);
 
   // No navigation happens here. A layout used to render `<Redirect href="/staff-info" />`
   // whenever the staff store reported `isActive`, and isActive was set by every
@@ -45,31 +46,32 @@ export default function TabLayout() {
   // (and its own 3s timer re-fired it). Layouts must not redirect on derived
   // state; staff mode is an opt-in surfaced by StaffEntryBanner on the tabs.
   return (
+    <UnreadCount.Provider value={notifCount}>
     <Tabs
       unstable_screenErrorBoundary={ScreenErrorBoundary}
       screenOptions={{
         headerShown: false,
         tabBarActiveTintColor: COLORS.primary,
-        tabBarInactiveTintColor: COLORS.gray500,
+        tabBarInactiveTintColor: COLORS.gray300,
         tabBarStyle: {
           display: isMarketplaceFlow ? "none" : "flex",
           backgroundColor: COLORS.darkSurface,
           borderTopWidth: 0,
           borderTopLeftRadius: RADIUS.xl,
           borderTopRightRadius: RADIUS.xl,
-          height: 70 + Math.max(insets.bottom - 20, 0),
+          height: 60 + Math.max(insets.bottom, 8),
           paddingTop: 8,
-          paddingBottom: Math.max(insets.bottom - 20, 8),
+          paddingBottom: Math.max(insets.bottom, 8),
           // Shadow
           shadowColor: "#000",
           shadowOffset: { width: 0, height: -4 },
-          shadowOpacity: 0.3,
+          shadowOpacity: 0.14,
           shadowRadius: 12,
           elevation: 16,
         },
         tabBarLabelStyle: {
-          fontSize: 10,
-          fontFamily: FONTS.medium,
+          fontSize: 11,
+          fontFamily: FONTS.semibold,
           marginTop: 2,
         },
         tabBarIconStyle: {
@@ -81,23 +83,24 @@ export default function TabLayout() {
         name="home"
         options={{
           title: t("nav.home"),
-          tabBarIcon: ({ color, size }) => <Home size={size} color={color} />,
+          tabBarIcon: ({ color, size, focused }) => <TabIcon focused={focused}><Home size={size} color={color} /></TabIcon>,
         }}
       />
       <Tabs.Screen
         name="markets"
         options={{
           title: t("nav.markets"),
-          tabBarIcon: ({ color, size }) => <Store size={size} color={color} />,
+          tabBarIcon: ({ color, size, focused }) => <TabIcon focused={focused}><Store size={size} color={color} /></TabIcon>,
         }}
       />
       <Tabs.Screen
         name="orders"
         options={{
           title: t("nav.orders"),
-          tabBarIcon: ({ color, size }) => (
+          tabBarAccessibilityLabel: `${t("nav.orders")}, ${t("nav.cart")} ${cartCount}`,
+          tabBarIcon: ({ color, size, focused }) => (
             <View>
-              <ShoppingBag size={size} color={color} />
+              <TabIcon focused={focused}><ShoppingBag size={size} color={color} /></TabIcon>
               {cartCount > 0 && (
                 <View style={tabStyles.badge}>
                   <Text style={tabStyles.badgeText}>
@@ -113,9 +116,10 @@ export default function TabLayout() {
         name="account"
         options={{
           title: t("nav.account"),
-          tabBarIcon: ({ color, size }) => (
+          tabBarAccessibilityLabel: `${t("nav.account")}, ${t("nav.notifications")} ${notifCount}`,
+          tabBarIcon: ({ color, size, focused }) => (
             <View>
-              <User size={size} color={color} />
+              <TabIcon focused={focused}><User size={size} color={color} /></TabIcon>
               {notifCount > 0 && (
                 <View style={tabStyles.badge}>
                   <Text style={tabStyles.badgeText}>
@@ -128,6 +132,7 @@ export default function TabLayout() {
         }}
       />
     </Tabs>
+    </UnreadCount.Provider>
   );
 }
 

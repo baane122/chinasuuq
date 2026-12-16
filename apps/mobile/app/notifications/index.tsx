@@ -1,3 +1,4 @@
+import { ScreenHeader } from "@/components/ui/ScreenHeader";
 import React, { useState, useEffect, useCallback } from "react";
 import {
   View,
@@ -11,7 +12,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
-import { ArrowLeft, Bell, AlertTriangle, Package, Truck, CheckCircle2, Sparkles, Receipt } from "lucide-react-native";
+import { Bell, AlertTriangle, Package, Truck, CheckCircle2, Sparkles, Receipt } from "lucide-react-native";
 import * as Haptics from "expo-haptics";
 import { COLORS, SPACING, RADIUS, FONTS } from "@/lib/theme";
 import { useI18n } from "@/lib/i18n";
@@ -19,7 +20,7 @@ import { useAuthStore } from "@/store/auth";
 import { getNotifications, markAllNotificationsRead, isBackendOnline, type AppNotification } from "@/db/index";
 import { EmptyState } from "@/components/EmptyState";
 
-const EMPTY_NOTIF_IMG = require("../../assets/screens/empty_notifications.png");
+const EMPTY_NOTIF_IMG = require("../../assets/icons/notifications.webp");
 
 type Notification = AppNotification;
 
@@ -124,11 +125,15 @@ export default function NotificationsScreen() {
     const Icon = TYPE_ICONS[item.type] || Bell;
     const unread = !item.read;
     const rowStyle = [styles.row, unread && styles.rowUnread];
-    return (
-      <TouchableOpacity
-        style={rowStyle}
-        activeOpacity={0.85}
-      >
+    // Rows that can take the customer somewhere, and only those, are buttons.
+    // Every row used to be a TouchableOpacity with no onPress: an unread card
+    // that highlights on touch and then does nothing reads as a broken app.
+    const target =
+      item.type === "order" || item.type === "shipping" || item.type === "delivered" || item.type === "payment"
+        ? "/profile/order-history"
+        : null;
+    const content = (
+      <>
         <View
           style={[
             styles.iconWrap,
@@ -149,34 +154,40 @@ export default function NotificationsScreen() {
           <Text style={styles.time}>{formatDate(item.created_at)}</Text>
         </View>
         {unread ? <View style={styles.dot} /> : null}
+      </>
+    );
+    if (!target) {
+      return <View style={rowStyle}>{content}</View>;
+    }
+    return (
+      <TouchableOpacity
+        style={rowStyle}
+        activeOpacity={0.85}
+        accessibilityRole="button"
+        onPress={() => {
+          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+          router.push(target as any);
+        }}
+      >
+        {content}
       </TouchableOpacity>
     );
   };
 
   return (
     <SafeAreaView style={styles.container} edges={["top"]}>
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.headerBtn} hitSlop={8}>
-          <ArrowLeft size={22} color={COLORS.black} />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>
-          {locale === "en" ? "Notifications" : "Ogeysiisyada"}
-        </Text>
-        {items.some((i) => !i.read) ? (
+      <ScreenHeader fallback="/(tabs)/home" action={items.some((i) => !i.read) ? (
           <TouchableOpacity onPress={markAllRead} style={styles.markBtn} hitSlop={8}>
             <Text style={styles.markBtnText}>
               {locale === "en" ? "Mark all read" : "Calaamadee dhamaan"}
             </Text>
           </TouchableOpacity>
-        ) : (
-          <View style={styles.headerBtn} />
-        )}
-      </View>
+        ) : undefined}>{locale === "so" ? "Ogeysiisyada" : "Notifications"}</ScreenHeader>
 
       {!user ? (
         <View style={styles.guestWrap}>
           <EmptyState
-            image={EMPTY_NOTIF_IMG}
+            compact image={EMPTY_NOTIF_IMG}
             title={locale === "en" ? "Sign in to see notifications" : "Soo gal si aad u aragto ogeysiisyada"}
             subtitle={
               locale === "en"
@@ -184,7 +195,7 @@ export default function NotificationsScreen() {
                 : "Cusboonaysiinta dalabka, digniintada rarka, iyo dalabyada gaarka ah halkan ayay ka muuqan doonaan."
             }
             actionLabel={locale === "en" ? "Sign In" : "Gal"}
-            onAction={() => router.push("/(auth)/login")}
+            onAction={() => router.push({ pathname: "/(auth)/login", params: { resume: "1" } })}
           />
         </View>
       ) : loading ? (
@@ -210,7 +221,7 @@ export default function NotificationsScreen() {
         />
       ) : items.length === 0 ? (
         <EmptyState
-          image={EMPTY_NOTIF_IMG}
+          compact image={EMPTY_NOTIF_IMG}
           title={locale === "en" ? "No notifications yet" : "Weli ogeysiis ma jiro"}
           subtitle={
             locale === "en"
@@ -251,7 +262,7 @@ const styles = StyleSheet.create({
     borderBottomColor: COLORS.border,
   },
   headerBtn: { minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" },
-  headerTitle: {
+  headerTitle: { letterSpacing: -0.35,
     flex: 1,
     fontSize: 18,
     fontFamily: FONTS.bold,

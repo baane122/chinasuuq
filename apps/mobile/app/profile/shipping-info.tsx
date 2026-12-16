@@ -1,3 +1,5 @@
+import { Image } from "expo-image";
+import { ScreenHeader } from "@/components/ui/ScreenHeader";
 import React, { useState } from "react";
 import {
   View,
@@ -8,9 +10,7 @@ import {
   TextInput,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useRouter } from "expo-router";
 import {
-  ArrowLeft,
   Plane,
   Ship,
   Clock,
@@ -41,7 +41,6 @@ const CITIES = [
 
 export default function ShippingInfoScreen() {
   const { locale } = useI18n();
-  const router = useRouter();
 
   // Shipping calculator state
   const [weight, setWeight] = useState("1");
@@ -67,19 +66,7 @@ export default function ShippingInfoScreen() {
   return (
     <SafeAreaView style={styles.container} edges={["top"]}>
       {/* Header */}
-      <View style={styles.header}>
-        <TouchableOpacity
-          onPress={() => router.back()}
-          style={styles.backBtn}
-          hitSlop={8}
-        >
-          <ArrowLeft size={22} color={COLORS.black} />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>
-          {locale === "en" ? "Shipping Info" : "Macluumaadka Rarka"}
-        </Text>
-        <View style={{ width: 44 }} />
-      </View>
+      <ScreenHeader>{locale === "en" ? "Shipping Info" : "Macluumaadka Rarka"}</ScreenHeader>
 
       <ScrollView
         contentContainerStyle={styles.content}
@@ -91,7 +78,7 @@ export default function ShippingInfoScreen() {
         </Text>
         <View style={styles.methodRow}>
           <View style={[styles.methodCard, styles.airCard]}>
-            <Plane size={32} color={COLORS.air} />
+            <Image source={require("../../assets/icons/air.webp")} style={{ width: 54, height: 54 }} contentFit="contain" />
             <Text style={styles.methodTitle}>
               {locale === "en" ? "Air Freight" : "Rarka Hawada"}
             </Text>
@@ -106,7 +93,7 @@ export default function ShippingInfoScreen() {
             </Text>
           </View>
           <View style={[styles.methodCard, styles.seaCard]}>
-            <Ship size={32} color={COLORS.sea} />
+            <Image source={require("../../assets/icons/sea.webp")} style={{ width: 54, height: 54 }} contentFit="contain" />
             <Text style={styles.methodTitle}>
               {locale === "en" ? "Sea Freight" : "Rarka Badda"}
             </Text>
@@ -184,7 +171,7 @@ export default function ShippingInfoScreen() {
                     {locale === "en" ? "Air Freight" : "Rarka Hawada"}
                   </Text>
                 </View>
-                <Text style={styles.calcResultDays}>{airEstimate.days} days</Text>
+                <Text style={styles.calcResultDays}>{airEstimate.days} {locale === "so" ? "maalmood" : "days"}</Text>
                 <Text style={[styles.calcResultCost, { color: COLORS.air }]}>
                   ${airEstimate.costUSD.toFixed(2)}
                 </Text>
@@ -197,7 +184,7 @@ export default function ShippingInfoScreen() {
                     {locale === "en" ? "Sea Freight" : "Rarka Badda"}
                   </Text>
                 </View>
-                <Text style={styles.calcResultDays}>{seaEstimate.days} days</Text>
+                <Text style={styles.calcResultDays}>{seaEstimate.days} {locale === "so" ? "maalmood" : "days"}</Text>
                 <Text style={[styles.calcResultCost, { color: COLORS.sea }]}>
                   ${seaEstimate.costUSD.toFixed(2)}
                 </Text>
@@ -289,31 +276,6 @@ export default function ShippingInfoScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.warmWhite },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: SPACING.lg,
-    paddingVertical: SPACING.md,
-    backgroundColor: COLORS.white,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.border,
-  },
-  backBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  headerTitle: {
-    flex: 1,
-    fontSize: 18,
-    fontFamily: FONTS.bold,
-    color: COLORS.black,
-    textAlign: "center",
-    marginRight: 44,
-  },
   content: { padding: SPACING.lg },
 
   // Section labels

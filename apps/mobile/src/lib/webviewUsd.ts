@@ -162,10 +162,76 @@ export function usdPriceScript(cnyPerUsd: number): string {
         if (par) {
           par.setAttribute("data-cs-usd", "1");
           par.setAttribute("data-cs-usd-orig", t);
+          // The parent may hold sibling spans too, so its textContent is NOT a
+          // faithful restore: mark it and restore the tracked text nodes
+          // instead (writing parent.textContent back wiped those siblings and
+          // left mangled price text on the page).
+          par.setAttribute("data-cs-usd-text", "1");
+        }
+        window.__csUsdTexts = window.__csUsdTexts || [];
+        if (!node.__csUsdOrig) {
+          node.__csUsdOrig = t;
+          window.__csUsdTexts.push(node);
         }
         node.nodeValue = replaced;
         window.__csUsdCount = (window.__csUsdCount || 0) + 1;
       }
+    }
+
+    /** Drop references to text nodes the page has already discarded. */
+    function pruneTexts() {
+      var list = window.__csUsdTexts;
+      if (!list || !list.length) return;
+      var keep = [];
+      for (var i = 0; i < list.length; i++) {
+        if (list[i] && list[i].isConnected !== false) keep.push(list[i]);
+      }
+      window.__csUsdTexts = keep;
+    }
+
+    /** Put every converted text node's original string back, in place. */
+    function restoreTexts() {
+      var texts = window.__csUsdTexts || [];
+      for (var i = 0; i < texts.length; i++) {
+        var tn = texts[i];
+        if (tn && tn.__csUsdOrig != null) tn.nodeValue = tn.__csUsdOrig;
+      }
+      window.__csUsdTexts = [];
+    }
+
+    /**
+     * Full restore. Element-level entries (split spans + aria labels) keep a
+     * data-cs-usd-orig attribute; text-node conversions are restored from
+     * __csUsdTexts instead, because writing parent.textContent back wiped
+     * every sibling span inside that parent and left mangled price text.
+     */
+    function restoreAll() {
+      var els = document.querySelectorAll("[data-cs-usd]");
+      for (var i = 0; i < els.length; i++) {
+        var el = els[i];
+        var orig = el.getAttribute("data-cs-usd-orig");
+        var isTextNode = el.getAttribute("data-cs-usd-text") === "1";
+        if (orig != null && !isTextNode) {
+          if (orig.indexOf("aria:") === 0) {
+            el.setAttribute("aria-label", orig.slice(5));
+          } else {
+            el.textContent = orig;
+            el.style.removeProperty("display");
+          }
+        }
+        el.removeAttribute("data-cs-usd");
+        el.removeAttribute("data-cs-usd-orig");
+        el.removeAttribute("data-cs-usd-text");
+      }
+      restoreTexts();
+      try { if (window.__cs && window.__cs.tasks && window.__cs.tasks["usd"]) window.__cs.tasks["usd"].stopped = true; } catch (e) {}
+      if (window.__csUsdTimer) { clearInterval(window.__csUsdTimer); window.__csUsdTimer = null; }
+      if (window.__csUsdMO) { window.__csUsdMO.disconnect(); window.__csUsdMO = null; }
+      // Let the next inject re-install from scratch (the idempotency guard
+      // above keys off these).
+      window.__csUsdActive = false;
+      window.__csUsdRate = null;
+      window.__csUsdCount = 0;
     }
 
     // Split spans: <span>¥</span><span>35</span>,
@@ -309,14 +375,34 @@ export function usdPriceScript(cnyPerUsd: number): string {
     // One sweep, returning how much work it found so the runtime can back off
     // when the page has nothing left to convert.
     function sweep() {
-      var work = 0;
+      // Count ACTUAL conversions, not candidate nodes. A labelled price keeps
+      // the word "价格" after conversion, so counting candidates made every
+      // subsequent sweep look productive and the task never backed off.
+      var before = window.__csUsdCount || 0;
       try {
-        work += walk(document.body || document.documentElement);
-        work += convertSplitSpans();
-        work += convertAriaLabels();
+        walk(document.body || document.documentElement);
+        convertSplitSpans();
+        convertAriaLabels();
+        // A rendered-then-removed node leaves a dead entry behind; without this
+        // the restore list grows for the life of the page and each sweep holds
+        // references to discarded DOM.
+        if (window.__csUsdTexts && window.__csUsdTexts.length > 200) pruneTexts();
       } catch (e) {}
-      return work;
+      return Math.max(0, (window.__csUsdCount || 0) - before);
     }
+
+    // PERF: a SPA route can re-arm the resident task with a ~50-byte hook
+    // instead of shipping this 17KB script across the RN bridge again. The
+    // rate is captured by this install; a changed FX rate still re-injects
+    // the full script (the app tracks the installed rate).
+    window.__csUsdRun = function () {
+      try {
+        if (!window.__csUsdActive || window.__csUsdRate !== RATE) return false;
+        if (window.__cs) window.__cs.reset("usd");
+        else sweep();
+        return true;
+      } catch (e) { return false; }
+    };
 
     if (window.__cs) {
       // One immediate pass (the customer must see dollars, not yuan, on first
@@ -328,30 +414,12 @@ export function usdPriceScript(cnyPerUsd: number): string {
       setTimeout(sweep, 350);
       window.__cs.add("usd", {
         every: ${SWEEP_INTERVAL_MS}, maxEvery: 6000, idleStop: 8, watches: true,
+        // Fresh lazy-loaded price rows must revive the sweeper; our own text
+        // swaps are characterData-only and never wake it.
+        wakeStopped: true,
         fn: sweep
       });
-      window.__csUsdRestore = function () {
-        var els = document.querySelectorAll("[data-cs-usd-orig]");
-        for (var i = 0; i < els.length; i++) {
-          var el = els[i];
-          var orig = el.getAttribute("data-cs-usd-orig") || "";
-          if (orig.indexOf("aria:") === 0) {
-            el.setAttribute("aria-label", orig.slice(5));
-          } else {
-            el.textContent = orig;
-            el.style.removeProperty("display");
-          }
-          el.removeAttribute("data-cs-usd");
-          el.removeAttribute("data-cs-usd-orig");
-        }
-        try { if (window.__cs.tasks["usd"]) window.__cs.tasks["usd"].stopped = true; } catch (e) {}
-        if (window.__csUsdTimer) { clearInterval(window.__csUsdTimer); window.__csUsdTimer = null; }
-        if (window.__csUsdMO) { window.__csUsdMO.disconnect(); window.__csUsdMO = null; }
-        // Let the next inject re-install from scratch (the idempotency guard
-        // above keys off these).
-        window.__csUsdActive = false;
-        window.__csUsdRate = null;
-      };
+      window.__csUsdRestore = restoreAll;
       window.__csUsdRate = RATE;
       window.__csUsdActive = true;
       return true;
@@ -394,27 +462,7 @@ export function usdPriceScript(cnyPerUsd: number): string {
       }, ${SWEEP_INTERVAL_MS});
     }
 
-    window.__csUsdRestore = function () {
-      var els = document.querySelectorAll("[data-cs-usd-orig]");
-      for (var i = 0; i < els.length; i++) {
-        var el = els[i];
-        var orig = el.getAttribute("data-cs-usd-orig") || "";
-        if (orig.indexOf("aria:") === 0) {
-          el.setAttribute("aria-label", orig.slice(5));
-        } else {
-          el.textContent = orig;
-          el.style.removeProperty("display");
-        }
-        el.removeAttribute("data-cs-usd");
-        el.removeAttribute("data-cs-usd-orig");
-      }
-      if (window.__csUsdTimer) { clearInterval(window.__csUsdTimer); window.__csUsdTimer = null; }
-      if (window.__csUsdMO) { window.__csUsdMO.disconnect(); window.__csUsdMO = null; }
-      // Let the next inject re-install from scratch (the idempotency guard
-      // above keys off these).
-      window.__csUsdActive = false;
-      window.__csUsdRate = null;
-    };
+    window.__csUsdRestore = restoreAll;
     window.__csUsdRate = RATE;
     window.__csUsdActive = true;
     return true;

@@ -11,8 +11,9 @@
         "expo-splash-screen",
         {
           "image": "./assets/images/splash.png",
+          "imageWidth": 124,
           "resizeMode": "contain",
-          "backgroundColor": "#FF6B1A"
+          "backgroundColor": "#FFFCF8"
         }
       ]
     ],
@@ -26,10 +27,10 @@
     "android": {
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/adaptive-icon.png",
-        "backgroundColor": "#FF6B1A"
+        "backgroundColor": "#FFFCF8"
       },
       "package": "com.chinasuuq.app",
-      "versionCode": 1
+      "versionCode": 5
     },
     "web": {
       "favicon": "./assets/images/favicon.png"

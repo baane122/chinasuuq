@@ -11,7 +11,7 @@
  *  - It never navigates on a timer (the old 3-second auto-dismiss re-entered
  *    the tabs, which re-entered the redirect). Every exit here is a tap.
  */
-import { View, Text, TouchableOpacity, StyleSheet } from "react-native";
+import { View, ScrollView, Text, TouchableOpacity, StyleSheet } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { COLORS, SPACING, RADIUS, FONTS } from "@/lib/theme";
@@ -73,10 +73,7 @@ export default function StaffWelcomeScreen() {
 
   return (
     <SafeAreaView style={styles.outerContainer} edges={["top", "bottom"]}>
-      <View style={styles.bgOrb1} />
-      <View style={styles.bgOrb2} />
-
-      <View style={styles.content}>
+      <ScrollView contentContainerStyle={styles.content}>
         <View style={styles.badgeContainer}>
           <View style={styles.badge}>
             <Cookie size={24} color={COLORS.primary} />
@@ -133,7 +130,7 @@ export default function StaffWelcomeScreen() {
             {t("Browse as a customer", "U fiiri macmiil ahaan")}
           </Text>
         </TouchableOpacity>
-      </View>
+      </ScrollView>
     </SafeAreaView>
   );
 }
@@ -143,30 +140,8 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: COLORS.warmWhite,
   },
-  bgOrb1: {
-    position: "absolute",
-    top: -80,
-    right: -80,
-    width: 200,
-    height: 200,
-    borderRadius: 100,
-    backgroundColor: COLORS.primaryBg,
-    opacity: 0.7,
-    pointerEvents: "none",
-  },
-  bgOrb2: {
-    position: "absolute",
-    bottom: 100,
-    left: -60,
-    width: 160,
-    height: 160,
-    borderRadius: 80,
-    backgroundColor: COLORS.softOrange,
-    opacity: 0.7,
-    pointerEvents: "none",
-  },
   content: {
-    flex: 1,
+    flexGrow: 1, paddingBottom: SPACING.xxl,
     paddingHorizontal: SPACING.xxl,
     paddingTop: SPACING.xxl,
     alignItems: "center",

@@ -3,6 +3,7 @@
 import { useLoaderEffect } from "@/lib/useLoaderEffect";
 import { useState, useCallback } from "react";
 import {
+  adminErrorMessage,
   listMarketplaceAccounts,
   saveMarketplaceAccount,
   deleteMarketplaceAccount,
@@ -141,12 +142,13 @@ export default function AdminMarketplacesPage() {
   const fetchAccounts = useCallback(async () => {
     try {
       setIsLoading(true);
+      setError(null);
       const res = await listMarketplaceAccounts();
       if (!res.ok) throw new Error(res.error || "Query failed");
       setAccounts((res.accounts as MarketplaceAccount[]) || []);
       setHasSessionColumns(res.hasSessionColumns);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load marketplace accounts.");
+      setError(adminErrorMessage(err, "Failed to load marketplace accounts."));
     } finally {
       setIsLoading(false);
     }
@@ -216,7 +218,7 @@ export default function AdminMarketplacesPage() {
       resetForm();
       fetchAccounts();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to save account.");
+      setError(adminErrorMessage(err, "Failed to save account."));
       toast.error("Save failed");
     } finally {
       setSaving(false);
@@ -233,7 +235,7 @@ export default function AdminMarketplacesPage() {
       toast.success("Account deleted");
       setDeleteId(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to delete account.");
+      setError(adminErrorMessage(err, "Failed to delete account."));
       toast.error("Delete failed");
     } finally {
       setDeleting(false);
@@ -247,7 +249,7 @@ export default function AdminMarketplacesPage() {
       fetchAccounts();
       toast.success(acc.is_shared ? "Account unshared" : "Account shared with users");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to update.");
+      setError(adminErrorMessage(err, "Failed to update."));
     }
   };
 

@@ -1,13 +1,14 @@
+import { ScreenHeader } from "@/components/ui/ScreenHeader";
 import React from "react";
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { Image } from "expo-image";
-import { ArrowLeft, RotateCcw, CheckCircle, Clock, MessageCircle } from "lucide-react-native";
+import { RotateCcw, CheckCircle, Clock, MessageCircle } from "lucide-react-native";
 import { COLORS, SPACING, RADIUS, FONTS } from "@/lib/theme";
 import { useI18n } from "@/lib/i18n";
 
-const RETURNS_IMG = require("../../assets/screens/returns_hero.png");
+const RETURNS_IMG = require("../../assets/screens/returns_hero.webp");
 
 export default function ReturnsScreen() {
   const { locale } = useI18n();
@@ -29,13 +30,7 @@ export default function ReturnsScreen() {
 
   return (
     <SafeAreaView style={styles.container} edges={["top"]}>
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
-          <ArrowLeft size={22} color={COLORS.black} />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>{locale === "en" ? "Returns Policy" : "Siyaasadda Dib-u-celinta"}</Text>
-        <View style={{ width: 40 }} />
-      </View>
+      <ScreenHeader>{locale === "en" ? "Returns Policy" : "Siyaasadda Dib-u-celinta"}</ScreenHeader>
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <View style={styles.heroSection}>
           <Image source={RETURNS_IMG} style={styles.heroImg} contentFit="contain" transition={150} />
@@ -86,9 +81,6 @@ export default function ReturnsScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.warmWhite },
-  header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: SPACING.lg, paddingVertical: SPACING.md, backgroundColor: COLORS.white, borderBottomWidth: 1, borderBottomColor: COLORS.border },
-  backBtn: { width: 44, height: 44, justifyContent: "center", alignItems: "center" },
-  headerTitle: { flex: 1, fontSize: 18, fontFamily: FONTS.bold, color: COLORS.black, textAlign: "center", marginRight: 44 },
   content: { padding: SPACING.lg, paddingBottom: 40 },
   heroSection: { alignItems: "center", paddingVertical: SPACING.xxl },
   heroImg: { width: 200, height: 150, marginBottom: SPACING.xs },

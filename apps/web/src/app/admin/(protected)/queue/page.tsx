@@ -1,6 +1,7 @@
 "use client";
 
 import { useLoaderEffect } from "@/lib/useLoaderEffect";
+import { useLiveVersion } from "@/lib/admin/live-store";
 /**
  * Operational Queue — Mission Control.
  *
@@ -9,12 +10,13 @@ import { useLoaderEffect } from "@/lib/useLoaderEffect";
  * supplier choice. Data is queried directly from orders + sourcing_requests
  * tables (the old edge function was removed; this page produces the same view).
  *
- * Approve writes to the underlying row through the SAME helpers the neighbouring
- * Orders/Sourcing screens use, so the item disappears from the queue on the
- * next reload.
+ * Payment review opens the linked transactions. The order is updated by
+ * the payment reconciliation service only after a receipt is verified.
  *
  * HONEST LIMITS
- *  - Dismiss is client-side only: no persistence, items reappear after reload.
+ *  - Dismiss is persisted per staff member (public.queue_dismissals), so an item
+ *    set aside stays set aside across reloads and other tabs. It hides the item
+ *    from that staff member only; the order/sourcing request is untouched.
  */
 
 import { useCallback, useState } from "react";
@@ -26,7 +28,6 @@ import {
   ClipboardList,
   CreditCard,
   RefreshCw,
-  Check,
   X,
   ArrowRight,
   Loader2,
@@ -42,7 +43,7 @@ import {
   EMPTY_IMAGES,
 } from "@/components/admin/ui";
 import { useToast } from "@/components/admin/Toast";
-import { updateOrder } from "@/lib/admin/supabase-data";
+import { adminErrorMessage } from "@/lib/admin/supabase-data";
 
 interface QueueItem {
   id: string;
@@ -64,8 +65,6 @@ export default function OperationalQueuePage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [dismissed, setDismissed] = useState<Set<string>>(new Set());
-  const [busyId, setBusyId] = useState<string | null>(null);
-
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -144,7 +143,7 @@ export default function OperationalQueuePage() {
               problem: `Order ${o.reference} — payment pending`,
               why: `${name ? `Customer ${name}` : "Guest"} — $${Number(o.total_usd || 0).toFixed(2)} unpaid`,
               evidence: [`orders:${o.id}`],
-              recommendedAction: "Confirm payment receipt and update order status",
+              recommendedAction: "Check the receipt in Payments before confirming.",
               orderId: o.id,
               createdAt: o.created_at,
             };
@@ -169,35 +168,83 @@ export default function OperationalQueuePage() {
         ];
         setItems(queueItems);
         setGeneratedAt(new Date().toISOString());
+
+        // Dismissals are per staff member and persisted, so they survive the
+        // reload this page does. RLS already narrows the read to this user's own
+        // rows. A failed read leaves the queue SHOWING everything: an unreadable
+        // dismissal table must never silently hide work.
+        const { data: dism, error: dismErr } = await supabase
+          .from("queue_dismissals")
+          .select("item_id");
+        setDismissed(new Set(dismErr ? [] : (dism || []).map((d) => (d as { item_id: string }).item_id)));
+        if (dismErr) {
+          toastError("Dismissed items could not be read back, so every open item is shown.");
+        }
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to load queue.");
+      setError(adminErrorMessage(e, "Failed to load queue."));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [toastError]);
 
-  useLoaderEffect(() => load(), [load]);
+  /* Both source tables (orders, sourcing_requests) are in the realtime
+   * publication. The queue is the screen an operator leaves open while working,
+   * so a row that arrives from the mobile app or another admin must appear
+   * without a reload — previously this list only ever loaded once per mount. */
+  const liveVersion = useLiveVersion(["orders", "sourcing_requests"]);
+  useLoaderEffect(() => load(), [load, liveVersion]);
 
-  const approve = useCallback(
+  const dismiss = useCallback(
     async (item: QueueItem) => {
-      if (item.kind !== "order_confirmation" || !item.orderId) return;
-      setBusyId(item.id);
-      const res = await updateOrder(item.orderId, { status: "confirmed" });
-      setBusyId(null);
-      if (res.ok) {
-        setItems((prev) => prev.filter((i) => i.id !== item.id));
-        success("Order confirmed — it will drop off the queue on the next refresh.");
-      } else {
-        toastError(res.error || "Failed to confirm the order.");
+      // Optimistic: hide immediately so the row does not linger under the
+      // cursor, then persist. A failed write puts it straight back — hiding
+      // work that the server never recorded would be a false "handled".
+      setDismissed((prev) => new Set(prev).add(item.id));
+      const { error: writeErr } = await supabase
+        .from("queue_dismissals")
+        .insert({ item_id: item.id, item_kind: item.kind });
+      if (writeErr) {
+        setDismissed((prev) => {
+          const next = new Set(prev);
+          next.delete(item.id);
+          return next;
+        });
+        toastError(
+          writeErr.code === "23505"
+            ? "That item was already dismissed."
+            : `Could not save the dismissal — the item stays in the queue. ${writeErr.message}`
+        );
       }
     },
-    [success, toastError]
+    [toastError]
   );
 
-  const dismiss = useCallback((id: string) => {
-    setDismissed((prev) => new Set(prev).add(id));
-  }, []);
+  const undismiss = useCallback(
+    async (id: string) => {
+      const { data: removed, error: delErr } = await supabase
+        .from("queue_dismissals")
+        .delete()
+        .eq("item_id", id)
+        .select("item_id");
+      if (delErr) {
+        toastError(`Could not restore the item. ${delErr.message}`);
+        return false;
+      }
+      // Zero rows back means nothing was un-dismissed; the item stays hidden.
+      if (!removed || removed.length === 0) {
+        toastError("The item could not be restored — the server removed no rows.");
+        return false;
+      }
+      setDismissed((prev) => {
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      });
+      return true;
+    },
+    [toastError]
+  );
 
   const visible = items.filter((i) => !dismissed.has(i.id));
   const highCount = visible.filter((i) => i.priority === "high").length;
@@ -234,8 +281,25 @@ export default function OperationalQueuePage() {
         title="Items needing attention"
         subtitle={
           dismissed.size > 0
-            ? `${dismissed.size} dismissed locally — items reappear after reload.`
-            : "Approve writes use the same path as the Orders/Sourcing screens."
+            ? `${dismissed.size} item${dismissed.size === 1 ? "" : "s"} dismissed by you — saved, so they stay hidden after reload.`
+            : "Review payments and sourcing requests. Dismissing an item only hides it for you."
+        }
+        actions={
+          dismissed.size > 0 ? (
+            <button
+              onClick={async () => {
+                // Restore everything this user hid. Sequential on purpose: the
+                // list is small and one toast per failure is clearer than a
+                // batch error the operator cannot map back to a row.
+                let count = 0;
+                for (const id of dismissed) if (await undismiss(id)) count++;
+                if (count === dismissed.size) success("Dismissed items restored.");
+              }}
+              className="admin-btn-ghost h-8 px-3 text-xs"
+            >
+              Restore {dismissed.size} dismissed
+            </button>
+          ) : null
         }
       >
         {loading ? (
@@ -290,20 +354,11 @@ export default function OperationalQueuePage() {
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     {item.kind === "order_confirmation" && item.orderId && (
-                      <button
-                        onClick={() => approve(item)}
-                        disabled={busyId === item.id}
-                        className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-emerald-500 px-3 text-xs font-semibold text-white transition hover:bg-emerald-600 disabled:opacity-50"
-                      >
-                        {busyId === item.id ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        ) : (
-                          <Check className="h-3.5 w-3.5" />
-                        )}
-                        Approve
-                      </button>
+                      <Link className="admin-btn-primary" href={`/admin/payments?order=${encodeURIComponent(item.orderId)}`}>
+                        Review payment
+                      </Link>
                     )}
                     <Link
                       href={
@@ -316,9 +371,9 @@ export default function OperationalQueuePage() {
                       Open <ArrowRight className="h-3.5 w-3.5" />
                     </Link>
                     <button
-                      onClick={() => dismiss(item.id)}
+                      onClick={() => dismiss(item)}
                       className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-dark-900/40 transition hover:bg-dark-900/5 hover:text-dark-900 dark:text-neutral-500 dark:hover:bg-white/5"
-                      title="Dismiss for this session"
+                      title="Dismiss for me (saved — it stays hidden after reload)"
                       aria-label="Dismiss"
                     >
                       <X className="h-4 w-4" />

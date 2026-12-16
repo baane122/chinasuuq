@@ -1,5 +1,7 @@
 "use client";
 
+import { usePanelFocus } from "@/components/admin/usePanelFocus";
+
 import { useLoaderEffect } from "@/lib/useLoaderEffect";
 /**
  * Customer 360 — one customer's real history, in one drawer.
@@ -117,6 +119,7 @@ export default function Customer360Drawer({
   const [profile, setProfile] = useState<CustomerProfile | null>(null);
   const [orders, setOrders] = useState<OrderRow[]>([]);
   const [lines, setLines] = useState<LineRow[]>([]);
+  const panelRef = usePanelFocus<HTMLElement>(true, onClose);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -284,7 +287,7 @@ export default function Customer360Drawer({
         className="fixed inset-0 z-40 bg-dark-950/40 backdrop-blur-[2px]"
         onClick={onClose}
       />
-      <motion.aside
+      <motion.aside ref={panelRef}
         initial={{ x: "100%" }}
         animate={{ x: 0 }}
         exit={{ x: "100%" }}

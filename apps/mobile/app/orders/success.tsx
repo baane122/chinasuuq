@@ -1,3 +1,4 @@
+import { useAuthStore } from "@/store/auth";
 import React, { useEffect } from "react";
 import {
   View,
@@ -26,36 +27,49 @@ import { formatUSD, WHATSAPP_NUMBER } from "@/lib/utils";
 import { Linking } from "react-native";
 import { Image } from "expo-image";
 
-const SUCCESS_IMG = require("../../assets/screens/order_success.png");
-import { useCartStore } from "@/store/cart";
-import { getOrders } from "@/db";
+const SUCCESS_IMG = require("../../assets/icons/receipt.webp");
+import { getOrders, getOrderById } from "@/db";
 import type { LocalOrder } from "@/db";
 
 export default function OrderSuccessScreen() {
+  const owner = useAuthStore((s) => s.user?.id);
+  return <OrderSuccessScreenContent key={owner ?? "guest"} />;
+}
+
+function OrderSuccessScreenContent() {
   const router = useRouter();
   const params = useLocalSearchParams<{ id?: string }>();
   const { locale } = useI18n();
-  const clearCart = useCartStore((s) => s.clearCart);
   const [order, setOrder] = React.useState<LocalOrder | null>(null);
+  const [lookupFailed, setLookupFailed] = React.useState(false);
   const scale = React.useRef(new Animated.Value(0.4)).current;
   const opacity = React.useRef(new Animated.Value(0)).current;
 
+  // Checkout owns the cart mutation. Reopening an old receipt is read-only.
   useEffect(() => {
     Animated.parallel([
       Animated.spring(scale, { toValue: 1, friction: 6, useNativeDriver: true }),
       Animated.timing(opacity, { toValue: 1, duration: 600, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
     ]).start();
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    setOrder(null);
+    setLookupFailed(!params.id);
+    let cancelled = false;
     (async () => {
-      if (params.id) {
+      if (!params.id) return;
+      try {
         const all = await getOrders();
-        const found = all.find((o) => o.id === params.id);
+        if (cancelled) return;
+        const found = all.find((o) => o.id === params.id) ?? await getOrderById(params.id);
+        if (cancelled) return;
         if (found) setOrder(found);
+        else setLookupFailed(true);
+      } catch {
+        // A failed read is not "no order": say so instead of rendering nothing.
+        if (!cancelled) setLookupFailed(true);
       }
     })();
     return () => {
-      // Ensure cart is fully cleared (checkout.tsx may have already done so, but be safe)
-      clearCart();
+      cancelled = true;
     };
   }, [params.id]);
 
@@ -74,7 +88,7 @@ export default function OrderSuccessScreen() {
         contentContainerStyle={styles.scroll}
         showsVerticalScrollIndicator={false}
       >
-        {/* Animated success badge */}
+        {order?.synced && (<>
         <Animated.View
           style={[
             styles.successCircle,
@@ -93,6 +107,7 @@ export default function OrderSuccessScreen() {
             : "Waxaan helnay dalabkaaga. Kooxdayadu waxay kula soo xiriiri doonaan WhatsApp si ay u xaqiijiyaan faahfaahinta."}
         </Text>
 
+        </>)}
         {order ? (
           <View style={styles.detailCard}>
             <View style={styles.detailRow}>
@@ -106,25 +121,14 @@ export default function OrderSuccessScreen() {
               <Text style={styles.detailLabel}>
                 {locale === "en" ? "Items" : "Alaabta"}
               </Text>
-              <Text style={styles.detailValue}>{order.items.length}</Text>
-            </View>
-            <View style={styles.detailDivider} />
-            <View style={styles.detailRow}>
-              <Text style={styles.detailLabel}>
-                {locale === "en" ? "Total" : "Wadarta"}
-              </Text>
-              <Text style={[styles.detailValue, styles.total]}>
-                {/* For a stored order createOrder replaced this preview with
-                    the server's money echo from submit_mobile_order. */}
-                {formatUSD(Number(order.total_usd) > 0 ? Number(order.total_usd) : 0)}
-              </Text>
+              <Text style={styles.detailValue}>{order.items.reduce((total, item) => total + Number(item.quantity), 0)}</Text>
             </View>
             <View style={styles.detailDivider} />
             {Number(order.subtotal_usd) > 0 ? (
               <>
                 <View style={styles.detailRow}>
                   <Text style={styles.detailLabel}>
-                    {locale === "en" ? "Subtotal (server)" : "Subtotal (server)"}
+                    {locale === "en" ? "Goods subtotal" : "Wadarta alaabta"}
                   </Text>
                   <Text style={styles.detailValue}>
                     {formatUSD(serverSubtotal)}
@@ -139,7 +143,7 @@ export default function OrderSuccessScreen() {
                   <Text style={styles.detailLabel}>
                     {`${locale === "en" ? "Service fee" : "Kharashka adeegga"}${
                       serverFeePct ? ` (${serverFeePct})` : ""
-                    } (server)`}
+                    }`}
                   </Text>
                   <Text style={styles.detailValue}>{formatUSD(serverFee)}</Text>
                 </View>
@@ -148,10 +152,21 @@ export default function OrderSuccessScreen() {
             ) : null}
             <View style={styles.detailRow}>
               <Text style={styles.detailLabel}>
+                {locale === "en" ? "Total" : "Wadarta"}
+              </Text>
+              <Text style={[styles.detailValue, styles.total]}>
+                {/* For a stored order createOrder replaced this preview with
+                    the server's money echo from submit_mobile_order. */}
+                {formatUSD(Number(order.total_usd) > 0 ? Number(order.total_usd) : 0)}
+              </Text>
+            </View>
+            <View style={styles.detailDivider} />
+            <View style={styles.detailRow}>
+              <Text style={styles.detailLabel}>
                 {locale === "en" ? "Shipping" : "Rarka"}
               </Text>
               <Text style={styles.detailValue}>
-                {order.shipping_method === "sea" ? "🚢 Sea" : "✈️ Air"}
+                {order.shipping_method === "sea" ? (locale === "so" ? "Bad" : "Sea") : (locale === "so" ? "Cir" : "Air")}
               </Text>
             </View>
             <View style={styles.detailDivider} />
@@ -164,24 +179,39 @@ export default function OrderSuccessScreen() {
           </View>
         ) : null}
 
+        {/* The receipt read failed or the id is unknown: the order may still be
+            fine, so say we could not load it rather than showing nothing. */}
+        {!order && lookupFailed ? (
+          <View style={styles.queuedCard}>
+            <Text style={styles.queuedTitle}>
+              {locale === "en" ? "We could not load this receipt" : "Ma aanu soo qaadan karin rasiidkan"}
+            </Text>
+            <Text style={styles.queuedText}>
+              {locale === "en"
+                ? "Check My Orders before trying again, or send us your reference on WhatsApp."
+                : "Hubi Dalabyadayda ka hor intaadan mar kale isku dayin, ama noogu soo qor WhatsApp."}
+            </Text>
+          </View>
+        ) : null}
+
         {/* An order taken while offline or as a guest lives only on this device
             until syncPendingOrders() can push it, and the admin cannot see it
             before then. Say so instead of implying it arrived. */}
         {order && !order.synced ? (
           <View style={styles.queuedCard}>
             <Text style={styles.queuedTitle}>
-              {locale === "en" ? "Saved on this device" : "Kigan kaydsan"}
+              {locale === "en" ? "Saved on this device" : "Waxaa lagu kaydiyay qalabkan"}
             </Text>
             <Text style={styles.queuedText}>
               {locale === "en"
-                ? "We could not send it to our warehouse yet. Sign in and open this order again once you are online, and it will be placed for you."
-                : "Weli ma aanu u gudbin karin kaydka. Soo gali oo dib u fur dalabkan markaad internet hesho, waana la gudbin doonaa."}
+                ? "Your order has not reached us yet. Stay signed in and open My Orders when you are online to send it. Signing out clears unsent orders."
+                : "Weli ma aanan helin dalabkaaga. Markaad internet hesho fur Dalabyadayda si aad u dirto. Haddii aad ka baxdo akoonka, dalabka aan la dirin wuu tirmayaa."}
             </Text>
           </View>
         ) : null}
 
         {/* What happens next */}
-        <View style={styles.nextCard}>
+        {order?.synced && <View style={styles.nextCard}>
           <Text style={styles.nextTitle}>
             {locale === "en" ? "What happens next?" : "Maxaa dhacaya kadib?"}
           </Text>
@@ -230,7 +260,7 @@ export default function OrderSuccessScreen() {
               </Text>
             </View>
           </View>
-        </View>
+        </View>}
 
         {/* CTAs */}
         <View style={styles.actions}>

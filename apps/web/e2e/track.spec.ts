@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./export-fixture";
 import { stubTracking, stubOffline, trackingRow } from "./helpers";
 
 /**

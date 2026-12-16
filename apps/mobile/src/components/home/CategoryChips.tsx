@@ -10,6 +10,7 @@ import {
 import { Image } from "expo-image";
 import * as Haptics from "expo-haptics";
 import { COLORS, SPACING, RADIUS, FONTS } from "@/lib/theme";
+import { usePrefersReduceMotion } from "@/lib/useReduceMotion";
 import { useI18n } from "@/lib/i18n";
 import { categoryLabel, type BrowseCategory } from "@/api/categories";
 
@@ -39,10 +40,11 @@ function AnimatedChip({
   showCount: boolean;
   onPress: () => void;
 }) {
+  const reduced = usePrefersReduceMotion();
   const scale = useRef(new Animated.Value(isActive ? 1 : 0.92)).current;
 
   useEffect(() => {
-    if (isActive) {
+    if (isActive && !reduced) {
       scale.setValue(0.92);
       Animated.spring(scale, {
         toValue: 1,
@@ -53,12 +55,13 @@ function AnimatedChip({
     } else {
       scale.setValue(1);
     }
-  }, [isActive, scale]);
+  }, [isActive, scale, reduced]);
 
   return (
     <Animated.View style={{ transform: [{ scale }] }}>
       <TouchableOpacity
         style={[styles.chip, isActive && styles.chipActive]}
+        accessibilityRole="button" accessibilityState={{selected: isActive}}
         activeOpacity={0.75}
         onPress={onPress}
       >
@@ -73,7 +76,6 @@ function AnimatedChip({
         ) : emoji ? (
           <Text style={styles.emoji}>{emoji}</Text>
         ) : null}
-        {isActive && <View style={styles.activeDot} />}
         <Text style={[styles.label, isActive && styles.labelActive]} numberOfLines={1}>
           {label}
         </Text>
@@ -121,9 +123,9 @@ export function CategoryChips({
     >
       <AnimatedChip
         isActive={selected === "all"}
-        emoji="🔥"
+        emoji={null}
         iconUrl={null}
-        label={locale === "so" ? "Dhammaan" : "All"}
+        label={locale === "so" ? "Dhammaan" : "All categories"}
         count={totalCount ?? 0}
         showCount={showCounts}
         onPress={() => handlePress("all")}
@@ -155,7 +157,7 @@ const styles = StyleSheet.create({
     gap: SPACING.sm,
   },
   chip: {
-    height: 40,
+    minHeight: 42,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
@@ -165,22 +167,10 @@ const styles = StyleSheet.create({
     gap: 6,
     borderWidth: 1,
     borderColor: COLORS.border,
-    // subtle inactive elevation
-    shadowColor: COLORS.black,
-    shadowOpacity: 0.04,
-    shadowRadius: 4,
-    shadowOffset: { width: 0, height: 1 },
-    elevation: 1,
   },
   chipActive: {
-    backgroundColor: COLORS.primary,
-    borderColor: "transparent",
-    // brand-colored active glow
-    shadowColor: COLORS.primary,
-    shadowOpacity: 0.35,
-    shadowRadius: 6,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 4,
+    backgroundColor: COLORS.softOrange,
+    borderColor: COLORS.primary,
   },
   emoji: {
     fontSize: 15,
@@ -191,19 +181,13 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     backgroundColor: COLORS.gray100,
   },
-  activeDot: {
-    width: 4,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: COLORS.white,
-  },
   label: {
     fontSize: 13,
     fontFamily: FONTS.medium,
     color: COLORS.black,
   },
   labelActive: {
-    color: COLORS.white,
+    color: COLORS.black,
     fontFamily: FONTS.semibold,
   },
   countBadge: {
@@ -223,6 +207,6 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
   },
   countTextActive: {
-    color: COLORS.white,
+    color: COLORS.black,
   },
 });

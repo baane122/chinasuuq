@@ -176,7 +176,7 @@ export default function BehaviourLeaderboard({
       ) : error ? (
         <div className="rounded-2xl border border-dark-900/[0.06] bg-white shadow-sm dark:border-white/[0.08] dark:bg-dark-900">
           <EmptyState
-            image="/admin/empty_generic.webp"
+            image="/admin/icons/search.webp"
             compact
             title="The trending ranking could not be reached"
             subtitle={`${error} — this is a failed read, not zero activity. Try Refresh.`}

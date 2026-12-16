@@ -253,6 +253,38 @@ check("mutations wake watchers at most once per 300ms", () => {
   }
   assert.ok(ctx.window.__wakeRuns <= 3, `a burst of 20 mutation batches caused ${ctx.window.__wakeRuns} wakes (no throttle)`);
   assert.ok(ctx.window.__wakeRuns >= 1, "mutations never woke the watcher");
+  assert.equal(w.every, 5000, "a mutation burst collapsed the watcher's own cadence");
+});
+
+check("our own text swaps do not wake the sweeps that made them", () => {
+  runInContext("window.__cdRuns = 0;", ctx);
+  runInContext(
+    `window.__cs.add("cd_probe", { every: 5000, maxEvery: 5000, watches: true, idleStop: 0, fn: function () { window.__cdRuns++; return 0; } });`,
+    ctx
+  );
+  // The task is not due yet; only a wake could make it run inside this tick.
+  const cd = runInContext("window.__cs.tasks.cd_probe", ctx);
+  cd.next = now + 5000;
+  now += 400;
+  observerCallback([{ type: "characterData" }], "mutations");
+  flushRaf();
+  tick(1);
+  assert.equal(ctx.window.__cdRuns, 0, "a characterData-only mutation woke a watcher");
+});
+
+check("structural mutations revive a stopped watched task", () => {
+  runInContext("window.__lazyRuns = 0;", ctx);
+  runInContext(
+    `window.__cs.add("lazy", { every: 1000, maxEvery: 4000, watches: true, wakeStopped: true, idleStop: 0, fn: function () { window.__lazyRuns++; return 0; } });`,
+    ctx
+  );
+  runInContext('window.__cs.stop("lazy");', ctx);
+  now += 400;
+  observerCallback([{ type: "childList" }], "mutations");
+  flushRaf();
+  tick(1);
+  assert.equal(runInContext("window.__cs.tasks.lazy.stopped", ctx), false, "lazy DOM never revived the stopped task");
+  assert.ok(ctx.window.__lazyRuns >= 1, "revived task never scanned the new nodes");
 });
 
 check("the observer re-attaches when a SPA replaces <body>", () => {

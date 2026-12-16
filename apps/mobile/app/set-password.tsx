@@ -1,3 +1,4 @@
+import { Image } from "expo-image";
 /**
  * SetNewPasswordScreen — the last half of a password reset.
  *
@@ -192,6 +193,7 @@ export default function SetPasswordScreen() {
           <AuthTrustFooter text={t("Your data is secure and encrypted", "Xogtaada waa ammaan")} />
         }
       >
+        <View style={{ alignSelf: "center", marginBottom: 16 }}><Image source={require("../assets/icons/lock.webp")} style={{ width: 78, height: 78 }} contentFit="contain" /></View>
         <AuthHeading
           title={t("Choose a new password", "Dooro code-xufis cusub")}
           subtitle={t(

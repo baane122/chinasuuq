@@ -1,3 +1,4 @@
+import { useAuthStore } from "@/store/auth";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   View,
@@ -50,6 +51,7 @@ interface TrendingRowProps {
 
 export function TrendingRow({ items, active = true, stale = false }: TrendingRowProps) {
   const router = useRouter();
+  const signedIn = useAuthStore((state) => !!state.user?.id);
   const addItem = useCartStore((s) => s.addItem);
   const { locale } = useI18n();
 
@@ -124,7 +126,7 @@ export function TrendingRow({ items, active = true, stale = false }: TrendingRow
       // Without the catalog row we have no source url, no CNY price and no MOQ
       // provenance, so a cart line would be a guess staff cannot purchase.
       // Open the product instead of adding something unbuyable.
-      if (!item.canAddDirectly || !item.product) {
+      if (!signedIn || !item.canAddDirectly || !item.product) {
         openProduct(item);
         return;
       }
@@ -140,7 +142,7 @@ export function TrendingRow({ items, active = true, stale = false }: TrendingRow
         qty > 1 ? ` · ${describeMoq(item.moq, locale)}` : "";
       showNote(added + floor);
     },
-    [addItem, locale, openProduct, showNote]
+    [addItem, locale, openProduct, showNote, signedIn]
   );
 
   if (items.length === 0) return null;
@@ -157,7 +159,7 @@ export function TrendingRow({ items, active = true, stale = false }: TrendingRow
         {items.map((item, index) => (
           <TrendingCard
             key={item.productId}
-            item={item}
+            item={signedIn ? item : {...item, canAddDirectly: false}}
             rank={index + 1}
             locale={locale}
             onOpen={() => openProduct(item)}

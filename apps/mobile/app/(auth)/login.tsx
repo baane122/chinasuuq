@@ -9,6 +9,7 @@ import { useI18n } from "@/lib/i18n";
 import { useAuthStore } from "@/store/auth";
 import { useAuthContract } from "@/components/auth/authContract";
 import {
+  AuthBackButton,
   AuthErrorBanner,
   AuthHeading,
   AuthScreen,
@@ -138,7 +139,11 @@ export default function LoginScreen() {
 
   return (
     <AuthScreen
-      tagline={t("One account for shopping & tracking", "Aqal kaliya oo ganacsi iyo raadraac ah")}
+      headerLeft={<AuthBackButton label={t("Back", "Dib")} onPress={() => {
+        if (router.canGoBack()) router.back();
+        else router.replace("/(tabs)/home");
+      }} />}
+      tagline={t("One account for shopping & tracking", "Hal akoon oo aad wax ku iibsato kuna raacdo dalabka")}
       footer={<AuthTrustFooter text={t("Your data is secure and encrypted", "Xogtaada waa ammaan")} />}
     >
       <AuthHeading

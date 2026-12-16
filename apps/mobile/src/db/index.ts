@@ -9,7 +9,7 @@
 // supabase or AsyncStorage directly.
 
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { supabase, SUPABASE_URL } from "@/lib/supabase";
+import { supabase, SUPABASE_URL, withDeadline, RPC_DEADLINE_MS } from "@/lib/supabase";
 import { getCachedCnyPerUsdSync, subscribeFx } from "@/lib/exchange";
 import { unadaptOrder, mapMobileStatusToDb, adaptSourcing, unadaptAddress, adaptAddress, adaptFavorite } from "@/lib/supabase-adapter";
 import { partialJoinNotice, runInBatches } from "@/lib/in-batches";
@@ -212,16 +212,45 @@ export interface LocalOrder {
 
 const ORDERS_KEY = "chinasuuq-local-orders";
 
+// Legacy rows carry no verified owner. Never expose or submit them on the
+// next login. The existing sign-out purge still handles that old key.
+const ordersKey = (owner: string) => `${ORDERS_KEY}:${owner}`;
+
+async function orderSession() {
+  const { data, error } = await supabase.auth.getSession();
+  return error ? null : data.session;
+}
+
+async function readOrders(owner: string): Promise<LocalOrder[]> {
+  const raw = await AsyncStorage.getItem(ordersKey(owner));
+  if (raw == null) return [];
+  const rows = JSON.parse(raw);
+  // Never overwrite unreadable pending orders with an empty list.
+  if (!Array.isArray(rows)) throw new Error("Invalid order cache");
+  return rows;
+}
+
 export async function getOrders(): Promise<LocalOrder[]> {
-  const raw = await safeGet(ORDERS_KEY);
-  if (raw) {
-    try {
-      return JSON.parse(raw);
-    } catch {
-      /* corrupt */
-    }
-  }
-  return [];
+  const owner = (await orderSession())?.user.id;
+  return owner ? readOrders(owner) : [];
+}
+
+// Capture ownership before async work and read inside the write lock. A late
+// history refresh must not erase an order placed while the request was active.
+let ordersWrite: Promise<unknown> = Promise.resolve();
+
+function mutateOrders<T>(owner: string, fn: (orders: LocalOrder[]) => T): Promise<T> {
+  const run = async (): Promise<T> => {
+    const orders = await readOrders(owner);
+    const result = fn(orders);
+    if ((await orderSession())?.user.id !== owner) throw new Error("Order session changed");
+    // A full disk must fail an offline checkout, keeping the cart intact.
+    await AsyncStorage.setItem(ordersKey(owner), JSON.stringify(orders));
+    return result;
+  };
+  const next = ordersWrite.then(run, run);
+  ordersWrite = next.catch(() => {});
+  return next;
 }
 
 /** Real `orders` columns for single-order reads — same list getOrdersByUser
@@ -261,6 +290,9 @@ export async function getOrderById(
   id: string,
   lookup?: OrderLookupState
 ): Promise<LocalOrder | null> {
+  const session = await orderSession();
+  if (!session) return null;
+  const owner = session.user.id;
   // Did the server ever get asked about this id? Tracked so the caller can tell
   // an unknown answer from a confirmed absence.
   let couldNotAsk = false;
@@ -274,7 +306,8 @@ export async function getOrderById(
       const itemsPromise = isUuid
         ? supabase.from("order_items").select(ORDER_ITEM_COLUMNS).eq("order_id", id)
         : null;
-      let query = supabase.from("orders").select(ORDER_COLUMNS).limit(1);
+      let query = supabase.from("orders").select(ORDER_COLUMNS).limit(1)
+        .setHeader("Authorization", `Bearer ${session.access_token}`);
       query = isUuid ? query.eq("id", id) : query.eq("reference", id);
       const { data, error } = await query;
       if (error) {
@@ -300,26 +333,26 @@ export async function getOrderById(
           !itemsRes.error && itemsRes.data ? (itemsRes.data as any[]) : []
         );
         // Cache it so offline reads and the orders list see the same row.
-        const local = await getOrders();
-        const idx = local.findIndex(
-          (o) => o.id === order.id || o.reference === order.reference
-        );
-        if (idx >= 0) {
+        if ((await orderSession())?.user.id !== owner) return null;
+        return await mutateOrders(owner, (local) => {
+          const idx = local.findIndex((o) => o.id === order.id || o.reference === order.reference);
+          if (idx < 0) {
+            local.unshift(order);
+            return order;
+          }
           const cur = local[idx];
-          // Production stores no recipient/phone/payment-method columns, so
-          // the remote row cannot improve on what the device already holds.
           local[idx] = {
             ...order,
+            items: itemsRes.error ? cur.items : order.items,
             recipient_name: order.recipient_name || cur.recipient_name,
             phone: order.phone || cur.phone,
             payment_method: order.payment_method || cur.payment_method,
-            synced: true,
           };
-        } else {
-          local.unshift(order);
-        }
-        await saveLocalOrders(local);
-        return local[idx >= 0 ? idx : 0];
+          return local[idx];
+        }).catch((error) => {
+          logDbError("order detail cache", error);
+          return order;
+        });
       }
     } else {
       // The reachability probe itself failed: this id was never put to the
@@ -331,7 +364,8 @@ export async function getOrderById(
     console.warn("[db]", "getOrderById remote read — falling back to cache:", e?.message);
   }
   // Cache fallback: offline, guest, or row not visible under this policy.
-  const all = await getOrders();
+  if ((await orderSession())?.user.id !== owner) return null;
+  const all = await readOrders(owner);
   const cached = all.find((o) => o.id === id || o.reference === id) || null;
   if (lookup) lookup.readFailed = couldNotAsk && !cached;
   return cached;
@@ -339,7 +373,7 @@ export async function getOrderById(
 
 /** Fetch orders for a user from Supabase, merged with local cache. */
 export async function getOrdersByUser(userId: string): Promise<LocalOrder[]> {
-  const local = await getOrders();
+  if (!userId || (await orderSession())?.user.id !== userId) return [];
   let remote: LocalOrder[] = [];
   try {
     if (await isBackendOnline()) {
@@ -423,17 +457,22 @@ export async function getOrdersByUser(userId: string): Promise<LocalOrder[]> {
   // reference with the remote row, so dedupe on id AND reference.
   const ids = new Set(remote.map((r) => r.id));
   const refs = new Set(remote.map((r) => r.reference));
-  const merged = [...remote, ...local.filter((l) => !ids.has(l.id) && !refs.has(l.reference))];
-  if (remote.length > 0) {
-    await safeSet(ORDERS_KEY, JSON.stringify(merged));
-  }
-  // Opportunistically flush orders queued while offline / as a guest.
-  void syncPendingOrders(userId).catch(() => {});
+  if ((await orderSession())?.user.id !== userId) return [];
+  const merge = (rows: LocalOrder[]) => [
+    ...remote, ...rows.filter((row) => !ids.has(row.id) && !refs.has(row.reference)),
+  ];
+  const merged = remote.length === 0 ? await readOrders(userId) :
+    await mutateOrders(userId, (orders) => {
+      const current = merge(orders);
+      orders.splice(0, orders.length, ...current);
+      return current;
+    }).catch(async (error) => {
+      logDbError("order history cache", error);
+      return merge(await readOrders(userId).catch(() => []));
+    });
+  if ((await orderSession())?.user.id !== userId) return [];
+  if (merged.some((order) => !order.synced)) void syncPendingOrders(userId).catch(() => {});
   return merged;
-}
-
-export async function saveLocalOrders(orders: LocalOrder[]): Promise<void> {
-  await safeSet(ORDERS_KEY, JSON.stringify(orders));
 }
 
 /** Money the server decided for a submitted order. PostgREST numerics arrive
@@ -512,17 +551,29 @@ function buildRpcItems(order: LocalOrder) {
  *  priced at the server's own live rate. We send null rather than a made-up
  *  5% so the wire never claims the phone chose the fee. */
 async function submitMobileOrderRpc(
-  order: LocalOrder
+  order: LocalOrder, owner: string
 ): Promise<{ id: string | null; error: string | null; totals: ServerTotals }> {
-  const { data, error } = await supabase.rpc("submit_mobile_order", {
-    p_reference: order.reference,
-    p_shipping_method: order.shipping_method || null,
-    p_delivery_address: order.address || null,
-    p_destination_city: order.city || null,
-    p_notes: order.notes || null,
-    p_service_fee_pct: null,
-    p_items: buildRpcItems(order),
-  });
+  const session = await orderSession();
+  if (!session || session.user.id !== owner) {
+    return { id: null, error: "Order session changed", totals: {} };
+  }
+  // Pin this write to the initiating session even if the account changes
+  // between building the RPC and dispatching the request.
+  // A placed order must resolve: without a deadline a stalled socket leaves
+  // checkout on "Placing order…" with the customer's money already committed.
+  const { data, error } = await withDeadline(
+    supabase.rpc("submit_mobile_order", {
+      p_reference: order.reference,
+      p_shipping_method: order.shipping_method || null,
+      p_delivery_address: order.address || null,
+      p_destination_city: order.city || null,
+      p_notes: order.notes || null,
+      p_service_fee_pct: null,
+      p_items: buildRpcItems(order),
+    }).setHeader("Authorization", `Bearer ${session.access_token}`),
+    RPC_DEADLINE_MS,
+    "submit_mobile_order"
+  );
   if (error) return { id: null, error: error.message || "Could not place the order.", totals: {} };
   const id = (data as any)?.id;
   if (!id || typeof id !== "string") return { id: null, error: "The server did not return an order id.", totals: {} };
@@ -535,73 +586,92 @@ async function submitMobileOrderRpc(
  * Place an order.
  *
  * Signed in + online → stored in production through submit_mobile_order (the
- * only path that can write order_items). Anything else is queued on the device
- * with synced:false — honestly, not as a fake success — and flushed later by
- * syncPendingOrders(). A failed RPC is reported, never swallowed.
- * On the stored path the server's money echo is stamped onto the locally
- * cached row (applyServerTotals), so the success screen and order detail
- * confirm what was BILLED, not what the phone previewed.
+ * only path that can write order_items). A signed-in user who is offline
+ * may queue an order. The caller captures the owner before validation.
  */
 export async function createOrder(
-  draft: Omit<LocalOrder, "id" | "synced">
+  draft: Omit<LocalOrder, "id" | "synced">, userId: string
 ): Promise<CreateOrderResult> {
-  let userId: string | null = null;
-  try {
-    const { data: auth } = await supabase.auth.getUser();
-    userId = auth?.user?.id ?? null;
-  } catch (e) { logDbError("createOrder", e); }
-
-  if (userId && (await isBackendOnline())) {
+  if (!userId || (await orderSession())?.user.id !== userId) {
+    return { ok: false, error: "Sign in again to place this order." };
+  }
+  if (await isBackendOnline()) {
     const order: LocalOrder = { ...draft, id: "", synced: true };
-    const { id, error, totals } = await submitMobileOrderRpc(order);
+    const { id, error, totals } = await submitMobileOrderRpc(order, userId);
     if (error || !id) return { ok: false, error: error || "Could not place the order." };
     order.id = id;
     const stored = applyServerTotals(order, totals);
-    const orders = await getOrders();
-    orders.unshift(stored);
-    await saveLocalOrders(orders);
+    // Once confirmed remotely, a cache failure must never invite a second order.
+    await mutateOrders(userId, (orders) => { orders.unshift(stored); })
+      .catch((error) => logDbError("cache placed order", error));
     return { ok: true, id, stored: true, totals };
   }
 
   const id = `local-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const order: LocalOrder = { ...draft, id, synced: false };
-  const orders = await getOrders();
-  orders.unshift(order);
-  await saveLocalOrders(orders);
+  try {
+    await mutateOrders(userId, (orders) => { orders.unshift(order); });
+  } catch (error) {
+    logDbError("queue order", error);
+    return { ok: false, error: "Unable to save this order on the device." };
+  }
   return { ok: true, id, stored: false };
 }
 
-/** Retry every queued (synced:false) order. Returns the number stored. */
-export async function syncPendingOrders(userId: string): Promise<number> {
-  void userId; // the RPC takes the caller from the session, not an argument
-  const pending = (await getOrders()).filter((o) => !o.synced);
-  if (pending.length === 0) return 0;
-  let syncedCount = 0;
-  for (const order of pending) {
-    try {
-      const { id, error, totals } = await submitMobileOrderRpc(order);
-      if (error || !id) continue;
-      const cur = await getOrders();
-      const idx = cur.findIndex((o) => o.id === order.id);
-      if (idx >= 0) {
-        // The queue flushed: replace the device's preview money with the
-        // server's numbers, same as the live submit path does.
-        cur[idx] = applyServerTotals({ ...cur[idx], synced: true }, totals);
-        await saveLocalOrders(cur);
-        syncedCount += 1;
+/**
+ * Retry every queued (synced:false) order. Returns the number stored.
+ *
+ * Single-flight: the orders screen launches this un-awaited on every read, so a
+ * second pass starting before the first finished re-submitted the SAME queued
+ * orders — duplicate production rows for one customer order. Each attempt now
+ * also carries a deadline (a stalled socket used to hang the whole queue
+ * behind it), and the local writes are one mutation instead of one per order.
+ */
+const syncInFlight = new Map<string, Promise<number>>();
+
+export function syncPendingOrders(userId: string): Promise<number> {
+  const current = syncInFlight.get(userId);
+  if (current) return current;
+  const run = async (): Promise<number> => {
+    if (!userId || (await orderSession())?.user.id !== userId) return 0;
+    const pending = (await readOrders(userId)).filter((o) => !o.synced);
+    if (pending.length === 0) return 0;
+    const synced = new Map<string, { id: string; totals: ServerTotals }>();
+    for (const order of pending) {
+      try {
+        // submitMobileOrderRpc already carries its own deadline, so one stalled
+        // socket can no longer hold the rest of the queue behind it.
+        const { id, error, totals } = await submitMobileOrderRpc(order, userId);
+        if (!id || error) continue;
+        synced.set(order.id, { id, totals });
+      } catch (e) {
+        logDbError("syncPendingOrders", e);
       }
-    } catch (e) { logDbError("syncPendingOrders", e); }
-  }
-  return syncedCount;
+    }
+    if (synced.size === 0) return 0;
+    await mutateOrders(userId, (orders) => {
+      for (const row of orders) {
+        const saved = synced.get(row.id);
+        if (saved) Object.assign(row, applyServerTotals({ ...row, id: saved.id, synced: true }, saved.totals));
+      }
+    });
+    return synced.size;
+  };
+  const flight = run().finally(() => { syncInFlight.delete(userId); });
+  syncInFlight.set(userId, flight);
+  return flight;
 }
 
 export async function updateOrderStatus(
   id: string,
   status: string
 ): Promise<{ ok: boolean; remote: boolean; error?: string }> {
-  const orders = await getOrders();
-  const idx = orders.findIndex((o) => o.id === id);
-  if (idx === -1) return { ok: false, remote: false, error: "Order not found on this device." };
+  const session = await orderSession();
+  if (!session) return { ok: false, remote: false, error: "Sign in required" };
+  const orders = await readOrders(session.user.id);
+  if (!orders.some((o) => o.id === id)) {
+    return { ok: false, remote: false, error: "Order not found on this device." };
+  }
 
   // A queued `local-…` id has no production row to move (yet). For stored
   // orders the remote update goes first: if it fails we do NOT rewrite the
@@ -610,11 +680,18 @@ export async function updateOrderStatus(
   if (UUID_RE.test(id)) {
     try {
       if (await isBackendOnline()) {
-        const { error } = await supabase
+        const { data: written, error } = await supabase
           .from("orders")
           .update({ status: mapMobileStatusToDb(status), updated_at: new Date().toISOString() })
-          .eq("id", id);
+          .setHeader("Authorization", `Bearer ${session.access_token}`)
+          .eq("id", id)
+          .select("id");
         if (error) return { ok: false, remote: false, error: error.message };
+        // A refused update answers 204 with zero rows and no error; the local
+        // copy must not move to a status the server never accepted.
+        if (!written || written.length === 0) {
+          return { ok: false, remote: false, error: "The server changed no rows — the order status was not saved." };
+        }
         remote = true;
       }
     } catch (e: any) {
@@ -622,8 +699,10 @@ export async function updateOrderStatus(
     }
   }
 
-  orders[idx] = { ...orders[idx], status, updated_at: new Date().toISOString() };
-  await saveLocalOrders(orders);
+  await mutateOrders(session.user.id, (local) => {
+    const idx = local.findIndex((o) => o.id === id);
+    if (idx >= 0) local[idx] = { ...local[idx], status, updated_at: new Date().toISOString() };
+  });
   return { ok: true, remote };
 }
 
@@ -759,55 +838,85 @@ async function fillCategoryNamesFromCache(rows: Product[]): Promise<Product[]> {
   });
 }
 
-/** Shared getProducts() calls for concurrent readers (home + trending hydrate + search). */
-let productsInFlight: Promise<Product[]> | null = null;
+/** Where the rows a catalogue read answered with actually came from. */
+export type ProductSource = "live" | "cache" | "unavailable";
+
+export interface ProductRead {
+  products: Product[];
+  /**
+   * `unavailable` means the network read did not answer AND there was no cache
+   * to fall back on — the only case where `products` is empty because nothing
+   * could be read. Screens must render that as a retry, not as "no stock".
+   */
+  source: ProductSource;
+}
+
+/** Shared catalogue reads for concurrent readers (home + trending hydrate + search). */
+let productsInFlight: Promise<ProductRead> | null = null;
+
+async function loadProducts(force: boolean): Promise<ProductRead> {
+  const cached = await readProductCache();
+  const fresh =
+    cached !== null && Date.now() - cached.fetchedAt < CATALOG_TTL_MS;
+
+  // Fresh cache wins the round — same instant paint as always.
+  if (!force && fresh && cached) {
+    const live = await fillCategoryNamesFromCache(cached.rows.map(withLivePrice));
+    // Persist only when the live rate actually moved a figure.
+    if (live.some((p, i) => p.price_usd_estimated !== cached.rows[i]?.price_usd_estimated)) {
+      await writeProductCache(live);
+    }
+    return { products: live, source: "cache" };
+  }
+
+  // Stale or empty (or an explicit refresh): try Supabase, but a failed
+  // network read MUST fall through to the stale cache — that is the whole
+  // offline-first contract. A stale month-old row is better than a blank
+  // shop, and the next successful sync replaces it wholesale.
+  try {
+    if (await isBackendOnline()) {
+      const { data, error } = await supabase.from("source_products").select("*").limit(200);
+      if (!error && data && data.length) {
+        const mapped = await fillCategoryNamesFromCache(data.map((p: any) => mapRowToProduct(p)));
+        await writeProductCache(mapped);
+        return { products: mapped, source: "live" };
+      }
+      if (error) logDbError("getProducts", error);
+    }
+  } catch (e) {
+    logDbError("getProducts", e);
+  }
+
+  // The refresh did not answer: serve the stale cache (repriced), never [].
+  if (cached && cached.rows.length > 0) {
+    return {
+      products: await fillCategoryNamesFromCache(cached.rows.map(withLivePrice)),
+      source: "cache",
+    };
+  }
+  return { products: [], source: "unavailable" };
+}
+
+function readCatalogue(force = false): Promise<ProductRead> {
+  if (productsInFlight) return productsInFlight;
+  const run = loadProducts(force);
+  productsInFlight = run;
+  return run.finally(() => {
+    productsInFlight = null;
+  });
+}
 
 export async function getProducts(force = false): Promise<Product[]> {
-  if (productsInFlight) return productsInFlight;
-  const run = (async () => {
-    const cached = await readProductCache();
-    const fresh =
-      cached !== null && Date.now() - cached.fetchedAt < CATALOG_TTL_MS;
+  return (await readCatalogue(force)).products;
+}
 
-    // Fresh cache wins the round — same instant paint as always.
-    if (!force && fresh && cached) {
-      const live = await fillCategoryNamesFromCache(cached.rows.map(withLivePrice));
-      // Persist only when the live rate actually moved a figure.
-      if (live.some((p, i) => p.price_usd_estimated !== cached.rows[i]?.price_usd_estimated)) {
-        await writeProductCache(live);
-      }
-      return live;
-    }
-
-    // Stale or empty (or an explicit refresh): try Supabase, but a failed
-    // network read MUST fall through to the stale cache — that is the whole
-    // offline-first contract. A stale month-old row is better than a blank
-    // shop, and the next successful sync replaces it wholesale.
-    try {
-      if (await isBackendOnline()) {
-        const { data, error } = await supabase.from("source_products").select("*").limit(200);
-        if (!error && data && data.length) {
-          const mapped = await fillCategoryNamesFromCache(data.map((p: any) => mapRowToProduct(p)));
-          await writeProductCache(mapped);
-          return mapped;
-        }
-        if (error) logDbError("getProducts", error);
-      }
-    } catch (e) {
-      logDbError("getProducts", e);
-    }
-
-    // The refresh did not answer: serve the stale cache (repriced), never [].
-    if (cached && cached.rows.length > 0) {
-      return fillCategoryNamesFromCache(cached.rows.map(withLivePrice));
-    }
-    return [];
-  })();
-  try {
-    return await run;
-  } finally {
-    productsInFlight = null;
-  }
+/**
+ * Same read, but tells the caller whether an EMPTY list means "the shop has no
+ * stock" or "nothing could be read". Screens that render a retry card need this;
+ * everything that just paints rows keeps using getProducts().
+ */
+export async function getProductsResult(force = false): Promise<ProductRead> {
+  return readCatalogue(force);
 }
 
 /**
@@ -1390,6 +1499,7 @@ export interface UserProfile {
   full_name: string;
   phone?: string | null;
   city?: string | null;
+  business_name?: string | null;
   language?: string | null;
   is_active?: boolean;
   updated_at?: string;
@@ -1440,14 +1550,18 @@ export async function getProfile(userId: string): Promise<UserProfile | null> {
       // ones — this is on the profile screen's critical path.
       const [p, c] = await Promise.all([
         supabase.from("profiles").select("*").eq("id", userId).maybeSingle(),
-        // city is not a profiles column — it lives on customer_profiles.
-        supabase.from("customer_profiles").select("city").eq("user_id", userId).maybeSingle(),
+        // city and business_name are not profiles columns — customer_profiles.
+        supabase.from("customer_profiles").select("city, business_name").eq("user_id", userId).maybeSingle(),
       ]);
       const { data, error } = p;
       if (!error && data) {
-        if (c.error) console.warn("[db]", "getProfile city read:", c.error.message);
-        const city = c.error ? null : ((c.data as any)?.city ?? null);
-        const merged = { ...data, city } as UserProfile;
+        if (c.error) console.warn("[db]", "getProfile customer_profiles read:", c.error.message);
+        const extra = c.error ? null : ((c.data as any) ?? null);
+        const merged = {
+          ...data,
+          city: extra?.city ?? null,
+          business_name: extra?.business_name ?? null,
+        } as UserProfile;
         await safeSet(profileKey(userId), JSON.stringify(merged));
         return merged;
       }
@@ -1482,34 +1596,57 @@ export async function updateProfile(
   userId: string,
   updates: Partial<UserProfile>
 ): Promise<{ error: string | null }> {
-  const { city, ...profileFields } = updates;
+  // `city` and `business_name` are customer_profiles columns, not profiles ones:
+  // sending either to `profiles` fails the whole UPDATE on an unknown column.
+  const { city, business_name, ...profileFields } = updates;
+  const customerFields: Record<string, unknown> = {};
+  if (city !== undefined) customerFields.city = city;
+  if (business_name !== undefined) customerFields.business_name = business_name;
+
   let error: string | null = null;
   try {
     if (await isBackendOnline()) {
       if (Object.keys(profileFields).length > 0) {
-        const { error: nameError } = await supabase
+        const { data: written, error: nameError } = await supabase
           .from("profiles")
           .update({ ...profileFields, updated_at: new Date().toISOString() })
-          .eq("id", userId);
+          .eq("id", userId)
+          .select("id");
         if (nameError) error = nameError.message;
+        // Zero rows means the write was refused; the cache below must not then
+        // render the new name as saved.
+        else if (!written || written.length === 0) {
+          error = "The server changed no rows — the profile was not saved.";
+        }
       }
-      if (city !== undefined && error === null) {
-        const { error: cityError } = await supabase
+      if (Object.keys(customerFields).length > 0 && error === null) {
+        // .select() on the upsert for the same reason as above: a denied upsert
+        // that happens to hit an existing row answers 204 with zero rows and no
+        // error, and the app would report a saved city that was never written.
+        const { data: custRows, error: custError } = await supabase
           .from("customer_profiles")
-          .upsert({ user_id: userId, city, updated_at: new Date().toISOString() });
-        if (cityError) error = cityError.message;
+          .upsert({ user_id: userId, ...customerFields, updated_at: new Date().toISOString() })
+          .select("user_id");
+        if (custError) error = custError.message;
+        else if (!custRows || custRows.length === 0) {
+          error = "The server changed no rows — the customer details were not saved.";
+        }
       }
     }
   } catch (e: any) {
     console.warn("[db]", "updateProfile remote write:", e?.message);
     error = e?.message || "Could not save the profile.";
   }
-  // Local optimistic cache
-  try {
-    const cur = await getProfile(userId) || { full_name: "" };
-    await safeSet(profileKey(userId), JSON.stringify({ ...cur, ...updates }));
-  } catch (e: any) {
-    console.warn("[db]", "updateProfile cache write:", e?.message);
+  // Local cache. Offline (error === null, backend unreachable) keeps the change
+  // for the next sync; a REFUSED online write does not, so the screen never
+  // shows a name the database rejected.
+  if (error === null) {
+    try {
+      const cur = await getProfile(userId) || { full_name: "" };
+      await safeSet(profileKey(userId), JSON.stringify({ ...cur, ...updates }));
+    } catch (e: any) {
+      console.warn("[db]", "updateProfile cache write:", e?.message);
+    }
   }
   return { error };
 }
@@ -1654,15 +1791,31 @@ export async function deleteAddress(
   id: string,
   userId: string
 ): Promise<{ ok: boolean; error?: string }> {
-  const all = await getAddresses(userId);
-  await safeSet(addressesKey(userId), JSON.stringify(all.filter((a) => a.id !== id)));
+  const dropLocal = async () => {
+    const all = await getAddresses(userId);
+    await safeSet(addressesKey(userId), JSON.stringify(all.filter((a) => a.id !== id)));
+  };
   // A device-generated `addr-…` row has nothing to delete remotely: it is gone
   // for good, so this is a success and not a failure to report.
-  if (!UUID_RE.test(id)) return { ok: true };
+  if (!UUID_RE.test(id)) {
+    await dropLocal();
+    return { ok: true };
+  }
   try {
     if (await isBackendOnline()) {
-      const { error } = await supabase.from("addresses").delete().eq("id", id);
+      const { data, error } = await supabase
+        .from("addresses")
+        .delete()
+        .eq("id", id)
+        .select("id");
       if (error) return { ok: false, error: error.message };
+      // Zero rows back = the delete was refused. The local copy is kept, because
+      // dropping it would make the row vanish on this device and reappear on the
+      // next good read while the screen had already reported it gone.
+      if (!data || data.length === 0) {
+        return { ok: false, error: "The server deleted no rows — the address was not removed." };
+      }
+      await dropLocal();
       return { ok: true };
     }
   } catch (e: any) {
@@ -1806,7 +1959,21 @@ export async function isFavorite(userId: string, productId: string): Promise<boo
   return false;
 }
 
-export async function toggleFavorite(userId: string, productId: string): Promise<boolean> {  try {
+/**
+ * Flip one product's saved state.
+ *
+ * Returns BOTH facts, because they differ: `saved` is the state to render and
+ * `ok` says whether the server actually accepted the change. A refused delete
+ * and a refused insert both leave `saved` at the previous value with
+ * `ok: false`, so a heart never fills (or empties) on a write the database
+ * rejected — the old boolean return made "still saved" and "the write failed"
+ * indistinguishable to callers.
+ */
+export async function toggleFavorite(
+  userId: string,
+  productId: string
+): Promise<{ ok: boolean; saved: boolean; error?: string }> {
+  try {
     if (await isBackendOnline()) {
       const { data, error: findError } = await supabase
         .from("favorites")
@@ -1816,30 +1983,46 @@ export async function toggleFavorite(userId: string, productId: string): Promise
         .maybeSingle();
       if (findError) {
         console.warn("[db]", "toggleFavorite lookup:", findError.message);
-        return false;
+        return { ok: false, saved: false, error: findError.message };
       }
       if (data) {
-        const { error: deleteError } = await supabase.from("favorites").delete().eq("id", data.id);
+        const { data: removed, error: deleteError } = await supabase
+          .from("favorites")
+          .delete()
+          .eq("id", data.id)
+          .select("id");
         if (deleteError) {
           console.warn("[db]", "toggleFavorite delete:", deleteError.message);
+          return { ok: false, saved: true, error: deleteError.message };
         }
-        return false;
-      } else {
-        const row = adaptFavorite(userId, productId);
-        const { error: insertError } = await supabase.from("favorites").insert(row);
-        if (insertError) {
-          // An unverified insert must not report "favorited": the caller's
-          // heart would fill while the row stayed empty.
-          console.warn("[db]", "toggleFavorite insert:", insertError.message);
-          return false;
+        // Zero rows back = the delete was refused. The row is still there.
+        if (!removed || removed.length === 0) {
+          console.warn("[db]", "toggleFavorite delete: server removed no rows");
+          return { ok: false, saved: true, error: "The server deleted no rows." };
         }
-        return true;
+        return { ok: true, saved: false };
       }
+      const row = adaptFavorite(userId, productId);
+      const { data: inserted, error: insertError } = await supabase
+        .from("favorites")
+        .insert(row)
+        .select("id");
+      if (insertError) {
+        // An unverified insert must not report "favorited": the caller's heart
+        // would fill while the row stayed empty.
+        console.warn("[db]", "toggleFavorite insert:", insertError.message);
+        return { ok: false, saved: false, error: insertError.message };
+      }
+      if (!inserted || inserted.length === 0) {
+        return { ok: false, saved: false, error: "The server stored no row." };
+      }
+      return { ok: true, saved: true };
     }
   } catch (e: any) {
     console.warn("[db]", "toggleFavorite:", e?.message);
+    return { ok: false, saved: false, error: e?.message || "Could not update favourites." };
   }
-  return false;
+  return { ok: false, saved: false, error: "Backend unreachable." };
 }
 
 // =====================================================================
@@ -2001,12 +2184,26 @@ export async function markAllNotificationsRead(
   }
   try {
     if (await isBackendOnline()) {
-      const { error } = await supabase
+      // Count first: an UPDATE that changes 0 rows is ALSO the correct answer
+      // when nothing is unread, so zero rows alone cannot tell "already read"
+      // from "RLS refused". A non-zero unread count plus zero rows changed is
+      // unambiguously a refused write.
+      const { count: unread, error: countError } = await supabase
+        .from("notifications")
+        .select("id", { count: "exact", head: true })
+        .eq("user_id", userId)
+        .eq("read", false);
+      if (countError) return { ok: false, error: countError.message };
+      const { data: changed, error } = await supabase
         .from("notifications")
         .update({ read: true })
         .eq("user_id", userId)
-        .eq("read", false);
+        .eq("read", false)
+        .select("id");
       if (error) return { ok: false, error: error.message };
+      if ((unread ?? 0) > 0 && (!changed || changed.length === 0)) {
+        return { ok: false, error: "The server changed no rows — notifications were not marked read." };
+      }
       return { ok: true };
     }
   } catch (e: any) {
@@ -2118,21 +2315,33 @@ export async function deleteSavedPaymentMethod(
   profileId: string,
   id: string
 ): Promise<{ ok: boolean; error?: string }> {
-  const cache = await readPaymentMethodsCache();
-  cache[profileId] = (cache[profileId] || []).filter((m) => m.id !== id);
-  await writePaymentMethodsCache(cache);
-  if (id.startsWith("local-")) return { ok: true };
+  const dropLocal = async () => {
+    const cache = await readPaymentMethodsCache();
+    cache[profileId] = (cache[profileId] || []).filter((m) => m.id !== id);
+    await writePaymentMethodsCache(cache);
+  };
+  if (id.startsWith("local-")) {
+    await dropLocal();
+    return { ok: true };
+  }
   try {
     if (await isBackendOnline()) {
-      const { error } = await supabase
+      const { data, error } = await supabase
         .from("customer_payment_methods")
         .delete()
-        .eq("id", id);
+        .eq("id", id)
+        .select("id");
       if (error) return { ok: false, error: error.message };
+      // Zero rows = refused. Keep the local row: dropping it would show the
+      // method gone until the next read brought it back.
+      if (!data || data.length === 0) {
+        return { ok: false, error: "The server deleted no rows — the payment method was not removed." };
+      }
     }
   } catch (e: any) {
     return { ok: false, error: e?.message || "Could not remove payment method." };
   }
+  await dropLocal();
   return { ok: true };
 }
 
@@ -2150,10 +2359,11 @@ export async function deleteSavedPaymentMethod(
  */
 export async function purgeUserScopedCaches(): Promise<void> {
   try {
+    await ordersWrite;
     const keys = await AsyncStorage.getAllKeys();
     const personal = keys.filter(
       (k) =>
-        k === ORDERS_KEY ||
+        k === ORDERS_KEY || k.startsWith(`${ORDERS_KEY}:`) ||
         k === NOTIFICATIONS_CACHE_KEY ||
         k === PAYMENT_METHODS_CACHE_KEY ||
         k === SOURCING_KEY ||

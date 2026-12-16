@@ -1,3 +1,5 @@
+import { expo as appConfig } from "../../app.json";
+import { ScreenHeader } from "@/components/ui/ScreenHeader";
 import React from "react";
 import {
   View,
@@ -9,9 +11,8 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
-import { Image } from "expo-image";
+import { BrandSignature } from "@/components/ui/BrandSignature";
 import {
-  ArrowLeft,
   ExternalLink,
   Shield,
   FileText,
@@ -22,9 +23,6 @@ import * as Haptics from "expo-haptics";
 import { COLORS, SPACING, RADIUS, FONTS } from "@/lib/theme";
 import { useI18n } from "@/lib/i18n";
 
-const ABOUT_IMG = require("../../assets/screens/about_hero.png");
-const LOGO = require("../../assets/images/logo.jpg");
-
 export default function AboutScreen() {
   const { t, locale } = useI18n();
   const router = useRouter();
@@ -32,19 +30,7 @@ export default function AboutScreen() {
   return (
     <SafeAreaView style={styles.container} edges={["top"]}>
       {/* Header */}
-      <View style={styles.header}>
-        <TouchableOpacity
-          onPress={() => router.back()}
-          style={styles.backBtn}
-          hitSlop={8}
-        >
-          <ArrowLeft size={22} color={COLORS.black} />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>
-          {locale === "en" ? "About ChinaSuuq" : "ChinaSuuq HORTA"}
-        </Text>
-        <View style={{ width: 44 }} />
-      </View>
+      <ScreenHeader>{locale === "en" ? "About ChinaSuuq" : "Ku saabsan ChinaSuuq"}</ScreenHeader>
 
       <ScrollView
         contentContainerStyle={styles.content}
@@ -52,10 +38,8 @@ export default function AboutScreen() {
       >
         {/* App Logo / Brand */}
         <View style={styles.brandCard}>
-          <Image source={ABOUT_IMG} style={styles.heroImg} contentFit="contain" transition={150} />
-          <Image source={LOGO} style={styles.logoImg} contentFit="contain" transition={150} />
-          <Text style={styles.appName}>ChinaSuuq</Text>
-          <Text style={styles.version}>Version 1.0.0</Text>
+          <BrandSignature />
+          <Text style={styles.version}>Version {appConfig.version}</Text>
         </View>
 
         {/* Mission Statement */}
@@ -193,7 +177,7 @@ export default function AboutScreen() {
 
         {/* Copyright */}
         <View style={styles.footer}>
-          <Text style={styles.footerText}>© 2025 ChinaSuuq</Text>
+          <Text style={styles.footerText}>© {new Date().getFullYear()} ChinaSuuq</Text>
           <Text style={styles.footerSubtext}>
             {locale === "en"
               ? "All rights reserved"
@@ -209,31 +193,6 @@ export default function AboutScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.warmWhite },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: SPACING.lg,
-    paddingVertical: SPACING.md,
-    backgroundColor: COLORS.white,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.border,
-  },
-  backBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  headerTitle: {
-    flex: 1,
-    fontSize: 18,
-    fontFamily: FONTS.bold,
-    color: COLORS.black,
-    textAlign: "center",
-    marginRight: 44,
-  },
   content: { padding: SPACING.lg },
 
   // Brand
@@ -246,23 +205,8 @@ const styles = StyleSheet.create({
     borderColor: COLORS.border,
     marginBottom: SPACING.lg,
   },
-  heroImg: {
-    width: 200,
-    height: 160,
-    marginBottom: SPACING.md,
-  },
-  logoImg: {
-    width: 96,
-    height: 84,
-    marginBottom: SPACING.sm,
-  },
-  appName: {
-    fontSize: 22,
-    fontFamily: FONTS.bold,
-    color: COLORS.black,
-    marginBottom: 4,
-  },
   version: {
+    marginTop: SPACING.sm,
     fontSize: 13,
     fontFamily: FONTS.regular,
     color: COLORS.textSecondary,

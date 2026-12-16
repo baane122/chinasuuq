@@ -1,12 +1,6 @@
-import React, { useEffect } from "react";
-import { ViewStyle, StyleProp } from "react-native";
-import Animated, {
-  useSharedValue,
-  useAnimatedStyle,
-  withTiming,
-  withDelay,
-  Easing,
-} from "react-native-reanimated";
+import React, { useEffect, useRef } from "react";
+import { Animated, Easing, type ViewStyle, type StyleProp } from "react-native";
+import { usePrefersReduceMotion } from "@/lib/useReduceMotion";
 
 interface FadeInProps {
   delay?: number;
@@ -16,33 +10,24 @@ interface FadeInProps {
   children: React.ReactNode;
 }
 
-export function FadeIn({
-  delay = 0,
-  duration = 320,
-  fromY = 12,
-  style,
-  children,
-}: FadeInProps) {
-  const opacity = useSharedValue(0);
-  const translateY = useSharedValue(fromY);
-
+export function FadeIn({ delay = 0, duration = 275, fromY = 10, style, children }: FadeInProps) {
+  const reduced = usePrefersReduceMotion();
+  const value = useRef(new Animated.Value(reduced ? 1 : 0)).current;
   useEffect(() => {
-    opacity.value = withDelay(
-      delay,
-      withTiming(1, { duration, easing: Easing.out(Easing.cubic) })
-    );
-    translateY.value = withDelay(
-      delay,
-      withTiming(0, { duration, easing: Easing.out(Easing.cubic) })
-    );
-  }, [delay, duration, opacity, translateY]);
-
-  const animatedStyle = useAnimatedStyle(() => ({
-    opacity: opacity.value,
-    transform: [{ translateY: translateY.value }],
-  }));
+    if (reduced) { value.setValue(1); return; }
+    const animation = Animated.timing(value, {
+      toValue: 1, duration, delay, easing: Easing.out(Easing.cubic),
+      useNativeDriver: true, isInteraction: false,
+    });
+    animation.start();
+    return () => animation.stop();
+  }, [delay, duration, reduced, value]);
 
   return (
-    <Animated.View style={[style, animatedStyle]}>{children}</Animated.View>
+    <Animated.View style={[style, !reduced && {
+      opacity: value, transform: [{ translateY: value.interpolate({ inputRange: [0, 1], outputRange: [fromY, 0] }) }],
+    }]}>
+      {children}
+    </Animated.View>
   );
 }

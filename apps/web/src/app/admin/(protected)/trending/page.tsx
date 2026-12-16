@@ -5,12 +5,15 @@ import { useLoaderEffect } from "@/lib/useLoaderEffect";
  * Trending — Mission Control.
  *
  * WHAT THIS SCREEN IS
- * The customer home shelf is built by `fetchTrendingFeed()` in `src/lib/catalog.ts`
- * in one fixed order: staff pins (rank order) → the behaviour ranking from
+ * The customer home shelf was removed on 2026-11-13, so nothing on the storefront
+ * reads this feed today. What remains here is the curation bench plus the live
+ * behaviour ledger: the pins are still stored (they would be the shelf order if a
+ * shelf is ever shown again), the ranking is still measured from real customer
+ * events, and this screen is the only place a human can see either.
+ * The feed itself is built by `fetchTrendingFeed()` in `src/lib/catalog.ts` in one
+ * fixed order: staff pins (rank order) → the behaviour ranking from
  * `fn_trending_products` → and only if both are empty, products ordered by
- * `sales_count`. This screen is the only place where a human can affect the first
- * of those three buckets, see the second, and read the third for what it actually
- * is. Four panels, one truth:
+ * `sales_count`. Four panels, one truth:
  *
  *   1. SHELF     — the exact ordered list customers see. Reorder with the arrows
  *                  (or drag), pin/unpin, edit the internal note. Writes through
@@ -21,7 +24,7 @@ import { useLoaderEffect } from "@/lib/useLoaderEffect";
  *   2. BEHAVIOUR — the real ranking over `product_events`, with the scoring formula
  *                  written out instead of an opaque number.
  *   3. LEDGER    — the raw `admin_product_events_view` rows behind that score.
- *   4. PREVIEW   — the same `fetchTrendingFeed()` call the home page makes, so the
+ *   4. PREVIEW   — the same `fetchTrendingFeed()` call a shelf would make, so the
  *                  owner sees the served shelf before closing the tab.
  *
  * HONESTY RULES THIS PAGE IS BUILT AROUND
@@ -119,7 +122,7 @@ const FILTER_DEFAULTS: Record<string, string> = {
   lang: "en",
 };
 
-/** The home section's own settings — the preview states when it differs. */
+/** The shelf size the removed home section used — kept as the preview default. */
 const HOME_LIMIT = 12;
 
 const TABS: { value: Tab; label: string; icon: typeof Pin; hint: string }[] = [
@@ -127,7 +130,7 @@ const TABS: { value: Tab; label: string; icon: typeof Pin; hint: string }[] = [
   { value: "behaviour", label: "Behaviour", icon: Flame, hint: "The live ranking over product_events" },
   { value: "insights", label: "Insights", icon: TrendingUp, hint: "Fill, demand mix and momentum, from the same rows" },
   { value: "ledger", label: "Event ledger", icon: ListChecks, hint: "Raw recorded customer actions" },
-  { value: "preview", label: "Publish preview", icon: Eye, hint: "Exactly what the home page renders now" },
+  { value: "preview", label: "Publish preview", icon: Eye, hint: "What the stored pins would render as a shelf" },
 ];
 
 function clampDays(raw: string): number {
@@ -141,7 +144,7 @@ function clampLimit(raw: string): number {
   return Math.max(1, Math.min(n, 60));
 }
 
-/** The short customer-facing line a pinned card carries on the home shelf. */
+/** The short customer-facing line a pinned card carried on the removed home shelf. */
 function homeLabel(item: TrendingItem): string {
   if (item.source === "pinned") return "Selected for you";
   if (item.source === "bestseller") {
@@ -201,7 +204,7 @@ function TrendingScreen() {
   const [behaviourTop, setBehaviourTop] = useState<{ name: string; score: number } | null>(null);
   const [behaviourError, setBehaviourError] = useState<string | null>(null);
 
-  /** The merged feed the home page would serve with these settings. */
+  /** The merged feed these settings would produce. */
   const [feed, setFeed] = useState<TrendingFeed | null>(null);
   const [feedLoading, setFeedLoading] = useState(true);
   const [feedError, setFeedError] = useState<string | null>(null);
@@ -280,7 +283,7 @@ function TrendingScreen() {
     [days, refreshKey]
   );
 
-  /* The served shelf. Same call, same settings as the home section, so the
+  /* The served shelf. Same call, same settings as the removed home section, so the
    * Publish preview below and the KPI strip cannot disagree with each other. */
   const loadFeed = useCallback(async () => {
     setFeedLoading(true);
@@ -417,7 +420,7 @@ function TrendingScreen() {
     <div className="space-y-6">
       <PageHeader
         title="Trending"
-        subtitle="The customer home shelf: staff picks first, then the live behaviour ranking, then marketplace best sellers. A pin is a human choice and is never shown as organic demand."
+        subtitle="Staff picks, the live behaviour ranking over recorded customer events, and the marketplace best-seller fallback — in one place. The customer home shelf that used to render this feed was removed on 2026-11-13; pins are still stored and still ordered here."
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <button
@@ -453,7 +456,7 @@ function TrendingScreen() {
         }
       />
 
-      {/* ─── Empty-shelf warning: what the home page will do instead ─── */}
+      {/* ─── Empty-shelf warning ─── */}
       {shelfEmpty && (
         <div
           role="status"
@@ -461,19 +464,19 @@ function TrendingScreen() {
         >
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
           <div className="flex-1">
-            <p className="font-semibold">Nothing is pinned — the home shelf falls back.</p>
+            <p className="font-semibold">Nothing is pinned.</p>
             <p className="mt-0.5 text-[13px] leading-relaxed">
               {behaviourCards === 0 && bestsellerCards === 0
-                ? "No staff picks and no recorded customer activity, so the home page will show its own empty state."
+                ? "No staff picks and no recorded customer activity. The home shelf was removed on 2026-11-13, so this affects nothing customer-facing today — but pins are still what the trending console curates."
                 : bestsellerCards > 0
                   ? `No staff picks, and the behaviour ranking has nothing in ${windowCaption(
                       days
-                    )}, so the home page is currently serving ${bestsellerCards} card${
+                    )}. The console would show ${bestsellerCards} card${
                       bestsellerCards === 1 ? "" : "s"
                     } ordered by sales_count — a number copied from the Chinese marketplace that means "sold there", not ChinaSuuq demand.`
-                  : `No staff picks, so the home page is leading with the behaviour ranking for ${windowCaption(
+                  : `No staff picks. The behaviour ranking for ${windowCaption(
                       days
-                    )}. Pins you add go in front of it.`}
+                    )} is what would fill the shelf; pins you add go in front of it.`}
             </p>
           </div>
           <button
@@ -581,7 +584,7 @@ function TrendingScreen() {
       {tab === "shelf" && (
         <SectionCard
           title="The shelf customers see"
-          subtitle="Position 1 is the first card on the home page. Order saves in one pass; a pin is stored in the product's internal metadata, never as a product spec."
+          subtitle="Position 1 would be the first card if a shelf rendered. Order saves in one pass; a pin is stored in the product's internal metadata, never as a product spec."
           actions={
             <button onClick={() => setPickerOpen(true)} className="admin-btn-outline h-8 px-3 text-xs">
               <Plus className="h-3.5 w-3.5" /> Add picks
@@ -668,7 +671,7 @@ function TrendingScreen() {
       {tab === "preview" && (
         <SectionCard
           title="Publish preview"
-          subtitle="The same feed call the home section makes, so this order is the order a customer gets."
+          subtitle="The same feed call a shelf makes, so this order is the order the stored pins and ranking produce."
         >
           <PublishPreview
             days={days}
@@ -836,7 +839,7 @@ function TrendingScreen() {
       {tab === "shelf" && pins.length > 0 && !working && (
         <p className="flex items-center gap-2 text-[11px] text-dark-900/40 dark:text-neutral-500">
           <CheckCircle2 className="h-3.5 w-3.5 text-success" />
-          {pins.length} pin{pins.length === 1 ? "" : "s"} currently published to the home shelf.
+          {pins.length} pin{pins.length === 1 ? "" : "s"} stored, in published order.
         </p>
       )}
 

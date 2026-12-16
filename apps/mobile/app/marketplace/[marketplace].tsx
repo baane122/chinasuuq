@@ -14,7 +14,7 @@ import {
   Platform,
 } from "react-native";
 import { WebView, type WebViewMessageEvent } from "react-native-webview";
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { Redirect, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import * as Haptics from "expo-haptics";
 import {
@@ -30,11 +30,15 @@ import {
   Home,
   CloudOff,
 } from "lucide-react-native";
-import { COLORS } from "@/lib/theme";
+import { COLORS, FONTS } from "@/lib/theme";
 import { whatsappOrderLink } from "@/lib/utils";
 import { ErrorBoundary } from "@/components/ui/ErrorBoundary";
 import SmartProductForm, { type CapturedListing } from "@/components/marketplace/SmartProductForm";
-import { useI18n } from "@/lib/i18n";
+import {
+  useI18n,
+  WEBVIEW_TRANSLATE_KEY,
+  WEBVIEW_TRANSLATE_EXPLICIT_KEY,
+} from "@/lib/i18n";
 import { useCartStore } from "@/store/cart";
 import { useAuthStore } from "@/store/auth";
 import { useStaffStore } from "@/store/staff";
@@ -57,20 +61,16 @@ import { aiVisionScanListing } from "@/lib/aiVision";
 import { captureRef } from "react-native-view-shot";
 import { getNativeCookieManager, nativeCookiesLikelyAvailable } from "@/lib/nativeCookies";
 import { useFx } from "@/lib/exchange";
-import { marketplaceBySlug } from "@/config/marketplaceRegistry";
+import { BrowserMenu, type BrowserMenuKind } from "@/components/marketplace/BrowserMenu";
+import { WebStore } from "@/components/marketplace/WebStore";
+import { usePrefersReduceMotion } from "@/lib/useReduceMotion";
+import { getMarketplace, addRecentlyVisited, type MarketplaceId } from "@/lib/marketplaces";
+import { detectProductLink } from "@/lib/productLink";
+import { marketplaceBySlug, marketplaceEntry, registryFor } from "@/config/marketplaceRegistry";
 import { getMarketplaceProducts } from "@/db";
 import type { Product } from "@/types";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { fetchMarketplaceSession, peekMarketplaceSession, syncMarketplaceSession, cookieInjectScript } from "@/lib/supabase";
-
-// Real marketplace base URLs
-const MARKETPLACES: Record<string, { name: string; home: string; loginWalled: boolean }> = {
-  "1688": { name: "1688.com", home: "https://m.1688.com", loginWalled: false },
-  taobao: { name: "Taobao", home: "https://m.taobao.com", loginWalled: true },
-  yiwugo: { name: "YiwuGo", home: "https://www.yiwugo.com", loginWalled: true },
-  chinagoods: { name: "ChinaGoods", home: "https://www.chinagoods.com", loginWalled: false },
-  dollarstore: { name: "1$ Dollar Store", home: "https://www.huolangjun666.com/#/home", loginWalled: false },
-};
 
 // Brand colors + short marks for blocked-state logos
 const PLATFORM_BRAND_COLOR: Record<string, string> = {
@@ -88,8 +88,17 @@ const PLATFORM_MARK: Record<string, string> = {
   dollarstore: "$1",
 };
 
-const TL_KEY = "chinasuuq-webview-translate";
+const TL_KEY = WEBVIEW_TRANSLATE_KEY;
 const TIP_KEY = "chinasuuq-browser-tip-v1";
+// Allocated once: an inline Set inside onShouldStartLoadWithRequest was rebuilt
+// on every intercepted request, and the callback identity churn forced
+// react-native-webview to re-subscribe its native listeners on every render.
+const BLOCKED_APP_SCHEMES = new Set([
+  "wireless1688", "tbopen", "openapp", "openapp.jdmobile",
+  "alipay", "alipays", "aliopen", "taobao", "tmall", "jd",
+  "weixin", "wechat", "snssdk", "sinaweibo",
+]);
+const NON_HTTP_SCHEMES = /^(intent|itms|itms-apps|market|fb|messenger|tg|mailto|tel):/i;
 
 // ---- Cookie domain families (staff session sync) ----
 // Derived from the MARKETPLACES home URLs above: the registrable domain is
@@ -98,7 +107,7 @@ const TIP_KEY = "chinasuuq-browser-tip-v1";
 // cookies that WOULD be sent to that URL (including httpOnly ones like
 // 1688's `cookie2`, which document.cookie can never see).
 function marketplaceCookieFamily(id: string): string {
-  const home = MARKETPLACES[id]?.home ?? MARKETPLACES["1688"].home;
+  const home = getMarketplace(id).homeUrl;
   const host = home.replace(/^https?:\/\//, "").split(/[/?#]/)[0];
   const labels = host.split(".");
   return labels.slice(-2).join(".");
@@ -106,7 +115,7 @@ function marketplaceCookieFamily(id: string): string {
 
 function marketplaceCookieProbes(id: string): string[] {
   const family = marketplaceCookieFamily(id);
-  const home = MARKETPLACES[id]?.home ?? MARKETPLACES["1688"].home;
+  const home = getMarketplace(id).homeUrl;
   const homeOrigin = home.replace(/^((?:https?:)?\/\/[^/?#]+).*$/, "$1");
   const probes = new Set<string>([
     homeOrigin,
@@ -134,6 +143,9 @@ function cookieDomainInFamily(domain: string | undefined, family: string): boole
 const RESTORE_SCRIPT =
   "(function(){try{" +
   "if(window.__cs&&window.__cs.stop)window.__cs.stop('translate');" +
+  // Without clearing the target, a later suite re-injection would silently
+  // translate again after the customer chose "show original".
+  "window.__CS_TL=null;" +
   "var s=window.__csAiTrState;" +
   "if(s){if(s.timer){clearTimeout(s.timer);s.timer=0;}}" +
   "if(window.__csAiTimer){clearTimeout(window.__csAiTimer);window.__csAiTimer=0;}" +
@@ -149,14 +161,26 @@ const RESTORE_SCRIPT =
   "}catch(e){}})();true;";
 
 export default function MarketplaceBrowser() {
-  const { marketplace } = useLocalSearchParams<{ marketplace: string }>();
+  const params = useLocalSearchParams<{ marketplace: string; q?: string; link?: string }>();
+  const store = marketplaceBySlug(params.marketplace);
+  useEffect(() => { if (store) void addRecentlyVisited(store.slug); }, [store]);
+  if (!store) return <Redirect href="/(tabs)/markets" />;
+  const entry = marketplaceEntry(store.slug, typeof params.link === "string" ? params.link : undefined,
+    typeof params.q === "string" ? params.q : undefined);
+  if (Platform.OS === "web") return <WebStore id={store.slug} url={entry} />;
+  return <NativeStore key={store.slug + entry} marketplace={store.slug} initialUrl={entry} />;
+}
+
+function NativeStore({ marketplace, initialUrl }: { marketplace: MarketplaceId; initialUrl: string }) {
+  const [menu, setMenu] = useState<BrowserMenuKind>(null);
+  const reduced = usePrefersReduceMotion();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { t, locale } = useI18n();
+  const { t, locale, loaded: localeLoaded } = useI18n();
   const cartCount = useCartStore((s) => s.items.length);
   const tt = (en: string, so: string) => (locale === "en" ? en : so);
 
-  const meta = MARKETPLACES[marketplace] ?? MARKETPLACES["1688"];
+  const meta = getMarketplace(marketplace);
   // Currency the store actually prints. Only the 1$ Dollar Store uses dollars;
   // the registry is the single answer for that, and it decides whether a
   // captured price has to be converted to yuan before it enters the app.
@@ -169,14 +193,43 @@ export default function MarketplaceBrowser() {
   // it was already displaying — so every SPA route change re-downloaded and
   // re-rendered the whole marketplace page. That reload was the single biggest
   // contributor to "the WebView is very slow".
-  const [entryUrl, setEntryUrl] = useState(meta.home);
-  const [url, setUrl] = useState(meta.home);
+  const [entryUrl, setEntryUrl] = useState(initialUrl);
+  const [browserKey, setBrowserKey] = useState(0);
+  const [url, setUrl] = useState(entryUrl);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [canGoBack, setCanGoBack] = useState(false);
   const [loading, setLoading] = useState(true);
   const [translateLang, setTranslateLang] = useState<null | string>(null); // null = original
-  const [usdOn, setUsdOn] = useState(true); // ChinaSuuq selling point: prices in USD
+  // The suite is injected with a 30-40ms delay. A state closure captured when
+  // the timer was scheduled still had the OLD language if the preference read
+  // or a language tap landed in that window, so the page kept the old target
+  // until the next navigation. The ref is the value the delayed script reads.
+  const translateLangRef = useRef<null | string>(translateLang);
+  // Incremented whenever the target changes. An in-flight batch from the old
+  // target must not paint its answer onto the new target's page.
+  const translateGenRef = useRef(0);
+  const webviewExplicitRef = useRef(false);
+  const prefsReadyRef = useRef(false);
+
+  useEffect(() => {
+    translateLangRef.current = translateLang;
+  }, [translateLang]);
+  const [usdOn, setUsdOn] = useState(!usdNative); // ChinaSuuq selling point: prices in USD
   const { cnyPerUsd: fxRate } = useFx(); // live rate from the shared FX store
+  const installedSuiteRef = useRef(false);
+  const installedLangRef = useRef<null | string>(null);
+  const installedUsdRef = useRef(false);
+  const installedRateRef = useRef<number | null>(null);
+  // PERF: a SPA route can re-arm the resident page scripts with ~200 bytes
+  // when the installed language / USD rate still matches. A change to either
+  // rebuilds the affected full script instead of leaving a stale overlay.
+  const suiteMatchesCurrent = useCallback(
+    () =>
+      translateLangRef.current === installedLangRef.current &&
+      usdOn === installedUsdRef.current &&
+      (!usdOn || fxRate === installedRateRef.current),
+    [usdOn, fxRate]
+  );
   // Cached catalog rows carry a `price_usd_estimated` frozen at the moment they
   // were fetched (sometimes at the cold-start default). Everywhere the app shows
   // a dollar price it is re-derived from the yuan figure at the live rate, so a
@@ -190,8 +243,7 @@ export default function MarketplaceBrowser() {
   const [captureBusy, setCaptureBusy] = useState(false);
   const [loginWall, setLoginWall] = useState(false);
   const [blocked, setBlocked] = useState(false);
-  const [cnylist, setCnylist] = useState<number[]>([]);
-  const [captureFormVisible, setCaptureFormVisible] = useState(false);
+  const [reviewListing, setReviewListing] = useState<CapturedListing | null>(null);
   const [sessionCookieScript, setSessionCookieScript] = useState(() =>
     // Seed from the in-memory session already read this app run. A WebView
     // applies injectedJavaScriptBeforeContentLoaded to the NEXT document, so
@@ -233,7 +285,9 @@ export default function MarketplaceBrowser() {
   // Last URL observed from inside the page (NAV) or a real navigation. Used
   // to (a) ignore duplicate NAV pings and (b) avoid feeding a URL back into
   // `source={{ uri }}` that the WebView is already showing (reload loop).
-  const navUrlRef = useRef<string>("");
+  const navUrlRef = useRef<string>(initialUrl);
+  const captureLock = useRef(false);
+  const pageGeneration = useRef(0);
   // Leading+trailing throttle for the NAV-triggered script suite re-injection:
   // fast SPA users can fire NAV every few hundred ms, and each ping used to
   // re-inject the whole suite (100ms after load + 60ms after every NAV =
@@ -242,10 +296,32 @@ export default function MarketplaceBrowser() {
     last: 0,
     timer: null,
   });
+  // Delayed injections and capture polls used to survive a back navigation and
+  // write into a detached WebView. One mounted flag + one timer registry closes
+  // them all without changing each feature's own timing.
+  const mountedRef = useRef(true);
+  const pendingTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const scheduleWhenMounted = useCallback((fn: () => void, delay: number) => {
+    const id = setTimeout(() => {
+      if (mountedRef.current) fn();
+    }, delay);
+    pendingTimersRef.current.push(id);
+    return id;
+  }, []);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      pendingTimersRef.current.forEach(clearTimeout);
+      pendingTimersRef.current = [];
+    };
+  }, []);
 
   // ---- UX polish: Android hardware back = WebView back; progress bar ----
   const [progress, setProgress] = useState(0); // 0..1, 1 = done
-  useEffect(() => {
+  /** Last whole percent committed to state — see the onLoadProgress comment. */
+  const progressStepRef = useRef(-1);
+  useFocusEffect(useCallback(() => {
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
       if (canGoBack) {
         webRef.current?.goBack();
@@ -254,7 +330,7 @@ export default function MarketplaceBrowser() {
       return false; // let router pop back to markets list
     });
     return () => sub.remove();
-  }, [canGoBack]);
+  }, [canGoBack]));
 
   // Branded skeleton shimmer: gentle infinite opacity pulse while loading.
   // Gated on `loading` — it used to start on mount and loop for the whole life
@@ -263,7 +339,7 @@ export default function MarketplaceBrowser() {
   // WebView for the UI thread, and battery for nothing).
   const pulse = useRef(new Animated.Value(0.4)).current;
   useEffect(() => {
-    if (!loading) return;
+    if (!loading || reduced) return;
     const anim = Animated.loop(
       Animated.sequence([
         Animated.timing(pulse, { toValue: 1, duration: 700, useNativeDriver: true }),
@@ -272,47 +348,55 @@ export default function MarketplaceBrowser() {
     );
     anim.start();
     return () => anim.stop();
-  }, [pulse, loading]);
+  }, [pulse, loading, reduced]);
 
-  // restore translation pref + one-time tip state + warm FX cache
+  // Restore translation pref + one-time tip state in ONE parallel read. The old
+  // three sequential AsyncStorage round trips delayed the target while the
+  // WebView was already loading; a fast marketplace then lost the race and
+  // stayed Chinese. The first visit now follows the app locale instead of
+  // forcing English on a Somali-speaking customer.
   useEffect(() => {
+    let alive = true;
     (async () => {
       try {
-        const s = await AsyncStorage.getItem(TL_KEY);
-        // Instant English: default to EN translation on first launch instead
-        // of raw Chinese. Users can still switch to SO or original.
-        let resolved: string | null;
-        if (s === null) {
-          // AUTO-SET translation to English immediately for faster experience
-          resolved = "en";
-          await AsyncStorage.setItem(TL_KEY, JSON.stringify("en"));
-        } else {
+        const [s, tip, explicit] = await Promise.all([
+          AsyncStorage.getItem(TL_KEY),
+          AsyncStorage.getItem(TIP_KEY),
+          AsyncStorage.getItem(WEBVIEW_TRANSLATE_EXPLICIT_KEY),
+        ]);
+        if (!alive) return;
+        webviewExplicitRef.current = explicit === "1";
+        prefsReadyRef.current = true;
+        let stored: string | null = null;
+        if (s !== null) {
           try {
-            resolved = JSON.parse(s);
+            stored = JSON.parse(s);
           } catch {
-            resolved = "en";
+            stored = "en";
           }
         }
+        let resolved = stored ?? locale;
+        if (!webviewExplicitRef.current && localeLoaded && resolved !== locale) {
+          resolved = locale;
+        }
+        if (stored !== resolved) {
+          AsyncStorage.setItem(TL_KEY, JSON.stringify(resolved)).catch(() => {});
+        }
         setTranslateLang(resolved);
-        // THE RACE THIS FIXES: the WebView starts loading on the FIRST render,
-        // while this read is still in flight. The per-page suite is injected
-        // from onProgress/onLoadEnd and it only pushes AI_TRANSLATE_SCRIPT when
-        // `translateLang` is truthy — so on a fast page the suite went in with
-        // translateLang still null and the page stayed Chinese until the user
-        // manually re-picked a language. That is the "some marketplaces don't
-        // translate" report: the faster the marketplace, the more often it lost
-        // the race. Now, if the suite already went in before the preference
-        // resolved, push the translation task in explicitly.
+        translateLangRef.current = resolved;
+        // If the full suite was injected before this preference resolved, push
+        // translation into the resident document now instead of waiting for a
+        // navigation. This is the race that made fast pages look untranslated.
         if (resolved && earlySuiteRef.current) {
           try {
             webRef.current?.injectJavaScript?.(
               "window.__CS_TL=" + JSON.stringify(resolved) + ";" + AI_TRANSLATE_SCRIPT
             );
+            installedLangRef.current = resolved;
           } catch {
             // the onLoadEnd pass will catch it
           }
         }
-        const tip = await AsyncStorage.getItem(TIP_KEY);
         setTipDismissed(tip === "1");
       } catch (e) {
         // Losing the stored language preference is not fatal, but it must be
@@ -321,6 +405,9 @@ export default function MarketplaceBrowser() {
         console.warn("[marketplace] preferences read failed", e);
       }
     })();
+    return () => {
+      alive = false;
+    };
   }, []);
 
   // Fetch the shared marketplace SESSION (cookies only — no credentials in
@@ -488,6 +575,8 @@ export default function MarketplaceBrowser() {
     (webview: any, delay = 0) => {
       const post = () => {
         try {
+          // Read the target at injection time, not when this timer was armed.
+          const lang = translateLangRef.current;
           // The shared in-page scheduler goes in FIRST and on every path: the
           // scripts below register their work with it instead of each owning a
           // setInterval/MutationObserver of their own. It is idempotent, so
@@ -509,12 +598,19 @@ export default function MarketplaceBrowser() {
             if (riskUsd) {
               riskParts.push("window.__CS_RATE=" + fxRate + ";" + riskUsd);
             }
-            if (translateLang) {
+            if (lang) {
               riskParts.push(
-                "window.__CS_TL=" + JSON.stringify(translateLang) + ";" + AI_TRANSLATE_SCRIPT
+                "window.__CS_TL=" + JSON.stringify(lang) + ";" + AI_TRANSLATE_SCRIPT
               );
             }
             webview?.injectJavaScript?.("(function(){" + riskParts.join(";") + "})();true;");
+            // A risk-wall install still counts as a document suite: onLoadEnd
+            // must not send the same subset again, and SPA routes re-arm only
+            // the hooks this subset installed (the `&&` guards below).
+            installedSuiteRef.current = true;
+            installedLangRef.current = lang;
+            installedUsdRef.current = !!riskUsd;
+            installedRateRef.current = riskUsd ? fxRate : null;
             return;
           }
           const parts: string[] = [];
@@ -540,38 +636,97 @@ export default function MarketplaceBrowser() {
           // AI translation: only while the user actually has a target language.
           // translateLang === null means "show original" was chosen — forcing
           // "en" back in here used to silently undo that on every SPA route.
-          if (translateLang) {
-            parts.push("window.__CS_TL=" + JSON.stringify(translateLang) + ";" + AI_TRANSLATE_SCRIPT);
+          if (lang) {
+            parts.push("window.__CS_TL=" + JSON.stringify(lang) + ";" + AI_TRANSLATE_SCRIPT);
           }
           const combined = "(function(){" + parts.join(";") + "})();true;";
           webview?.injectJavaScript?.(combined);
+          // Stamp only after the bridge accepted the string: onLoadEnd and a
+          // fast SPA NAV must not re-send this 70KB payload for the same doc.
+          installedSuiteRef.current = true;
+          installedLangRef.current = lang;
+          installedUsdRef.current = !!usdScript;
+          installedRateRef.current = usdScript ? fxRate : null;
         } catch (e) {
           console.warn("[marketplace] forced capture inject failed", e);
         }
       };
-      setTimeout(post, delay);
+      scheduleWhenMounted(post, delay);
     },
-    [translateLang, usdOn, fxRate]
+    [usdOn, fxRate, scheduleWhenMounted]
   );
 
-  // NAV-ping-driven suite run, throttled leading+trailing (~800ms). Real
-  // navigations (onLoadEnd) still run unthrottled.
+  // Cheap SPA re-arm. The runtime, route sentinel, risk watcher and all four
+  // mutating tasks are ALREADY resident in this document; a route change only
+  // needs their per-href hooks. This is ~2KB instead of the 70KB full suite,
+  // so a 1688 search-results page does not pay the bridge/DOM cost twice.
+  const runRouteScripts = useCallback(
+    (webview: any, delay = 0) => {
+      const post = () => {
+        const lang = translateLangRef.current;
+        const parts: string[] = [];
+        // These two are ~2KB together and must re-check each new route for a
+        // login wall / blank page. They are static one-shot checks, not sweeps.
+        parts.push(LOGIN_WALL_SCRIPT, BLANK_PAGE_SCRIPT);
+        if (riskActiveRef.current) {
+          // A live captcha still gets only the DOM-safe subset (same as the
+          // full-suite risk branch): no capture/hide-nav mutations.
+          if (usdOn) parts.push("window.__csUsdRun&&window.__csUsdRun();");
+          if (lang) {
+            parts.push("window.__CS_TL=" + JSON.stringify(lang) + ";window.__csAiTrRun&&window.__csAiTrRun();");
+          }
+        } else {
+          parts.push(
+            "window.__csCaptureRun&&window.__csCaptureRun();",
+            "window.__csHideNavRun&&window.__csHideNavRun();"
+          );
+          if (usdOn) parts.push("window.__csUsdRun&&window.__csUsdRun();");
+          else if (installedUsdRef.current) parts.push("window.__csUsdRestore&&window.__csUsdRestore();");
+          if (lang) {
+            parts.push("window.__CS_TL=" + JSON.stringify(lang) + ";window.__csAiTrRun&&window.__csAiTrRun();");
+          } else if (installedLangRef.current) {
+            parts.push(RESTORE_SCRIPT);
+          }
+        }
+        try {
+          webview?.injectJavaScript?.("(function(){" + parts.join(";") + "})();true;");
+        } catch (e) {
+          console.warn("[marketplace] route re-arm inject failed", e);
+        }
+      };
+      scheduleWhenMounted(post, delay);
+    },
+    [usdOn, scheduleWhenMounted]
+  );
+
+  // NAV-ping-driven script run, throttled leading+trailing (~800ms). A same-
+  // document route re-arms the residents; a language/USD change or a suite
+  // that never installed falls back to the full payload.
   const runPerPageScriptsThrottled = useCallback(() => {
     const th = navThrottleRef.current;
     const now = Date.now();
     const wait = 800 - (now - th.last);
+    const dispatch = (delay: number) => {
+      th.last = Date.now();
+      if (
+        installedSuiteRef.current &&
+        suiteMatchesCurrent()
+      ) {
+        runRouteScripts(webRef.current, delay);
+      } else {
+        runPerPageScripts(webRef.current, delay);
+      }
+    };
     if (wait <= 0) {
       if (th.timer) { clearTimeout(th.timer); th.timer = null; }
-      th.last = now;
-      runPerPageScripts(webRef.current, 60);
+      dispatch(60);
     } else if (!th.timer) {
       th.timer = setTimeout(() => {
         th.timer = null;
-        th.last = Date.now();
-        runPerPageScripts(webRef.current, 0);
+        dispatch(0);
       }, wait);
     }
-  }, [runPerPageScripts]);
+  }, [runPerPageScripts, runRouteScripts, suiteMatchesCurrent]);
 
   useEffect(() => {
     const th = navThrottleRef.current;
@@ -596,7 +751,7 @@ export default function MarketplaceBrowser() {
   // itself never fetches.
   const translateQueueRef = useRef<{ lang: string; texts: string[] }>({ lang: "", texts: [] });
   const translateBusyRef = useRef(false);
-  // True once the per-page suite has been fired for THIS document. onProgress
+  // True once the per-page suite has been fired for THIS document. onLoadProgress
   // crosses 0.55 many times per load; the suite must run once per navigation,
   // and be re-armed by onLoadStart for the next one.
   const earlySuiteRef = useRef(false);
@@ -604,8 +759,8 @@ export default function MarketplaceBrowser() {
   // not inject into a WebView that is gone, and the queued texts are stale.
   const translateAliveRef = useRef(true);
 
-  const applyToPage = useCallback((originals: string[], translated: string[]) => {
-    if (!translateAliveRef.current) return;
+  const applyToPage = useCallback((originals: string[], translated: string[], gen: number) => {
+    if (!translateAliveRef.current || gen !== translateGenRef.current) return;
     try {
       webRef.current?.injectJavaScript?.(
         "window.__csApplyTranslations && window.__csApplyTranslations(" +
@@ -619,8 +774,8 @@ export default function MarketplaceBrowser() {
     }
   }, []);
 
-  const releaseToPage = useCallback((originals: string[]) => {
-    if (!translateAliveRef.current) return;
+  const releaseToPage = useCallback((originals: string[], gen: number) => {
+    if (!translateAliveRef.current || gen !== translateGenRef.current) return;
     try {
       webRef.current?.injectJavaScript?.(
         "window.__csTranslateFailed && window.__csTranslateFailed(" +
@@ -637,6 +792,7 @@ export default function MarketplaceBrowser() {
     const queue = translateQueueRef.current;
     if (queue.texts.length === 0) return;
     const targetLang = queue.lang;
+    const gen = translateGenRef.current;
     const originals = queue.texts;
     queue.texts = [];
     translateBusyRef.current = true;
@@ -646,14 +802,20 @@ export default function MarketplaceBrowser() {
       if (!translateAliveRef.current) return;
       // translateTextsDetailed keys by the TRIMMED source string — request with
       // the same key the page stamped so lookups can't miss on whitespace.
-      const translated = originals.map((t) => map[t] || t);
-      applyToPage(originals, translated);
+      // Partition BEFORE touching the page. Applying with every original made
+      // __csApplyTranslations mark failed strings done and delete their pending
+      // entries, so the following __csTranslateFailed call refunded nothing —
+      // one blocked batch left those nodes Chinese for the whole page.
+      const failedSet = new Set(failed);
+      const answered = originals.filter((t) => !failedSet.has(t));
+      const answeredTranslated = answered.map((t) => map[t] || t);
+      applyToPage(answered, answeredTranslated, gen);
       // Un-stamp the strings the backend could not serve so the page retries
       // them (bounded) instead of leaving them Chinese forever.
-      if (failed.length > 0) releaseToPage(failed);
+      if (failed.length > 0) releaseToPage(failed, gen);
     } catch (error) {
       console.warn("[CS] Translation batch failed:", error);
-      releaseToPage(originals);
+      releaseToPage(originals, gen);
     } finally {
       translateBusyRef.current = false;
     }
@@ -667,10 +829,19 @@ export default function MarketplaceBrowser() {
       const texts = Array.isArray(data?.texts) ? data.texts : null;
       if (!texts || texts.length === 0) return;
       const targetLang = String(data?.targetLang || "en");
+      // A request already queued on the bridge when the customer tapped "Show
+      // original" must be dropped. Otherwise its answer re-arms the stopped
+      // task and the page silently starts translating again.
+      if (targetLang !== translateLangRef.current) return;
       const queue = translateQueueRef.current;
       // Language switched mid-flight: the page already restored originals and
       // reset its state, so anything queued for the old target is stale.
-      if (queue.lang && queue.lang !== targetLang) queue.texts = [];
+      if (queue.lang && queue.lang !== targetLang) {
+        queue.texts = [];
+        // A batch already on the wire for the old target must be discarded;
+        // otherwise its answer lands on the page the new target just restored.
+        translateGenRef.current += 1;
+      }
       queue.lang = targetLang;
       for (const raw of texts) {
         const trimmed = String(raw ?? "").trim();
@@ -728,8 +899,11 @@ export default function MarketplaceBrowser() {
           // identically on every in-marketplace page type.
           const next = String(payload?.url || "");
           if (!next || navUrlRef.current === next) return;
+          if (!/^https?:\/\//i.test(next)) return;
+          pageGeneration.current++;
           navUrlRef.current = next;
           setUrl(next);
+          setReviewListing(null);
           applyListing(null);
           setCaptureBusy(false);
           setShowCurated(false);
@@ -775,6 +949,7 @@ export default function MarketplaceBrowser() {
           setBlocked(false);
           setShowCurated(false);
           const p = payload || {};
+          if (p.url && p.url !== navUrlRef.current) return;
           const raw = Number(p.price) || 0;
           // The 1$ Dollar Store prints DOLLARS, yet every field downstream
           // (`listing.price` → price_cny, cart, order) is yuan, and the capture
@@ -787,10 +962,9 @@ export default function MarketplaceBrowser() {
             usdNative && raw > 0
               ? Math.round(raw * fxRate * 100) / 100
               : raw;
-          setCnylist((prev) => [...prev.slice(-4), priceCny]);
           const idMatch = (p.url || "").match(/id[/=]([0-9]+)/);
           const numMatch = (p.url || "").match(/[0-9]{5,}/);
-          const srcId = idMatch?.[1] || numMatch?.[0] || String(Date.now());
+          const srcId = detectProductLink(p.url)?.sourceId || idMatch?.[1] || numMatch?.[0] || String(Date.now());
           applyListing({
             title: p.title || "Detected product",
             price: priceCny,
@@ -815,6 +989,7 @@ export default function MarketplaceBrowser() {
   // PERF: snapshot and screenshot run in PARALLEL; upload downscaled.
   const runAiScan = useCallback(async () => {
     if (aiScanning) return;
+    const generation = pageGeneration.current;
     setAiScanning(true);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     try {
@@ -848,6 +1023,7 @@ export default function MarketplaceBrowser() {
       }).catch(() => null);
 
       const [snapshot, shot] = await Promise.all([snapshotPromise, shotPromise]);
+      if (!mountedRef.current || generation !== pageGeneration.current || navUrlRef.current !== url || riskActiveRef.current) return;
       const shotB64 = typeof shot === "string" ? shot : null;
 
       // 3. FAST PATH: if DOM hints already have title + price, skip the
@@ -872,6 +1048,7 @@ export default function MarketplaceBrowser() {
           : { url },
       });
 
+      if (!mountedRef.current || generation !== pageGeneration.current || navUrlRef.current !== url) return;
       if (vision) {
         const idMatch = (vision.title + url).match(/([0-9]{5,})/);
         // DOM-scraped MOQ text is more trustworthy than anything the vision
@@ -884,14 +1061,13 @@ export default function MarketplaceBrowser() {
           url: snapshot?.url || url,
           brand: vision.category || "",
           platform: marketplace || "1688",
-          sourceId: idMatch?.[1] || "ai-" + Date.now(),
+          sourceId: detectProductLink(url)?.sourceId || idMatch?.[1] || "ai-" + Date.now(),
           moqText: domMoq || vision.moq_text || (vision.moq ? `${vision.moq}件起批` : ""),
           // AI-read variants (Color/Size/…) + category — SmartProductForm
           // renders these as tappable chips with a free-text fallback.
           aiVariants: vision.variants ?? [],
           aiCategory: vision.category ?? null,
         });
-        setCaptureFormVisible(true);
       } else {
         Alert.alert(
           tt("AI Scan", "AI Scan"),
@@ -907,7 +1083,11 @@ export default function MarketplaceBrowser() {
   }, [aiScanning, marketplace, url, tt]);
 
   // ---- Punish-page recovery -------------------------------------------------
-  const goBack = useCallback(() => webRef.current?.goBack(), []);
+  const goBack = useCallback(() => {
+    if (canGoBack) webRef.current?.goBack();
+    else if (router.canGoBack()) router.back();
+    else router.replace("/(tabs)/markets");
+  }, [canGoBack, router]);
   const reload = useCallback(() => {
     setPunish(null);
     setLoadError(null);
@@ -917,12 +1097,16 @@ export default function MarketplaceBrowser() {
     webRef.current?.reload();
   }, []);
   /**
-   * PERF: go to a marketplace URL. Never `setUrl()` — `url` is only an
-   * observation of where the page currently is, and `source={{uri: entryUrl}}`
-   * is the single thing React Native WebView reacts to. Calling loadUrl()
-   * explicitly and syncing entryUrl keeps the two in step without ever
-   * re-feeding the observed location back into `source` (that feedback loop
-   * re-downloaded the page on every SPA route change).
+   * PERF: go to a marketplace URL. Never feed the OBSERVED location (`url`)
+   * back into `source` — that feedback loop re-downloaded the page on every
+   * SPA route change, and it was the single biggest contributor to "the
+   * WebView is very slow".
+   *
+   * `entryUrl` is the one value handed to `source={{uri}}`, and react-native-
+   * webview loads a changed `source` natively (both platforms skip a URI that
+   * equals the view's current URL). So we set that and stop: an explicit
+   * `loadUrl()` alongside it issued a SECOND load of the same document — the
+   * heavy 1688 page fetched twice per in-app navigation.
    */
   const navigateTo = useCallback(
     (next: string) => {
@@ -932,16 +1116,42 @@ export default function MarketplaceBrowser() {
       riskActiveRef.current = false;
       navUrlRef.current = next;
       setUrl(next);
-      setEntryUrl(next);
-      webRef.current?.loadUrl(next);
+      // A store home action after an in-page navigation can target the
+      // original source. React otherwise drops that identical state update.
+      if (next === entryUrl) setBrowserKey((key) => key + 1);
+      else setEntryUrl(next);
     },
-    []
+    [entryUrl]
   );
   const openExternal = useCallback(() => {
-    Linking.openURL(url).catch(() =>
+    Linking.openURL(navUrlRef.current || entryUrl).catch(() =>
       Alert.alert(tt("Error", "Khalad"), tt("Could not open this link.", "Lama furin kara bogga."))
     );
-  }, [url, locale]);
+  }, [entryUrl, locale, tt]);
+
+  // Stable identities matter: react-native-webview's native subscription effect
+  // depends on these props. Inline arrows made it add/remove listeners on every
+  // 1% progress render (up to ~100 times per heavy marketplace load).
+  const handleNavigationStateChange = useCallback((nav: any) => {
+    if (!/^https?:\/\//i.test(nav.url || "")) return;
+    if (navUrlRef.current !== nav.url) setReviewListing(null);
+    navUrlRef.current = nav.url;
+    setUrl(nav.url);
+    setCanGoBack(nav.canGoBack);
+  }, []);
+
+  const handleShouldStartLoad = useCallback((req: any) => {
+    const u = String(req?.url || "");
+    const scheme = u.split(":")[0]?.toLowerCase();
+    if (BLOCKED_APP_SCHEMES.has(scheme)) return false;
+    if (NON_HTTP_SCHEMES.test(u)) {
+      Linking.openURL(u).catch(() => {});
+      return false;
+    }
+    return (
+      u.startsWith("http://") || u.startsWith("https://") || u.startsWith("chinasuuq://")
+    );
+  }, []);
 
   // ---- Language control (Translate to English / Somali / Original) ----
   // EN/SO go through the AI path (same as the auto-translated suite):
@@ -953,67 +1163,56 @@ export default function MarketplaceBrowser() {
   // self-contained Google TRANSLATE_SCRIPT is still gone — what made pages crawl
   // was its permanent 600ms interval and hanging in-page fetches, not the
   // endpoint, and that architecture has not come back.
-  const setLanguage = useCallback(
-    async (next: string | null) => {
-      Haptics.selectionAsync();
-      try {
-        await AsyncStorage.setItem(TL_KEY, JSON.stringify(next));
-      } catch (e) {
+  const applyLanguage = useCallback((next: string | null, explicit: boolean) => {
+    // Retire anything already queued or on the wire for the previous target.
+    // Without this, tapping English → Somali could paint the English answer
+    // over the Somali page after the script restored the Chinese originals.
+    translateGenRef.current += 1;
+    translateQueueRef.current = { lang: "", texts: [] };
+    translateLangRef.current = next;
+    if (explicit) {
+      webviewExplicitRef.current = true;
+      AsyncStorage.setItem(WEBVIEW_TRANSLATE_EXPLICIT_KEY, "1").catch(() => {});
+      AsyncStorage.setItem(TL_KEY, JSON.stringify(next)).catch((e) => {
         console.warn("[marketplace] could not persist language", e);
+      });
+    }
+    setTranslateLang(next);
+    const hadLanguage = installedLangRef.current;
+    installedLangRef.current = next;
+    if (webRef.current) {
+      if (next) {
+        // A language switch re-uses the resident pipeline; only a document that
+        // was opened with "show original" needs the full script again.
+        webRef.current.injectJavaScript(
+          hadLanguage && installedSuiteRef.current
+            ? "window.__CS_TL=" + JSON.stringify(next) + ";window.__csAiTrRun&&window.__csAiTrRun();true;"
+            : "window.__CS_TL=" + JSON.stringify(next) + ";" + AI_TRANSLATE_SCRIPT
+        );
+      } else {
+        webRef.current.injectJavaScript(RESTORE_SCRIPT);
       }
-      setTranslateLang(next);
-      if (webRef.current) {
-        if (next) {
-          webRef.current.injectJavaScript(
-            "window.__CS_TL=" + JSON.stringify(next) + ";" + AI_TRANSLATE_SCRIPT
-          );
-        } else {
-          webRef.current.injectJavaScript(RESTORE_SCRIPT);
-        }
-      }
+    }
+  }, []);
+
+  const setLanguage = useCallback(
+    (next: string | null) => {
+      Haptics.selectionAsync();
+      applyLanguage(next, true);
     },
-    []
+    [applyLanguage]
   );
 
-  const showLanguageMenu = useCallback(() => {
-    Haptics.selectionAsync();
-    Alert.alert(
-      tt("Translation", "Turjumaad"),
-      tt("Choose the language for this marketplace page.", "Dooro luqadda bogga suuqa."),
-      [
-        { text: "English", onPress: () => setLanguage("en") },
-        { text: "Soomaali", onPress: () => setLanguage("so") },
-        { text: tt("Show original", "Muuji asalka"), onPress: () => setLanguage(null) },
-        { text: t("common.cancel"), style: "cancel" },
-      ]
-    );
-  }, [setLanguage, locale, t]);
+  // Until the customer picks a language inside the marketplace, the page target
+  // follows the app locale (including a locale restored after first paint).
+  useEffect(() => {
+    if (!localeLoaded || !prefsReadyRef.current || webviewExplicitRef.current) return;
+    if (translateLangRef.current === locale) return;
+    applyLanguage(locale, false);
+  }, [localeLoaded, locale, applyLanguage]);
 
-  // ---- Overflow menu: source details, open externally, reload, help ----
-  const showOverflowMenu = useCallback(() => {
-    Haptics.selectionAsync();
-    Alert.alert(meta.name, undefined as any, [
-      {
-        text: t("browser.sourceDetails"),
-        onPress: () =>
-          Alert.alert(
-            t("browser.sourceDetails"),
-            url.length > 220 ? url.slice(0, 220) + "..." : url
-          ),
-      },
-      { text: tt("Open in browser", "Fur biraawsarka"), onPress: openExternal },
-      { text: tt("Reload page", "Dib u cusboonaysii"), onPress: reload },
-      {
-        text: t("browser.help") + " - WhatsApp",
-        onPress: () => {
-          Linking.openURL(whatsappOrderLink("from " + meta.name + " (via ChinaSuuq)")).catch(() =>
-            Alert.alert(tt("Error", "Khalad"), tt("WhatsApp is not available.", "WhatsApp lama heli karo."))
-          );
-        },
-      },
-      { text: t("common.cancel"), style: "cancel" },
-    ]);
-  }, [url, meta.name, openExternal, reload, locale, t]);
+  const showLanguageMenu = () => { void Haptics.selectionAsync(); setMenu("language"); };
+  const showOverflowMenu = () => { void Haptics.selectionAsync(); setMenu("actions"); };
 
   const dismissTip = useCallback(() => {
     setTipDismissed(true);
@@ -1035,8 +1234,10 @@ export default function MarketplaceBrowser() {
   const tapCapture = useCallback(() => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     setCaptureBusy(true);
-    setCurrentListing(null);
-    setTimeout(() => {
+    applyListing(null);
+    const generation = pageGeneration.current;
+    scheduleWhenMounted(() => {
+      if (generation !== pageGeneration.current) return;
       try {
         webRef.current?.injectJavaScript?.(
           "try{window.__csCapForce=location.href;}catch(e){};" + PRODUCT_CAPTURE_SCRIPT
@@ -1046,65 +1247,14 @@ export default function MarketplaceBrowser() {
         setCaptureBusy(false);
       }
     }, 200);
-  }, []);
+  }, [scheduleWhenMounted, applyListing]);
 
-  // Open the review sheet. Without a captured listing, run the product-capture
-  // script first; if DOM capture yields nothing useful, AI Vision reads the
-  // screen for any signed-in user (customer or staff). Guests never reach
-  // here — the bar routes them to sign in first.
-  const openCaptureForm = useCallback(async () => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    if (currentListing && currentListing.price > 0) {
-      setCaptureFormVisible(true);
-      return;
-    }
-    // Try silent DOM capture first
-    tapCapture();
-    // Poll the ref-mirror — the CAPTURE message updates it synchronously via
-    // the message handler, so we return the moment the DOM script succeeds
-    // (fast path) instead of always waiting the full 1.4s.
-    for (let i = 0; i < 7; i++) {
-      await new Promise((r) => setTimeout(r, 200));
-      const cur = currentListingRef.current;
-      if (cur && cur.price > 0) {
-        setCaptureFormVisible(true);
-        return;
-      }
-    }
-    // DOM capture failed → AI Vision (screenshot + edge scan) reads the page.
-    // Available to every SIGNED-IN user: the ai-vision edge function already
-    // admits the customer role, and a customer who cannot scrape a page has
-    // nowhere else to get a title/price from. Guests never reach this button
-    // (the bar sends them to sign in), and if the scan itself comes back
-    // empty runAiScan already opens nothing, so fall through to the manual
-    // form rather than leaving the tap dead.
-    if (authUser) {
-      const before = currentListingRef.current;
-      await runAiScan();
-      if (!currentListingRef.current || currentListingRef.current === before) {
-        setCaptureFormVisible(true);
-      }
-    } else {
-      setCaptureFormVisible(true);
-    }
-  }, [currentListing, tapCapture, runAiScan, authUser]);
-
-  // ---- Context-aware bottom bar state ----
-  // (pageState was removed: nothing rendered from it)
-
-  // The listing the capture sheet shows. MEMOISED on purpose: built inline on
-  // every render, this object was a new identity each time — and this screen
-  // re-renders constantly (progress, price sweeps, FX rate, translation state).
-  // SmartProductForm seeds its qty/specs/kg/CBM/price from an effect keyed on
-  // this prop, so an un-memoised object wiped whatever the customer had just
-  // typed while the sheet was open. The signature is page-level: capture,
-  // URL, title, marketplace, and the last detected yuan figure.
-  const lastCny = cnylist.length ? cnylist[cnylist.length - 1] : 0;
+  // Keep the displayed price and options stable while background scripts report new values.
   const localListing: CapturedListing = useMemo(
     () =>
-      currentListing ?? {
+      currentListing?.url === url ? currentListing : {
         title: "Detected product",
-        price: lastCny,
+        price: 0,
         image: "",
         url,
         brand: "",
@@ -1115,16 +1265,52 @@ export default function MarketplaceBrowser() {
         // Nothing has been scraped yet — the sheet then honestly says "no minimum found".
         moqText: "",
       },
-    [currentListing, url, marketplace, lastCny]
+    [currentListing, url, marketplace]
   );
+
+  // Open the review sheet. Without a captured listing, run the product-capture
+  // script first; if DOM capture yields nothing useful, AI Vision reads the
+  // screen for any signed-in user (customer or staff). Guests never reach
+  // here — the bar routes them to sign in first.
+  const openCaptureForm = useCallback(async () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    if (captureLock.current || !authUser || riskActiveRef.current) return;
+    const generation = pageGeneration.current;
+    const current = () => mountedRef.current && generation === pageGeneration.current &&
+      navUrlRef.current === url && !riskActiveRef.current;
+    const listingForPage = () => {
+      const item = currentListingRef.current;
+      return item?.url === url ? item : null;
+    };
+    const existing = listingForPage();
+    if (existing && existing.price > 0) { setReviewListing(existing); return; }
+    captureLock.current = true;
+    try {
+      tapCapture();
+      for (let i = 0; i < 7; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        if (!current()) return;
+        if ((listingForPage()?.price ?? 0) > 0) return;
+      }
+      if (registryFor(url)?.slug === marketplace) await runAiScan();
+    } catch (error) {
+      console.warn("[marketplace] product scan unavailable", error);
+    } finally {
+      captureLock.current = false;
+      if (mountedRef.current) setCaptureBusy(false);
+      if (current()) setReviewListing(listingForPage() ?? localListing);
+    }
+  }, [url, marketplace, tapCapture, runAiScan, authUser, localListing]);
 
   const requestCheckout = useCallback(() => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     const label = (localListing.title || "Product") + (localListing.price > 0 ? " - CNY " + localListing.price : "");
-    Linking.openURL(whatsappOrderLink(label)).catch(() =>
+    const productLink = detectProductLink(url);
+    const source = meta.name + (productLink?.marketplaceId === marketplace ? " #" + productLink.sourceId : "");
+    Linking.openURL(whatsappOrderLink(label + "\n" + source)).catch(() =>
       Alert.alert(tt("Error", "Khalad"), tt("WhatsApp is not available.", "WhatsApp lama heli karo."))
     );
-  }, [localListing, locale]);
+  }, [localListing, tt, url, marketplace, meta.name]);
 
   return (
     <ErrorBoundary>
@@ -1132,7 +1318,7 @@ export default function MarketplaceBrowser() {
         {/* Clean header — back (WebView-history aware), marketplace identity, actions */}
         <View style={styles.header}>
           <TouchableOpacity
-            onPress={() => (canGoBack ? webRef.current?.goBack() : router.back())}
+            onPress={goBack} accessibilityRole="button" accessibilityLabel={t("common.back")}
             style={styles.headerBtn}
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           >
@@ -1142,11 +1328,7 @@ export default function MarketplaceBrowser() {
           {/* Marketplace icon + title */}
           <View style={styles.headerTitleWrap}>
             <View style={styles.headerTitleRow}>
-              <View style={[styles.headerIconWrap, { backgroundColor: (PLATFORM_BRAND_COLOR[marketplace ?? "1688"] || "#FF5000") + "14" }]}>
-                <Text style={[styles.headerIconText, { color: PLATFORM_BRAND_COLOR[marketplace ?? "1688"] || "#FF5000" }]}>
-                  {PLATFORM_MARK[marketplace ?? "1688"]}
-                </Text>
-              </View>
+              <Image source={meta.icon} style={styles.headerIconWrap} resizeMode="contain" />
               <View style={{ flex: 1 }}>
                 <Text style={styles.headerTitle} numberOfLines={1}>{meta.name}</Text>
                 <Text style={styles.headerSubtitle} numberOfLines={1}>
@@ -1176,8 +1358,10 @@ export default function MarketplaceBrowser() {
             </TouchableOpacity>
           )}
           <TouchableOpacity
+            accessibilityRole="button" accessibilityLabel={meta.name + " " + t("nav.home")}
             onPress={() => {
-              if (url !== meta.home) navigateTo(meta.home);
+              if (url !== meta.homeUrl) navigateTo(meta.homeUrl);
+              else reload();
             }}
             style={styles.headerBtn}
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
@@ -1185,6 +1369,7 @@ export default function MarketplaceBrowser() {
             <Home size={18} color={COLORS.gray600} strokeWidth={2} />
           </TouchableOpacity>
           <TouchableOpacity
+            accessibilityRole="button" accessibilityLabel={t("nav.cart") + " " + cartCount}
             onPress={() => router.push("/cart")}
             style={styles.headerBtn}
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
@@ -1197,6 +1382,7 @@ export default function MarketplaceBrowser() {
             )}
           </TouchableOpacity>
           <TouchableOpacity
+            accessibilityRole="button" accessibilityLabel={tt("More options", "Doorashooyin kale")}
             onPress={showOverflowMenu}
             style={styles.headerBtn}
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
@@ -1216,15 +1402,13 @@ export default function MarketplaceBrowser() {
         {!punish && (
         <View style={styles.langBar}>
           <TouchableOpacity
-            onPress={showLanguageMenu}
+            accessibilityRole="button" onPress={showLanguageMenu}
             style={[styles.langPill, !!translateLang && styles.langPillActive]}
             activeOpacity={0.8}
           >
             <Languages size={14} color={translateLang ? COLORS.white : COLORS.primary} />
             <Text style={[styles.langPillText, !!translateLang && styles.langPillTextActive]}>
-              {translateLang === "so"
-                ? t("browser.translateToSomali")
-                : t("browser.translateToEnglish")}
+              {translateLang === "so" ? "Soomaali" : translateLang === "en" ? "English" : tt("Translate", "Turjun")}
             </Text>
             <Text style={[styles.langCaret, !!translateLang && styles.langPillTextActive]}>▾</Text>
           </TouchableOpacity>
@@ -1237,14 +1421,19 @@ export default function MarketplaceBrowser() {
               <Text style={styles.langResetText}>{t("browser.showOriginal")}</Text>
             </TouchableOpacity>
           )}
-          {/* USD/CNY toggle — ChinaSuuq shows dollars by default */}
-          <TouchableOpacity
+          {!usdNative && <TouchableOpacity
+            accessibilityRole="switch" accessibilityState={{ checked: usdOn }}
+            accessibilityLabel={tt("Show USD prices", "Ku muuji qiimaha doolar")}
             onPress={() => {
               Haptics.selectionAsync();
               const next = !usdOn;
               setUsdOn(next);
               try {
-                if (next) {
+                if (next && installedUsdRef.current && installedRateRef.current === fxRate) {
+                  // Same rate as the resident overlay: a 17KB re-inject would
+                  // only hit the idempotency guard. Reset the live task.
+                  webRef.current?.injectJavaScript("window.__csUsdRun&&window.__csUsdRun();true;");
+                } else if (next) {
                   const usdScript = usdPriceScript(fxRate);
                   // "" = the rate is outside the plausible band: leave the page's
                   // own ¥ prices on screen instead of injecting a wrong rewrite.
@@ -1253,8 +1442,12 @@ export default function MarketplaceBrowser() {
                       "window.__CS_RATE=" + fxRate + ";" + usdScript
                     );
                   }
+                  installedUsdRef.current = !!usdScript;
+                  installedRateRef.current = usdScript ? fxRate : null;
                 } else {
                   webRef.current?.injectJavaScript("window.__csUsdRestore && window.__csUsdRestore(); true;");
+                  installedUsdRef.current = false;
+                  installedRateRef.current = null;
                 }
               } catch (e) {
                 console.warn("[marketplace] USD toggle failed", e);
@@ -1264,26 +1457,29 @@ export default function MarketplaceBrowser() {
             activeOpacity={0.8}
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           >
-            <Text style={[styles.usdPillText, usdOn && styles.usdPillTextActive]}>$</Text>
-          </TouchableOpacity>
+            <Text style={[styles.usdPillText, usdOn && styles.usdPillTextActive]}>{usdOn ? "USD" : "CNY"}</Text>
+          </TouchableOpacity>}
         </View>
         )}
 
         {/* Marketplace page gets the rest of the screen */}
         <View style={styles.webWrap} collapsable={false}>
           <WebView
-            ref={webRef}
+            key={browserKey} ref={webRef}
             source={{ uri: entryUrl }}
             style={styles.web}
             onMessage={onMessage}
-            onNavigationStateChange={(nav: any) => {
-              navUrlRef.current = nav.url || "";
-              setUrl(nav.url);
-              setCanGoBack(nav.canGoBack);
-            }}
-            onProgress={(e: any) => {
+            onNavigationStateChange={handleNavigationStateChange}
+            onLoadProgress={(e: any) => {
               const p = e.nativeEvent.progress;
-              setProgress(p);
+              // onLoadProgress fires dozens of times per load, and every call used
+              // to re-render this 2000-line screen. Only a visible step (1%)
+              // is allowed through; the thresholds below need the exact value.
+              const step = Math.round(p * 100);
+              if (step !== progressStepRef.current) {
+                progressStepRef.current = step;
+                setProgress(p);
+              }
               // The skeleton is an absolute-fill overlay, so revealing it only
               // at onLoadEnd meant watching a shimmer for 8-20 seconds over a
               // page that was already drawn — onLoadEnd fires when EVERY
@@ -1313,49 +1509,38 @@ export default function MarketplaceBrowser() {
                 }
               }
             }}
-            onShouldStartLoadWithRequest={(req) => {
-              const u = req.url || "";
-              const scheme = u.split(":")[0]?.toLowerCase();
-              // App-awakening deep links try to open native apps - block them
-              // so the customer stays inside ChinaSuuq instead of erroring.
-              const BLOCKED_APP_SCHEMES = new Set([
-                "wireless1688", "tbopen", "openapp", "openapp.jdmobile",
-                "alipay", "alipays", "aliopen", "taobao", "tmall", "jd",
-                "weixin", "wechat", "snssdk", "sinaweibo",
-              ]);
-              if (BLOCKED_APP_SCHEMES.has(scheme)) {
-                return false;
-              }
-              // Real intents / app store links open outside (rare; just block)
-              if (/^(intent|itms|itms-apps|market|fb|messenger|tg|mailto|tel):/i.test(u)) {
-                Linking.openURL(u).catch(() => {});
-                return false;
-              }
-              if (u.startsWith("http://") || u.startsWith("https://") || u.startsWith("chinasuuq://")) {
-                return true;
-              }
-              return false;
-            }}
+            onShouldStartLoadWithRequest={handleShouldStartLoad}
             onLoadStart={() => {
+              pageGeneration.current++;
+              setProgress(0);
+              setReviewListing(null);
+              setShowCurated(false);
               setLoading(true);
               setLoadError(null);
               applyListing(null);
-              setCnylist([]);
               setLoginWall(false);
               setBlocked(false);
               setCaptureBusy(false);
               setPunish(null);
               riskActiveRef.current = false;
-              // Re-arm the early-suite guard: this is a NEW document.
+              // Re-arm the early-suite guard: this is a NEW document. The old
+              // document's hooks died with it, so the cheap route path must
+              // not be used until the full suite is installed again.
               earlySuiteRef.current = false;
+              installedSuiteRef.current = false;
+              installedLangRef.current = null;
+              installedUsdRef.current = false;
+              installedRateRef.current = null;
+              progressStepRef.current = -1;
             }}
             onLoadEnd={() => {
               // Fast path: hide loader immediately for perceived performance
               setLoading(false);
-              if (webRef.current) {
-                // The runtime heartbeat is already resident from the previous
-                // document teardown path; 30ms lets the new body mount before
-                // the first sweep instead of racing it.
+              // PERF: onLoadProgress 0.55 already installed the full suite on
+              // every healthy page. onLoadEnd used to send the same 70KB again
+              // after every last CDN tracker finished — pure duplication.
+              // It stays as the fallback for pages that never report 0.55.
+              if (webRef.current && !installedSuiteRef.current) {
                 runPerPageScripts(webRef.current, 30);
               }
             }}
@@ -1393,7 +1578,7 @@ export default function MarketplaceBrowser() {
               }
               setLoadError(msg);
             }}
-            startInLoadingState
+            startInLoadingState={false}
             javaScriptEnabled
             domStorageEnabled
             cacheEnabled
@@ -1551,10 +1736,9 @@ export default function MarketplaceBrowser() {
               <View style={styles.riskPill} pointerEvents="box-none">
                 <ShieldAlert size={15} color={COLORS.white} />
                 <Text style={styles.riskPillText} numberOfLines={2}>
-                  {tt(
-                    "1688 needs a quick check — drag the slider on the page",
-                    "1688 waxay rabtaa hubin — jiid slider-ka bogga"
-                  )}
+                  {locale === "so"
+                    ? `${meta.name} waxay rabtaa hubin — jiid slider-ka bogga`
+                    : `${meta.name} needs a quick check — drag the slider on the page`}
                 </Text>
                 <TouchableOpacity
                   onPress={openExternal}
@@ -1619,7 +1803,7 @@ export default function MarketplaceBrowser() {
                 </TouchableOpacity>
                 <TouchableOpacity
                   style={styles.punishSecondary}
-                  onPress={() => navigateTo(meta.home)}
+                  onPress={() => navigateTo(meta.homeUrl)}
                   activeOpacity={0.7}
                 >
                   <Text style={styles.punishSecondaryText}>
@@ -1675,10 +1859,11 @@ export default function MarketplaceBrowser() {
             as the fallback. "Sync session" in the header stays staff-only. */}
         <View style={[styles.bottomBar, { paddingBottom: 12 + insets.bottom }]}>
           {authUser ? (
-            <TouchableOpacity style={styles.btnPrimary} onPress={() => { openCaptureForm().catch(() => {}); }} activeOpacity={0.85}>
-              <ShoppingCart size={18} color={COLORS.white} />
+            <TouchableOpacity style={styles.btnPrimary} accessibilityRole="button" disabled={captureBusy || aiScanning || !!punish || !!loadError}
+              accessibilityState={{ busy: captureBusy || aiScanning }} onPress={() => void openCaptureForm()} activeOpacity={0.85}>
+              <ShoppingCart size={18} color={COLORS.black} />
               <Text style={styles.btnPrimaryText}>
-                {aiScanning
+                {aiScanning || captureBusy
                   ? tt("Reading product…", "Alaab la akhriyo…")
                   : tt("Add to Cart", "Ku Dar Gaariga")}
               </Text>
@@ -1688,27 +1873,29 @@ export default function MarketplaceBrowser() {
               style={styles.btnPrimary}
               onPress={() => {
                 Haptics.selectionAsync();
-                router.push("/(auth)/login");
+                router.push({ pathname: "/(auth)/login", params: { resume: "1" } });
               }}
               activeOpacity={0.85}
             >
-              <ShoppingCart size={18} color={COLORS.white} />
+              <ShoppingCart size={18} color={COLORS.black} />
               <Text style={styles.btnPrimaryText}>
-                {tt("Sign in to add to cart", "Gal si aad gaadhiga u darto")}
+                {tt("Sign in to add", "Gal si aad u darto")}
               </Text>
             </TouchableOpacity>
           )}
           <TouchableOpacity style={styles.btnWhats} onPress={requestCheckout} activeOpacity={0.8}>
-            <MessageCircle size={18} color={COLORS.white} />
-            <Text style={styles.btnWhatsText}>{tt("WhatsApp Order", "Dalab WhatsApp")}</Text>
+            <MessageCircle size={18} color={COLORS.black} />
+            <Text style={styles.btnWhatsText}>{"WhatsApp"}</Text>
           </TouchableOpacity>
         </View>
 
+        <BrowserMenu menu={menu} close={() => setMenu(null)} store={meta.name}
+          language={translateLang} select={setLanguage} reload={reload} openExternal={openExternal} help={requestSourcing} />
         {/* Smart product form — opens when user taps Add to Cart */}
         <SmartProductForm
-          visible={captureFormVisible}
-          listing={localListing}
-          onClose={() => setCaptureFormVisible(false)}
+          visible={!!reviewListing}
+          listing={reviewListing}
+          onClose={() => setReviewListing(null)}
         />
       </SafeAreaView>
     </ErrorBoundary>
@@ -1730,8 +1917,8 @@ const styles = StyleSheet.create({
     borderBottomColor: COLORS.border,
   },
   headerBtn: {
-    width: 36,
-    height: 36,
+    width: 42,
+    height: 44,
     borderRadius: 18,
     alignItems: "center",
     justifyContent: "center",
@@ -1803,7 +1990,7 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.softOrange,
     borderRadius: 14,
     paddingHorizontal: 10,
-    height: 28,
+    minHeight: 36,
   },
   langPillActive: {
     backgroundColor: COLORS.primary,
@@ -2133,13 +2320,12 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     backgroundColor: COLORS.primary,
     borderRadius: 14,
-    height: 50,
+    minHeight: 50, padding: 8,
     gap: 8,
   },
   btnPrimaryText: {
-    fontSize: 15,
-    fontWeight: "700",
-    color: COLORS.white,
+    flexShrink: 1, textAlign: "center", fontSize: 14, fontFamily: FONTS.bold,
+    color: COLORS.black,
   },
   btnWhats: {
     flex: 1,
@@ -2148,13 +2334,12 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     backgroundColor: COLORS.whatsapp,
     borderRadius: 14,
-    height: 50,
+    minHeight: 50, padding: 8,
     gap: 8,
   },
   btnWhatsText: {
-    fontSize: 15,
-    fontWeight: "700",
-    color: COLORS.white,
+    flexShrink: 1, textAlign: "center", fontSize: 14, fontFamily: FONTS.bold,
+    color: COLORS.black,
   },
 
   // ---- Punish / security-check recovery overlay ----
@@ -2258,9 +2443,9 @@ const styles = StyleSheet.create({
 
   // ---- USD pill ----
   usdPill: {
-    marginLeft: 6,
-    minWidth: 30,
-    height: 26,
+    marginLeft: "auto",
+    minWidth: 54,
+    minHeight: 36,
     borderRadius: 13,
     borderWidth: 1,
     borderColor: COLORS.primary,

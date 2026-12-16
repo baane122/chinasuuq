@@ -1,11 +1,12 @@
 import type { Metadata, Viewport } from "next";
-import { Inter } from "next/font/google";
+import localFont from "next/font/local";
 import "./globals.css";
 import { Providers } from "@/components/Providers";
 import { WwwRedirect } from "@/components/WwwRedirect";
 
-const inter = Inter({
-  subsets: ["latin"],
+const inter = localFont({
+  src: "./fonts/inter-latin.woff2",
+  weight: "100 900",
   variable: "--font-inter",
   display: "swap",
 });
@@ -29,7 +30,9 @@ export const viewport: Viewport = {
 //   - Vercel analytics scripts
 const CSP = [
   "default-src 'self'",
-  "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://*.vercel-scripts.com",
+  process.env.NODE_ENV === "development"
+    ? "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://*.vercel-scripts.com"
+    : "script-src 'self' 'unsafe-inline' https://*.vercel-scripts.com",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob: https://*.supabase.co https://*.supabase.in https://athkmrvsaijwgsyvwrbp.supabase.co https://*.whatsapp.com https://wa.me https://*.lk888.ai https://*.googleusercontent.com https://*.googleapis.com",
   "font-src 'self' data:",
@@ -38,7 +41,6 @@ const CSP = [
   "form-action 'self' https://wa.me https://*.whatsapp.com",
   "base-uri 'self'",
   "object-src 'none'",
-  "frame-ancestors 'none'",
   "upgrade-insecure-requests",
 ].join("; ");
 
@@ -52,7 +54,7 @@ const JSON_LD = {
       "@id": "https://chinasuuq.com/#organization",
       name: "ChinaSuuq",
       url: "https://chinasuuq.com",
-      logo: "https://chinasuuq.com/images/og-image.png",
+      logo: "https://chinasuuq.com/images/logo/chinasuuq-logo.jpg",
       description:
         "China-to-Somalia sourcing marketplace: buy from 1688, Taobao, Yiwugo and ChinaGoods with USD quotes, quality inspection and tracked delivery.",
     },
@@ -115,14 +117,7 @@ export const metadata: Metadata = {
     shortcut: "/favicon.ico",
     apple: "/favicon.ico",
   },
-  // Security meta tags — Next.js's `other` shape is name="..." (regular meta
-  // names); for actual <meta http-equiv> directives (which the browser
-  // interprets as response headers, e.g. Content-Security-Policy), we render
-  // them directly via <head> in the layout component.
-  other: {
-    "X-DNS-Prefetch-Control": "off",
-    "Permissions-Policy": "accelerometer=(), autoplay=(), camera=(), geolocation=(), gyroscope=(), microphone=(), payment=(), usb=(), interest-cohort=()",
-  },
+  referrer: "strict-origin-when-cross-origin",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
@@ -134,17 +129,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     // smooth.
     <html lang="en" className={inter.variable} data-scroll-behavior="smooth" suppressHydrationWarning>
       <head>
-        {/*
-          Real <meta http-equiv> security directives. Next.js's metadata
-          `other` field emits them as `name=...` which the browser ignores
-          for CSP/X-Frame-Options. So we render the directives here as
-          actual http-equiv meta tags.
-        */}
+        {/* Frame protection, nosniff and permissions are HTTP headers in vercel.json. */}
         <meta httpEquiv="Content-Security-Policy" content={CSP} />
-        <meta httpEquiv="X-Content-Type-Options" content="nosniff" />
-        <meta httpEquiv="X-Frame-Options" content="DENY" />
-        <meta httpEquiv="Referrer-Policy" content="strict-origin-when-cross-origin" />
-        <meta httpEquiv="Permissions-Policy" content="accelerometer=(), autoplay=(), camera=(), geolocation=(), gyroscope=(), microphone=(), payment=(), usb=(), interest-cohort=()" />
+        <meta httpEquiv="X-DNS-Prefetch-Control" content="off" />
         {/* Performance: preconnect to Supabase so the auth/REST/WS connections
             start during HTML parse instead of waiting for React hydration.
             No-cost hint that the browser will use these origins shortly. */}

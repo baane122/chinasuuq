@@ -10,14 +10,11 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Image } from "expo-image";
-import { LinearGradient } from "expo-linear-gradient";
+import { BrandSignature } from "@/components/ui/BrandSignature";
 import { AlertCircle, ArrowLeft, ShieldCheck } from "lucide-react-native";
 import { COLORS, FONTS, RADIUS, SPACING } from "@/lib/theme";
 import { ErrorBoundary } from "@/components/ui/ErrorBoundary";
-import { GlowMedallion, SpringIn } from "@/components/auth/AuthMotion";
-
-const LOGO = require("../../../assets/images/logo.jpg");
+import { SpringIn } from "@/components/auth/AuthMotion";
 
 interface AuthScreenProps {
   children: ReactNode;
@@ -31,15 +28,6 @@ interface AuthScreenProps {
 }
 
 /**
- * Single shell shared by every auth screen: warm-white surface, keyboard-safe
- * scrolling, brand medallion on a soft orange halo, one white card as the only
- * focus surface.
- *
- * Premium touches are confined to this shell: a radial orange glow at the top
- * (the single decorative element, deliberately kept to one spot) and a spring
- * entrance on the card. Everything else — cards, fields, buttons — stays clean
- * so the flow does not read as generic-AI gradient soup.
- *
  * Keyboard handling: the Android manifest declares `adjustResize`, so the
  * system already shrinks the window under the keyboard. Adding KeyboardAvoidingView
  * behaviour on Android ("height") subtracts the keyboard a second time and is
@@ -65,23 +53,11 @@ export function AuthScreen({
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
           >
-            {/* The one decorative element: a soft orange bloom behind the brand. */}
-            <View style={styles.glowLayer} pointerEvents="none">
-              <LinearGradient
-                colors={["rgba(255,90,10,0.16)", "rgba(255,146,28,0.06)", "rgba(255,255,255,0)"]}
-                locations={[0, 0.55, 1]}
-                start={{ x: 0.5, y: 0 }}
-                end={{ x: 0.5, y: 1 }}
-                style={styles.glow}
-              />
-            </View>
-
             {headerLeft ? <View style={styles.headerRow}>{headerLeft}</View> : null}
 
             {showBrand ? (
               <SpringIn delay={0} fromY={14} style={styles.brandSection}>
-                <GlowMedallion icon={<Image source={LOGO} style={styles.logo} contentFit="cover" transition={150} />} size={88} />
-                <Text style={styles.brandName}>ChinaSuuq</Text>
+                <BrandSignature />
                 {tagline ? <Text style={styles.brandTagline}>{tagline}</Text> : null}
               </SpringIn>
             ) : null}
@@ -200,7 +176,7 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     flexGrow: 1,
-    paddingHorizontal: SPACING.xl,
+    paddingHorizontal: SPACING.lg,
     paddingTop: SPACING.lg,
     paddingBottom: SPACING.xxxl,
   },
@@ -240,39 +216,11 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
   },
 
-  // Top bloom — the single decorative element.
-  glowLayer: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    height: 320,
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  glow: {
-    width: 420,
-    height: 320,
-    borderRadius: 240,
-  },
-
   // Brand
   brandSection: {
     alignItems: "center",
     marginBottom: SPACING.xl,
     marginTop: SPACING.md,
-  },
-  logo: {
-    width: 56,
-    height: 56,
-    borderRadius: RADIUS.lg,
-  },
-  brandName: {
-    fontSize: 28,
-    fontFamily: FONTS.bold,
-    color: COLORS.black,
-    letterSpacing: -0.6,
-    marginTop: SPACING.sm,
   },
   brandTagline: {
     fontSize: 14,
@@ -294,13 +242,13 @@ const styles = StyleSheet.create({
     maxWidth: 460,
     alignSelf: "center",
     backgroundColor: COLORS.white,
-    borderRadius: RADIUS.xxl,
-    padding: SPACING.xxl,
+    borderRadius: RADIUS.xl,
+    padding: SPACING.lg,
     borderWidth: 1,
     borderColor: COLORS.gray100,
     shadowColor: COLORS.black,
     shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.08,
+    shadowOpacity: 0.04,
     shadowRadius: 24,
     elevation: 4,
   },

@@ -1,7 +1,7 @@
 {
   "_comment": "Snapshot of the LIVE PostgREST surface (Supabase project athkmrvsaijwgsyvwrbp). Regenerate with scripts/refresh-contract-snapshot.sh after any migration. verify:contract fails when a client calls a function or relation that is not listed here, or passes an argument name that is not an input parameter.",
   "project": "athkmrvsaijwgsyvwrbp",
-  "generated_at": "2026-11-01",
+  "generated_at": "2026-11-26",
   "rpcs": {
     "_cs_item_int": [
       "j",
@@ -49,8 +49,36 @@
       "p_service_fee_pct",
       "p_items"
     ],
+    "admin_assert_actor": [
+      "p_entity"
+    ],
+    "admin_audit_write": [
+      "p_action",
+      "p_after",
+      "p_before",
+      "p_entity",
+      "p_entity_id",
+      "p_reason"
+    ],
+    "admin_bulk_update": [
+      "p_entity",
+      "p_ids",
+      "p_patch",
+      "p_reason"
+    ],
     "admin_category_product_counts": [],
     "admin_kpis": [],
+    "admin_mutate": [
+      "p_entity",
+      "p_id",
+      "p_op",
+      "p_payload",
+      "p_reason"
+    ],
+    "admin_mutation_target": [
+      "p_entity",
+      "p_keys"
+    ],
     "admin_order_status_counts": [
       "p_days"
     ],
@@ -164,6 +192,7 @@
   },
   "relations": [
     "addresses",
+    "admin_audit_log",
     "admin_customers_view",
     "admin_order_items_view",
     "admin_orders_view",
@@ -182,6 +211,7 @@
     "carts",
     "categories",
     "consolidations",
+    "customer_notes",
     "customer_payment_methods",
     "customer_profiles",
     "customers",
@@ -209,6 +239,7 @@
     "product_price_snapshots",
     "product_translations",
     "profiles",
+    "queue_dismissals",
     "quote_items",
     "quotes",
     "recently_viewed",

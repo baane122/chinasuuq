@@ -1,3 +1,4 @@
+import { useI18n } from "@/lib/i18n";
 import React from "react";
 import { View, Text, TouchableOpacity, StyleSheet } from "react-native";
 import { Image } from "expo-image";
@@ -41,6 +42,7 @@ export default function CartItem({
   onFix,
   notes,
 }: CartItemProps) {
+  const so = useI18n().locale === "so";
   return (
     <View style={styles.card}>
       {image ? (
@@ -55,7 +57,7 @@ export default function CartItem({
         />
       ) : (
         <View style={[styles.image, styles.imageFallback]}>
-          <Text style={styles.imageFallbackEmoji}>📦</Text>
+          <Image source={require("../../../assets/icons/packaging.webp")} style={{width: 48, height: 48}} contentFit="contain" />
         </View>
       )}
       <View style={styles.info}>
@@ -65,14 +67,14 @@ export default function CartItem({
         <Text style={styles.variant}>{variant}</Text>
         <Text style={styles.price}>{price}</Text>
         <View style={styles.qtyRow}>
-          <TouchableOpacity style={styles.qtyBtn} onPress={onDecrease} activeOpacity={0.7}>
+          <TouchableOpacity style={styles.qtyBtn} accessibilityRole="button" accessibilityLabel={so ? "Yaree tirada" : "Decrease quantity"} hitSlop={5} onPress={onDecrease} activeOpacity={0.7}>
             <Minus size={16} color={COLORS.black} />
           </TouchableOpacity>
           <Text style={styles.qtyNum}>{quantity}</Text>
-          <TouchableOpacity style={styles.qtyBtn} onPress={onIncrease} activeOpacity={0.7}>
+          <TouchableOpacity style={styles.qtyBtn} accessibilityRole="button" accessibilityLabel={so ? "Kordhi tirada" : "Increase quantity"} hitSlop={5} onPress={onIncrease} activeOpacity={0.7}>
             <Plus size={16} color={COLORS.black} />
           </TouchableOpacity>
-          <TouchableOpacity style={styles.removeBtn} onPress={onRemove} activeOpacity={0.7}>
+          <TouchableOpacity style={styles.removeBtn} accessibilityRole="button" accessibilityLabel={so ? "Ka saar" : "Remove item"} hitSlop={5} onPress={onRemove} activeOpacity={0.7}>
             <Trash2 size={16} color={COLORS.error} />
           </TouchableOpacity>
         </View>

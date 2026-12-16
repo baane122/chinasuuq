@@ -28,7 +28,7 @@ interface ButtonProps {
 const VARIANT_STYLES: Record<ButtonVariant, { container: ViewStyle; text: TextStyle }> = {
   primary: {
     container: { backgroundColor: COLORS.primary },
-    text: { color: COLORS.white },
+    text: { color: COLORS.black },
   },
   secondary: {
     container: { backgroundColor: COLORS.softOrange },
@@ -44,21 +44,21 @@ const VARIANT_STYLES: Record<ButtonVariant, { container: ViewStyle; text: TextSt
   },
   whatsapp: {
     container: { backgroundColor: COLORS.whatsapp },
-    text: { color: COLORS.white },
+    text: { color: COLORS.black },
   },
 };
 
 const SIZE_STYLES: Record<string, { container: ViewStyle; text: TextStyle }> = {
   sm: {
-    container: { height: 40, paddingHorizontal: SPACING.lg },
+    container: { minHeight: 44, paddingVertical: 8, paddingHorizontal: SPACING.lg },
     text: { fontSize: 13 },
   },
   md: {
-    container: { height: 48, paddingHorizontal: SPACING.xl },
+    container: { minHeight: 48, paddingVertical: 10, paddingHorizontal: SPACING.xl },
     text: { fontSize: 15 },
   },
   lg: {
-    container: { height: 56, paddingHorizontal: SPACING.xxl },
+    container: { minHeight: 56, paddingVertical: 12, paddingHorizontal: SPACING.xxl },
     text: { fontSize: 16 },
   },
 };
@@ -88,6 +88,9 @@ export function Button({
         (disabled || loading) && styles.disabled,
         style,
       ]}
+      accessibilityRole="button"
+      accessibilityLabel={title}
+      accessibilityState={{ busy: loading, disabled: disabled || loading }}
       onPress={onPress}
       disabled={disabled || loading}
       activeOpacity={0.8}
@@ -129,6 +132,8 @@ const styles = StyleSheet.create({
     width: "100%",
   },
   text: {
+    flexShrink: 1,
+    textAlign: "center",
     fontFamily: FONTS.semibold,
   },
   disabled: {

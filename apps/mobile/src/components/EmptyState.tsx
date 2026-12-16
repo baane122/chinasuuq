@@ -1,3 +1,4 @@
+import { FadeIn } from "./animations/FadeIn";
 import React from "react";
 import { View, Text, StyleSheet, Pressable } from "react-native";
 import { Image } from "expo-image";
@@ -24,9 +25,9 @@ export function EmptyState({
   compact,
 }: EmptyStateProps) {
   return (
-    <View style={[styles.wrap, compact && styles.wrapCompact]}>
+    <FadeIn style={[styles.wrap, compact && styles.wrapCompact]}>
       {image ? (
-        <Image source={image} style={styles.image} contentFit="contain" transition={150} />
+        <Image source={image} style={[styles.image, compact && styles.compactImage]} contentFit="contain" transition={150} />
       ) : (
         <View style={[styles.iconContainer, compact && styles.iconContainerCompact]}>
           {icon ?? <Package size={compact ? 32 : 48} color={COLORS.gray300} />}
@@ -37,29 +38,31 @@ export function EmptyState({
       {actionLabel && onAction ? (
         <Pressable
           style={({ pressed }) => [styles.action, pressed && { opacity: 0.85 }]}
+          accessibilityRole="button"
           onPress={onAction}
         >
           <Text style={styles.actionText}>{actionLabel}</Text>
         </Pressable>
       ) : null}
-    </View>
+    </FadeIn>
   );
 }
 
 const styles = StyleSheet.create({
   wrap: {
     alignItems: "center",
-    paddingTop: SPACING.xxxl * 2,
+    paddingVertical: SPACING.xxxl,
     paddingHorizontal: SPACING.xl,
   },
   wrapCompact: {
     paddingTop: SPACING.xl,
   },
   image: {
-    width: 220,
-    height: 220,
+    width: "100%", maxWidth: 220,
+    aspectRatio: 1, borderRadius: RADIUS.xl,
     marginBottom: SPACING.md,
   },
+  compactImage: { maxWidth: 128 },
   iconContainer: {
     width: 96,
     height: 96,
@@ -99,7 +102,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   actionText: {
-    color: COLORS.white,
+    textAlign: "center", flexShrink: 1, color: COLORS.black,
     fontSize: 15,
     fontFamily: FONTS.semibold,
   },

@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { AppState, Linking } from "react-native";
-import { Stack, useRouter, useSegments } from "expo-router";
+import { Stack, useRouter, useSegments, useGlobalSearchParams } from "expo-router";
 import { consumeAuthUrl } from "@/lib/supabase";
 import { StatusBar } from "expo-status-bar";
 import * as SplashScreen from "expo-splash-screen";
@@ -15,6 +15,7 @@ import {
 import { View, StyleSheet } from "react-native";
 import { useAuthStore } from "@/store/auth";
 import { warmFx } from "@/lib/exchange";
+import { usePrefersReduceMotion } from "@/lib/useReduceMotion";
 import { COLORS } from "@/lib/theme";
 import { ErrorBoundary } from "@/components/ui/ErrorBoundary";
 import { ScreenErrorBoundary } from "@/components/ui/ScreenErrorBoundary";
@@ -58,9 +59,13 @@ function useDeviceSessionGuard() {
 function useAuthRedirect() {
   const { user, initialized, sessionNotice } = useAuthStore();
   const segments = useSegments();
+  const { resume } = useGlobalSearchParams<{ resume?: string }>();
   const router = useRouter();
 
   useDeviceSessionGuard();
+  // Supabase can emit both a sign-in result and an auth state change before
+  // the stack has popped the login screen. Resume the original page once.
+  const returningFromAuth = useRef(false);
 
   // A server-side sign-out (another phone won, or the account was disabled)
   // must actually land on the login screen. Without this the customer kept
@@ -83,10 +88,15 @@ function useAuthRedirect() {
     // that evicts signed-in users from `(auth)` would have thrown them out of
     // the very screen they were emailed into and back to the home tab, with no
     // way to finish the reset.
-    if (user && segments[0] === "(auth)") {
-      router.replace("/(tabs)/home");
+    if (!user || segments[0] !== "(auth)") {
+      returningFromAuth.current = false;
+    } else if (!returningFromAuth.current) {
+      returningFromAuth.current = true;
+      if (resume === "1" && router.canGoBack()) router.back();
+      else if (resume === "checkout") router.replace("/cart/checkout");
+      else router.replace("/(tabs)/home");
     }
-  }, [user, initialized, segments, router]);
+  }, [user, initialized, segments, router, resume]);
 
   // Handle deep links for email verification and password recovery.
   //
@@ -132,6 +142,7 @@ function useAuthRedirect() {
 }
 
 export default function RootLayout() {
+  const reduced = usePrefersReduceMotion();
   const loadSession = useAuthStore((s) => s.loadSession);
   const startAuthListener = useAuthStore((s) => s.startAuthListener);
 
@@ -190,7 +201,7 @@ export default function RootLayout() {
         <AuthRedirect />
         <I18nProvider>
           <Stack
-            screenOptions={{ headerShown: false }}
+            screenOptions={{ headerShown: false, animation: reduced ? "none" : "default", contentStyle: { backgroundColor: COLORS.warmWhite } }}
             unstable_screenErrorBoundary={ScreenErrorBoundary}
           >
             <Stack.Screen name="onboarding" options={{ presentation: "card" }} />
@@ -200,12 +211,12 @@ export default function RootLayout() {
             <Stack.Screen name="set-password" options={{ presentation: "card" }} />
             <Stack.Screen name="product/[id]" options={{ presentation: "card" }} />
             <Stack.Screen name="marketplace/[marketplace]" options={{ presentation: "card" }} />
-            <Stack.Screen name="cart/index" options={{ presentation: "card" }} />
-            <Stack.Screen name="cart/checkout" options={{ presentation: "card" }} />
-            <Stack.Screen name="search/index" options={{ presentation: "card" }} />
+            <Stack.Screen name="cart/index" options={{ presentation: "card", animation: reduced ? "none" : "slide_from_bottom" }} />
+            <Stack.Screen name="cart/checkout" options={{ presentation: "card", animation: reduced ? "none" : "slide_from_bottom" }} />
+            <Stack.Screen name="search/index" options={{ presentation: "card", animation: reduced ? "none" : "slide_from_bottom" }} />
             <Stack.Screen name="orders/[id]" options={{ presentation: "card" }} />
             <Stack.Screen name="orders/tracking" options={{ presentation: "card" }} />
-            <Stack.Screen name="orders/success" options={{ presentation: "card" }} />
+            <Stack.Screen name="orders/success" options={{ presentation: "card", animation: reduced ? "none" : "slide_from_bottom" }} />
             <Stack.Screen name="settings/index" options={{ presentation: "card" }} />
             <Stack.Screen name="support/index" options={{ presentation: "card" }} />
             {/* Profile subscreens */}
@@ -223,8 +234,10 @@ export default function RootLayout() {
             <Stack.Screen name="profile/privacy" options={{ presentation: "card" }} />
             <Stack.Screen name="profile/returns" options={{ presentation: "card" }} />
             <Stack.Screen name="profile/shipping-info" options={{ presentation: "card" }} />
-            <Stack.Screen name="notifications/index" options={{ presentation: "card" }} />
+            <Stack.Screen name="notifications/index" options={{ presentation: "card", animation: reduced ? "none" : "slide_from_bottom" }} />
             <Stack.Screen name="notifications/settings" options={{ presentation: "card" }} />
+            <Stack.Screen name="staff/welcome" options={{ presentation: "card" }} />
+            <Stack.Screen name="staff/marketplaces" options={{ presentation: "card" }} />
             <Stack.Screen name="+not-found" />
           </Stack>
         </I18nProvider>

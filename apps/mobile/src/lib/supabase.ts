@@ -27,11 +27,47 @@ export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
     // GoTrue v2 email links carry ?code= and must be exchanged with PKCE.
     flowType: "pkce",
   },
-  // Increase timeout for network resilience
+  // NOTE: `x-timeout` below is an ordinary HTTP header — supabase-js does not
+  // read it and React Native's fetch has no default deadline, so it never timed
+  // anything out. A stalled socket used to hang a caller forever; the real
+  // deadlines now come from withDeadline() around the calls that matter.
   global: {
-    headers: { "x-timeout": "30000" }, // 30 second timeout
+    headers: { "x-timeout": "30000" },
   },
 });
+
+/** Default deadline for the round trips a customer is actually waiting on. */
+export const RPC_DEADLINE_MS = 10_000;
+
+export class TimeoutError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "TimeoutError";
+  }
+}
+
+/**
+ * Give a promise a deadline. supabase-js takes no AbortSignal, so the request
+ * keeps running in the background — what this buys is that the caller (and the
+ * screen behind it) stops waiting and can show an honest error instead of a
+ * spinner that never ends.
+ */
+export function withDeadline<T>(
+  work: Promise<T> | PromiseLike<T>,
+  ms: number = RPC_DEADLINE_MS,
+  label = "request"
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () => reject(new TimeoutError(`${label} timed out after ${ms}ms`)),
+      ms
+    );
+  });
+  return Promise.race([work, timeout]).finally(() => {
+    if (timer) clearTimeout(timer);
+  }) as Promise<T>;
+}
 
 // The pure URL parsing lives in ./auth-url.ts so it can be exercised in Node
 // without constructing this client (see scripts/verify-auth-url.mjs). Re-exported

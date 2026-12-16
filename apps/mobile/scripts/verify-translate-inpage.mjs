@@ -92,7 +92,7 @@ const ZH = () => `测试商品${++label}`;
  * on purpose (idempotent re-injection), so every scenario needs its own context
  * or the previous page's budget and cache leak into it.
  */
-function makePage({ cs = true, texts, wrappers = [], ownWrapper = true, href } = {}) {
+function makePage({ cs = true, texts, wrappers = [], ownWrapper = true, href, tops } = {}) {
   const page = makeBasePage({ cs, href });
   // Each text normally gets its OWN parent element, because the stamp contract
   // is per-parent (data-cs-orig lives on parentNode). A page where every Chinese
@@ -101,8 +101,9 @@ function makePage({ cs = true, texts, wrappers = [], ownWrapper = true, href } =
     (parent, w) => appendChild(parent, makeElement(w.tag || "div", w)),
     page.body
   );
-  const nodes = (texts || []).map((t) => {
-    const parent = ownWrapper ? appendChild(chain, makeElement("div")) : chain;
+  const nodes = (texts || []).map((t, i) => {
+    const top = tops && tops[i] != null ? tops[i] : 10;
+    const parent = ownWrapper ? appendChild(chain, makeElement("div", { top })) : chain;
     return appendChild(parent, makeText(t));
   });
   const ctx = createContext(makeSandbox(page));
@@ -172,6 +173,21 @@ check("one pass posts one flat request and stamps every node it asked about", ()
     assert.equal(p.getAttribute("data-cs-tr"), "1", "requested node must be stamped");
     assert.equal(p.getAttribute("data-cs-orig"), node.nodeValue, "stamp must carry the original");
   }
+});
+
+check("a visible node behind 200 hidden rows is requested on the first pass", () => {
+  const hidden = Array.from({ length: 200 }, () => ZH());
+  const visible = ZH();
+  const page = makePage({
+    texts: [...hidden, visible],
+    tops: [...hidden.map(() => 5000), 10],
+  });
+  page.inject("en");
+  page.pass();
+  assert.ok(
+    page.messages[0].texts.includes(visible),
+    "off-screen DOM order starved the visible product text"
+  );
 });
 
 check("a pass never posts more than the app's 40-text batch cap", () => {
@@ -303,6 +319,24 @@ check("a mixed batch keeps the answered text and releases only the failed one", 
   assert.deepEqual(page.messages[1].texts, ["假一赔十"], "the healthy string must not be re-requested");
 });
 
+check("a late answer after Show Original cannot re-arm the retired task", () => {
+  const page = makePage({ texts: ["海运双清"] });
+  page.inject("en");
+  page.pass();
+  const batch = page.messages[0].texts;
+  runInContext(
+    'window.__CS_TL=null; window.__cs.tasks.translate.stopped=true;',
+    page.ctx
+  );
+  page.apply(batch, batch.map((text) => "Sea freight " + text));
+  assert.equal(
+    page.csTasks.translate.stopped,
+    true,
+    "a late answer restarted translation after the customer chose original"
+  );
+  assert.equal(page.state().inflight, 0, "the late answer still had to release the in-flight guard");
+});
+
 check("the per-page text budget stops the pipeline at 120 strings", () => {
   const texts = Array.from({ length: 130 }, () => ZH());
   const page = makePage({ texts });
@@ -364,6 +398,59 @@ check("risk-region text is never translated, even as a direct child of the widge
   assert.deepEqual(page.requested(), ["现货批发"], "the risk guard blocked the whole page");
   page.apply(["现货批发"], ["In stock"]);
   assert.equal(ok1.nodeValue, "In stock");
+});
+
+check("an ordinary class containing nc_ is not mistaken for a captcha", () => {
+  // The old substring test skipped any ancestor whose className merely
+  // CONTAINED "nc_". Normal site classes such as sync_nc_bar hid the whole
+  // listing subtree from the translator on YiwuGo/ChinaGoods.
+  const page = makePage({
+    texts: ["限时折扣"],
+    wrappers: [{ tag: "div", className: "sync_nc_bar" }],
+    ownWrapper: false,
+  });
+  page.inject("en");
+  page.pass();
+  assert.deepEqual(page.requested(), ["限时折扣"], "a normal class was treated as a captcha");
+});
+
+check("a real captcha class token is still skipped", () => {
+  const page = makePage({
+    texts: ["请拖动滑块"],
+    wrappers: [{ tag: "div", className: "nc_1_wrapper" }],
+    ownWrapper: false,
+  });
+  page.inject("en");
+  page.pass();
+  assert.equal(page.messages.length, 0, "a captcha class token leaked into translation");
+});
+
+check("a bridge that is not ready marks nothing and retries", () => {
+  const page = makePage({ texts: ["工厂直销"] });
+  runInContext(
+    "window.__origBridge=window.ReactNativeWebView;window.ReactNativeWebView=null;",
+    page.ctx
+  );
+  page.inject("en");
+  page.pass();
+  assert.equal(page.messages.length, 0, "a post was attempted without a bridge");
+  assert.equal(page.state().requests, 0, "budget was spent on an undelivered batch");
+  assert.equal(
+    page.nodes[0].parentNode.getAttribute("data-cs-tr"),
+    null,
+    "a node was stamped with no request behind it"
+  );
+  runInContext("window.ReactNativeWebView=window.__origBridge;", page.ctx);
+  page.pass();
+  assert.deepEqual(page.requested(), ["工厂直销"], "the page never retried when the bridge appeared");
+});
+
+check("no target language means no pipeline at all", () => {
+  const page = makePage({ texts: ["测试商品"] });
+  runInContext("window.__CS_TL=null;" + INJECTED, page.ctx);
+  assert.equal(Object.keys(page.csTasks).length, 0, "a task was installed with no target");
+  page.pass();
+  assert.equal(page.messages.length, 0, "the original page was translated anyway");
 });
 
 check("skip-tag content (script/style) is not collected", () => {

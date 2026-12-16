@@ -1,3 +1,4 @@
+import { BackButton } from "@/components/ui/BackButton";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   View,
@@ -6,11 +7,11 @@ import {
   TouchableOpacity,
   StyleSheet,
   Linking,
+  Platform,
   Alert,
 } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import {
-  ArrowLeft,
   Star,
   Truck,
   MessageCircle,
@@ -250,18 +251,34 @@ function ProductDetailScreenContent() {
 
   const handleToggleFavorite = async () => {
     if (!user?.id) {
-      Alert.alert(
-        "Sign in to save",
-        "Create an account or sign in to save items to your wishlist."
-      );
+      router.push({ pathname: "/(auth)/login", params: { resume: "1" } });
       return;
     }
     if (!id) return;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     setTogglingFav(true);
     try {
-      const nowFav = await toggleFavorite(user.id, id);
-      setIsFavorite(nowFav);
+      const res = await toggleFavorite(user.id, id);
+      if (!res.ok) {
+        // The heart must not move on a write the server refused.
+        Alert.alert(
+          locale === "so" ? "Ma kaydsan karin" : "Could not save",
+          locale === "so"
+            ? "Hubi xiriirkaaga oo isku day mar kale."
+            : "Check your connection and try again."
+        );
+        return;
+      }
+      setIsFavorite(res.saved);
+    } catch (e) {
+      // The heart must not silently stay unchanged on a failed write.
+      console.warn("[product] favourite toggle failed", e);
+      Alert.alert(
+        locale === "so" ? "Ma kaydsan karin" : "Could not save",
+        locale === "so"
+          ? "Hubi xiriirkaaga oo isku day mar kale."
+          : "Check your connection and try again."
+      );
     } finally {
       setTogglingFav(false);
     }
@@ -281,15 +298,23 @@ function ProductDetailScreenContent() {
 
   const attributes = useMemo(() => customerAttributes(product?.attributes), [product]);
 
-  const handleAddToCart = useCallback(() => {
-    if (!product) return;
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+  const addProduct = (buyNow: boolean) => {
+    if (!user?.id) {
+      router.push({ pathname: "/(auth)/login", params: { resume: "1" } });
+      return;
+    }
+    if (!product || !(usdPrice > 0)) return;
+    Haptics.impactAsync(buyNow ? Haptics.ImpactFeedbackStyle.Heavy : Haptics.ImpactFeedbackStyle.Medium);
     addItem(product, qty, variantSelections);
     void recordProductEvent({
       productId: product.id,
       eventType: "add_to_cart",
       marketplaceKey: product.marketplace,
     });
+    if (buyNow || Platform.OS === "web") {
+      router.push("/cart");
+      return;
+    }
     const title = displayTitle(product, locale);
     Alert.alert(
       locale === "so" ? "Waa lagu daray" : "Added to Cart",
@@ -299,13 +324,6 @@ function ProductDetailScreenContent() {
         { text: locale === "so" ? "Eeg Karada" : "View Cart", onPress: () => router.push("/cart") },
       ]
     );
-  }, [product, qty, variantSelections, addItem, locale, router]);
-
-  const handleBuyNow = () => {
-    if (!product) return;
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
-    handleAddToCart();
-    router.push("/cart");
   };
 
   const handleWhatsAppOrder = async () => {
@@ -314,7 +332,7 @@ function ProductDetailScreenContent() {
       const qs = Object.entries(variantSelections)
         .map(([k, v]) => `${k}: ${v}`)
         .join(", ");
-      const msg = `${displayTitle(product, locale)}\n\nEst. price: ${formatUSD(usdPrice)} · ${
+      const msg = `${displayTitle(product, locale)}\n\n${usdPrice > 0 ? "Est. price: " + formatUSD(usdPrice) : "Please confirm price"} ${
         product.price_cny_min > 0 ? formatCNY(product.price_cny_min) : ""
       }\nQuantity: ${qty}\n${qs ? `Options: ${qs}\n` : ""}${
         resolution ? describeMoq(resolution, locale) : `MOQ: ${product.moq}`
@@ -337,15 +355,7 @@ function ProductDetailScreenContent() {
   // Header is shared across every state so the back button always works.
   const header = (
     <View style={styles.header}>
-      <TouchableOpacity
-        style={styles.headerBtn}
-        onPress={() => router.back()}
-        activeOpacity={0.7}
-        accessibilityRole="button"
-        accessibilityLabel={locale === "so" ? "Dib u noqo" : "Go back"}
-      >
-        <ArrowLeft size={22} color={COLORS.black} />
-      </TouchableOpacity>
+      <BackButton fallback="/(tabs)/home" />
       <Text style={styles.headerTitle} numberOfLines={1}>
         {locale === "so" ? "Faahfaahinta Alaabta" : "Product Detail"}
       </Text>
@@ -474,12 +484,8 @@ function ProductDetailScreenContent() {
             <ImageCarousel images={images} videoUrl={product.video ?? null} />
           ) : (
             <View style={styles.placeholderWrap}>
-              <Image
-                source={require("../../assets/images/placeholder.png")}
-                style={styles.placeholderImage}
-                contentFit="cover"
-                transition={150}
-              />
+              <Image source={require("../../assets/icons/packaging.webp")} style={styles.placeholderImage} contentFit="contain" />
+              <Text style={styles.shippingEstimate}>{locale === "so" ? "Sawir ma jiro" : "Photo unavailable"}</Text>
             </View>
           )}
         </ScreenReveal>
@@ -511,13 +517,13 @@ function ProductDetailScreenContent() {
 
             <View style={styles.priceRow}>
               <View style={styles.priceBlock}>
-                <View style={styles.usdLine}>
+                {usdPrice > 0 ? <View style={styles.usdLine}>
                   <Text style={styles.price}>{formatUSD(usdPrice)}</Text>
                   <Text style={styles.estTag}>{locale === "so" ? "qiyaas" : "est."}</Text>
-                </View>
-                <Text style={styles.priceCNY}>
-                  {product.price_cny_min > 0 ? cnyRange : "—"} · {locale === "so" ? "qiimaha warshadda" : "supplier price"}
-                </Text>
+                </View> : <Text style={styles.requestPrice}>{locale === "so" ? "Weydii qiimaha" : "Price on request"}</Text>}
+                {product.price_cny_min > 0 && <Text style={styles.priceCNY}>
+                  {cnyRange} · {locale === "so" ? "qiimaha warshadda" : "supplier price"}
+                </Text>}
               </View>
               <View style={styles.stockWrap}>
                 <View style={[styles.stockDot, { backgroundColor: stockInfo.color }]} />
@@ -576,14 +582,14 @@ function ProductDetailScreenContent() {
                 <View style={styles.shippingBody}>
                   <Text style={styles.shippingLabel}>{t("product.shipping")}</Text>
                   <Text style={styles.shippingEstimate}>
-                    {locale === "so" ? "Qiyaas 7–21 maalmood · Bixi markuu yimaado" : "Estimated 7–21 days · Pay on arrival"}
+                    {locale === "so" ? "Dooro rarka cirka ama badda marka aad dalbanayso." : "Choose air or sea freight at checkout."}
                   </Text>
                 </View>
               </View>
               <View style={styles.shippingProtectRow}>
                 <ShieldCheck size={18} color={COLORS.primary} />
                 <Text style={styles.shippingProtect}>
-                  {locale === "so" ? "Ilaalinta iibsadaha · MOQ la xaqiijiyay" : "Buyer protection · MOQ verified"}
+                  {locale === "so" ? "Bixi rarka marka uu yimaado" : "Pay freight on arrival"}
                 </Text>
               </View>
             </View>
@@ -731,12 +737,20 @@ function ProductDetailScreenContent() {
           { paddingBottom: insets.bottom + SPACING.lg },
         ]}
       >
-        <TouchableOpacity style={styles.buyNowBtn} onPress={handleBuyNow} activeOpacity={0.8}>
-          <Text style={styles.buyNowText}>{t("product.buyNow")}</Text>
-        </TouchableOpacity>
-        <TouchableOpacity style={styles.addToCartBtn} onPress={handleAddToCart} activeOpacity={0.8}>
-          <Text style={styles.addToCartText}>{t("product.addToCart")}</Text>
-        </TouchableOpacity>
+        {usdPrice > 0 ? (
+          <>
+            <TouchableOpacity style={styles.buyNowBtn} onPress={() => addProduct(true)} accessibilityRole="button" activeOpacity={0.8}>
+              <Text style={styles.buyNowText}>{user?.id ? t("product.buyNow") : locale === "so" ? "Soo gal si aad u iibsato" : "Sign in to buy"}</Text>
+            </TouchableOpacity>
+            {!!user?.id && <TouchableOpacity style={styles.addToCartBtn} onPress={() => addProduct(false)} accessibilityRole="button" activeOpacity={0.8}>
+              <Text style={styles.addToCartText}>{t("product.addToCart")}</Text>
+            </TouchableOpacity>}
+          </>
+        ) : (
+          <TouchableOpacity style={styles.buyNowBtn} onPress={() => router.push("/support")} accessibilityRole="button" activeOpacity={0.8}>
+            <Text style={styles.buyNowText}>{locale === "so" ? "Codso qiime" : "Request a quote"}</Text>
+          </TouchableOpacity>
+        )}
         <TouchableOpacity
           style={styles.whatsappBtn}
           onPress={handleWhatsAppOrder}
@@ -753,13 +767,8 @@ function ProductDetailScreenContent() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.warmWhite },
-  placeholderWrap: { backgroundColor: COLORS.white, padding: SPACING.lg },
-  placeholderImage: {
-    width: "100%",
-    aspectRatio: 1,
-    borderRadius: RADIUS.xl,
-    backgroundColor: COLORS.gray100,
-  },
+  placeholderWrap: { alignItems: "center", padding: SPACING.lg, gap: 8 },
+  placeholderImage: { width: 88, height: 88 },
   header: {
     flexDirection: "row",
     justifyContent: "space-between",
@@ -771,7 +780,7 @@ const styles = StyleSheet.create({
     borderBottomColor: COLORS.border,
   },
   headerBtn: { width: 44, height: 44, justifyContent: "center", alignItems: "center" },
-  headerTitle: { fontSize: 16, fontFamily: FONTS.bold, color: COLORS.black, flexShrink: 1, marginHorizontal: SPACING.sm },
+  headerTitle: { letterSpacing: -0.35, fontSize: 16, fontFamily: FONTS.bold, color: COLORS.black, flexShrink: 1, marginHorizontal: SPACING.sm },
   scroll: { flex: 1 },
   scrollContent: {},
   infoCard: {
@@ -993,7 +1002,8 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     alignItems: "center",
   },
-  buyNowText: { fontSize: 15, fontFamily: FONTS.bold, color: COLORS.white },
+  requestPrice: { fontSize: 18, fontFamily: FONTS.bold, color: COLORS.black },
+  buyNowText: { fontSize: 15, fontFamily: FONTS.bold, textAlign: "center", color: COLORS.black },
   addToCartBtn: {
     flex: 1,
     height: 50,
@@ -1002,7 +1012,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     alignItems: "center",
   },
-  addToCartText: { fontSize: 15, fontFamily: FONTS.bold, color: COLORS.white },
+  addToCartText: { textAlign: "center", fontSize: 15, fontFamily: FONTS.bold, color: COLORS.white },
   whatsappBtn: {
     width: 50,
     height: 50,

@@ -70,6 +70,17 @@ export const FONTS = {
 export const WHATSAPP_NUMBER = "8615277074143";
 export const WHATSAPP_LINK = `https://wa.me/${WHATSAPP_NUMBER}`;
 
+/**
+ * The number support screens dial and print.
+ *
+ * Both Help and Support used to hardcode `+252 61 123 4567` — a placeholder
+ * that nobody owns, so tapping "Call" rang a stranger. This is the same line
+ * the WhatsApp button already reaches, formatted for display.
+ */
+export const SUPPORT_PHONE_E164 = `+${WHATSAPP_NUMBER}`;
+export const SUPPORT_PHONE_DISPLAY = `+86 152 7707 4143`;
+export const SUPPORT_EMAIL = "support@chinasuuq.com";
+
 export const SUPABASE_URL = "https://athkmrvsaijwgsyvwrbp.supabase.co";
 export const SUPABASE_ANON_KEY =
   "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0aGttcnZzYWlqd2dzeXZ3cmJwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODU2NjM4NDQsImV4cCI6MjEwMTIzOTg0NH0.QAT0gZBJl-ELFG8221MRZoZoTj0La9_TOXFXx-HiKbY";
