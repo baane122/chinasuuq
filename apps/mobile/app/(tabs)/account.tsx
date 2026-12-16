@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from "react";
+import { expo as appConfig } from "../../app.json";
+import React, { useCallback, useState } from "react";
 import { View, Text, StyleSheet, ScrollView, Pressable, Alert, ActivityIndicator } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import {
   ShoppingBag,
   CreditCard,
@@ -23,14 +24,14 @@ import {
   ShieldCheck,
 } from "lucide-react-native";
 import * as Haptics from "expo-haptics";
-import { Image } from "expo-image";
+import { FadeIn } from "@/components/animations/FadeIn";
 import { COLORS, SPACING, RADIUS, FONTS } from "@/lib/theme";
 import { useI18n } from "@/lib/i18n";
 import { useAuthStore } from "@/store/auth";
 import { isBackendOnline, getOrders, getFavoritesCount } from "@/db/index";
 import { StaffEntryBanner } from "@/components/staff/StaffEntryBanner";
 
-const ACCOUNT_IMG = require("../../assets/screens/account_hero.png");
+
 
 type MenuItem = {
   id: string;
@@ -50,56 +51,24 @@ export default function AccountScreen() {
 
   const [backendOnline, setBackendOnline] = useState<boolean | null>(null);
   const [checkingBackend, setCheckingBackend] = useState(true);
-  const [orderCount, setOrderCount] = useState(0);
+  const [orderCount, setOrderCount] = useState<number | null>(0);
   // null = the count could not be read, which the row shows as "—" rather than
   // as "0 saved" (the customer would conclude their wishlist was wiped).
   const [favoritesCount, setFavoritesCount] = useState<number | null>(0);
 
-  useEffect(() => {
-    (async () => {
-      try {
-        const online = await isBackendOnline();
-        setBackendOnline(online);
-      } catch (e) {
-        console.warn("[account] backend check failed", e);
-        setBackendOnline(false);
-      } finally {
-        setCheckingBackend(false);
-      }
-    })();
-  }, []);
-
-  useEffect(() => {
-    (async () => {
-      try {
-        // getOrders() is the device history. For signed-in users the db layer
-        // scopes it per-user; a guest's count would be device-wide and get
-        // mislabeled as "their orders" — so guests get 0 and no count row.
-        if (!user?.id) { setOrderCount(0); return; }
-        const orders = await getOrders();
-        setOrderCount(orders?.length ?? 0);
-      } catch (e) {
-        // The badge is decorative; a failure must not blank the row silently
-        // without a trace for support to find.
-        console.warn("[account] order count failed", e);
-        setOrderCount(0);
-      }
-    })();
-  }, [user?.id]);
-
-  useEffect(() => {
-    (async () => {
-      try {
-        if (!user?.id) { setFavoritesCount(0); return; }
-        // Counted server-side. This used to download the whole wishlist — every
-        // saved row with its full product embed — to read `.length`.
-        setFavoritesCount(await getFavoritesCount(user.id));
-      } catch (e) {
-        console.warn("[account] favorites count failed", e);
-        setFavoritesCount(null);
-      }
-    })();
-  }, [user?.id]);
+  useFocusEffect(useCallback(() => {
+    let active = true;
+    void isBackendOnline().then((value) => { if (active) setBackendOnline(value); })
+      .catch(() => { if (active) setBackendOnline(false); })
+      .finally(() => { if (active) setCheckingBackend(false); });
+    setOrderCount(null);
+    setFavoritesCount(null);
+    if (user?.id) {
+      void getOrders().then((rows) => { if (active) setOrderCount(rows.length); }).catch(() => {});
+      void getFavoritesCount(user.id).then((count) => { if (active) setFavoritesCount(count); }).catch(() => {});
+    }
+    return () => { active = false; };
+  }, [user?.id]));
 
   // Guard against a brief window where the store fires a stale / null user
   // object during session hydration. Without this, a guest sees a crash when
@@ -139,6 +108,7 @@ export default function AccountScreen() {
     }
   };
 
+  const so = locale === "so";
   const menuItems: MenuItem[] = [
     {
       id: "personal",
@@ -180,8 +150,8 @@ export default function AccountScreen() {
     {
       id: "referral",
       icon: <Gift size={20} color={COLORS.primary} />,
-      label: locale === "en" ? "Refer & Earn" : "Ku soo jeedi & Lacag",
-      subtitle: locale === "en" ? "Invite friends, get rewards" : "Soo dhawoow saaxiibada, hel abaalmarino",
+      label: so ? "Casuum saaxiib" : "Invite friends",
+      subtitle: so ? "La wadaag ChinaSuuq" : "Share ChinaSuuq",
       route: "/profile/referral",
     },
     {
@@ -256,15 +226,23 @@ export default function AccountScreen() {
     },
   ];
 
+  const groups = [
+    { title: so ? "Iibsiga" : "Shopping", ids: ["orders", "wishlist", "addresses", "payments"] },
+    { title: so ? "Akoonkaaga" : "Your account", ids: ["personal", "security", "notifications-settings", "settings", "referral"] },
+    { title: so ? "Caawimaad" : "Help & delivery", ids: ["help", "shipping-info", "returns"] },
+    { title: so ? "ChinaSuuq" : "ChinaSuuq", ids: ["about", "privacy", "terms", ...(user ? ["logout"] : [])] },
+  ];
   return (
     <SafeAreaView style={styles.container} edges={["top"]}>
       <ScrollView
         style={styles.content}
         showsVerticalScrollIndicator={false}
       >
-        {/* Hero banner */}
-        <Image source={ACCOUNT_IMG} style={styles.heroImg} contentFit="contain" transition={150} />
-
+        <View style={styles.heading}>
+          <Text accessibilityRole="header" style={styles.title}>{t("nav.account")}</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel={t("nav.notifications")}
+            style={styles.notifications} onPress={() => router.push("/notifications")}><Bell size={20} color={COLORS.black} /></Pressable>
+        </View>
         {/* Profile Card — guest or logged-in */}
         {!user ? (
           <View style={styles.guestCard}>
@@ -274,19 +252,19 @@ export default function AccountScreen() {
               </View>
               <View style={styles.guestInfo}>
                 <Text style={styles.guestTitle}>
-                  {locale === "en" ? "Welcome, Guest" : "Ku soo dhawoobo, Marti"}
+                  {locale === "en" ? "Welcome" : "Soo dhawoow"}
                 </Text>
                 <Text style={styles.guestSub}>
                   {locale === "en"
                     ? "Sign in to save orders, addresses & wishlist"
-                    : "Ku soo dhawoobo si aad u kaydiso dalabka, cinwaanada & liiska"}
+                    : "Soo gal si aad u kaydiso dalabyada iyo cinwaanada."}
                 </Text>
               </View>
               <Pressable
                 style={({ pressed }) => [styles.signInBtn, pressed && { opacity: 0.8 }]}
                 onPress={() => {
                   Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                  router.push("/(auth)/login");
+                  router.push({pathname: "/(auth)/login", params: {resume: "1"}});
                 }}
               >
                 <Text style={styles.signInText}>
@@ -317,15 +295,15 @@ export default function AccountScreen() {
                 chip and "24/7 Support" stat were hardcoded decoration with no
                 data behind them; removed rather than faked. */}
             <View style={styles.statsRow}>
-              <View style={styles.statItem}>
-                <Text style={styles.statValue}>{orderCount}</Text>
+              <Pressable accessibilityRole="button" onPress={() => router.push("/profile/order-history")} style={styles.statItem}>
+                <Text style={styles.statValue}>{orderCount ?? "—"}</Text>
                 <Text style={styles.statLabel}>{locale === "en" ? "Orders" : "Dalab"}</Text>
-              </View>
+              </Pressable>
               <View style={styles.statDivider} />
-              <View style={styles.statItem}>
+              <Pressable accessibilityRole="button" onPress={() => router.push("/profile/wishlist")} style={styles.statItem}>
                 <Text style={styles.statValue}>{favoritesCount ?? "—"}</Text>
                 <Text style={styles.statLabel}>{locale === "en" ? "Saved" : "Kaydka"}</Text>
-              </View>
+              </Pressable>
             </View>
           </View>
         )}
@@ -335,7 +313,7 @@ export default function AccountScreen() {
         {user ? <StaffEntryBanner /> : null}
 
         {/* Backend Status */}
-        <View
+        {!backendOnline && !checkingBackend && <View
           style={[
             styles.backendCard,
             backendOnline
@@ -345,22 +323,21 @@ export default function AccountScreen() {
               : styles.backendChecking,
           ]}
         >
-          {checkingBackend ? (
-            <ActivityIndicator size="small" color={COLORS.textSecondary} />
-          ) : backendOnline ? (
-            <Text style={{ color: COLORS.success, fontSize: 12, fontFamily: FONTS.medium }}>✓ Online</Text>
-          ) : (
-            <Text style={{ color: COLORS.error, fontSize: 12, fontFamily: FONTS.medium }}>✕ Offline</Text>
-          )}
-        </View>
+          <Text style={{ color: COLORS.error, fontSize: 12, fontFamily: FONTS.medium }}>{so ? "Xiriir ma jiro" : "Offline"}</Text>
+        </View>}
 
-        {/* Menu List */}
-        <View style={styles.menuCard}>
-          {menuItems.map((item, index) => (
+        {groups.map((group, i) => (
+          <FadeIn key={group.title} delay={i * 42}>
+          <Text accessibilityRole="header" style={styles.section}>{group.title}</Text>
+          <View style={styles.menuCard}>
+          {group.ids.map((id, index) => {
+            const item = menuItems.find((entry) => entry.id === id)!;
+            return (
             <React.Fragment key={item.id}>
               {index > 0 && <View style={styles.menuDivider} />}
               <Pressable
-                style={styles.menuItem}
+                accessibilityRole="button"
+                style={({ pressed }) => [styles.menuItem, pressed && { backgroundColor: COLORS.softOrange }]}
                 onPress={() => handleMenuPress(item)}
                 android_ripple={{ color: COLORS.gray100 }}
               >
@@ -383,12 +360,15 @@ export default function AccountScreen() {
                 <ChevronRight size={18} color={COLORS.gray400} />
               </Pressable>
             </React.Fragment>
-          ))}
-        </View>
+            );
+          })}
+          </View>
+          </FadeIn>
+        ))}
 
         {/* Footer */}
         <View style={styles.footer}>
-          <Text style={styles.version}>ChinaSuuq v1.0.0</Text>
+          <Text style={styles.version}>ChinaSuuq v{appConfig.version}</Text>
         </View>
 
         <View style={styles.bottomPadding} />
@@ -414,20 +394,16 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.xl,
     padding: SPACING.xl,
     shadowColor: COLORS.black,
-    shadowOpacity: 0.2,
+    shadowOpacity: 0.08,
     shadowRadius: 12,
     shadowOffset: { width: 0, height: 4 },
     elevation: 6,
   },
 
-  // Hero banner
-  heroImg: {
-    width: "100%",
-    height: 150,
-    alignSelf: "center",
-    marginTop: SPACING.sm,
-  },
-
+  heading: { paddingHorizontal: 18, paddingTop: 12, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  title: { color: COLORS.black, fontSize: 30, fontFamily: FONTS.bold, letterSpacing: -1.2 },
+  notifications: { backgroundColor: COLORS.white, borderColor: COLORS.border, borderWidth: 1, width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center" },
+  section: { fontFamily: FONTS.bold, fontSize: 17, color: COLORS.black, letterSpacing: -0.4, marginHorizontal: 19, marginTop: 24 },
   // Guest sign-in card
   guestCard: {
     marginHorizontal: SPACING.lg,
@@ -436,7 +412,7 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.xl,
     padding: SPACING.xl,
     shadowColor: COLORS.black,
-    shadowOpacity: 0.2,
+    shadowOpacity: 0.08,
     shadowRadius: 12,
     shadowOffset: { width: 0, height: 4 },
     elevation: 6,
@@ -464,19 +440,19 @@ const styles = StyleSheet.create({
   guestSub: {
     fontSize: 12,
     fontFamily: FONTS.regular,
-    color: "rgba(255,255,255,0.55)",
+    color: "rgba(255,255,255,0.78)",
     lineHeight: 17,
   },
   signInBtn: {
     backgroundColor: COLORS.primary,
     paddingHorizontal: SPACING.lg,
-    paddingVertical: 10,
+    minHeight: 44, justifyContent: "center",
     borderRadius: RADIUS.pill,
   },
   signInText: {
     fontSize: 14,
     fontFamily: FONTS.bold,
-    color: COLORS.white,
+    color: COLORS.black,
   },
   profileRow: {
     flexDirection: "row",
@@ -525,7 +501,7 @@ const styles = StyleSheet.create({
   },
   statItem: { flex: 1, alignItems: "center" },
   statValue: { fontSize: 20, fontFamily: FONTS.bold, color: COLORS.white, marginBottom: 2 },
-  statLabel: { fontSize: 11, color: "rgba(255,255,255,0.55)" },
+  statLabel: { fontSize: 11, color: "rgba(255,255,255,0.78)" },
   statDivider: { width: 1, height: 28, backgroundColor: "rgba(255,255,255,0.12)", alignSelf: "center" },
 
   // Backend status
@@ -549,7 +525,7 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.white,
     borderRadius: RADIUS.lg,
     marginHorizontal: SPACING.lg,
-    marginTop: SPACING.lg,
+    marginTop: 10,
     borderWidth: 1,
     borderColor: COLORS.border,
     overflow: "hidden",
@@ -580,7 +556,7 @@ const styles = StyleSheet.create({
   menuSubtitle: {
     fontSize: 12,
     fontFamily: FONTS.regular,
-    color: COLORS.textMuted,
+    color: COLORS.textSecondary,
     marginTop: 2,
   },
   menuDivider: {
@@ -594,7 +570,7 @@ const styles = StyleSheet.create({
   },
   version: {
     fontSize: 13,
-    color: COLORS.textMuted,
+    color: COLORS.textSecondary,
     fontFamily: FONTS.regular,
   },
   bottomPadding: {

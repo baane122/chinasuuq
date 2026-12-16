@@ -1,3 +1,5 @@
+import { Image } from "expo-image";
+import { ScreenHeader } from "@/components/ui/ScreenHeader";
 /**
  * Security — the customer-facing half of the one-device rule.
  *
@@ -27,8 +29,6 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import {
-  ArrowLeft,
-  ShieldCheck,
   Smartphone,
   LogOut,
   RefreshCw,
@@ -148,18 +148,7 @@ export default function SecurityScreen() {
 
   return (
     <SafeAreaView style={styles.container} edges={["top"]}>
-      <View style={styles.header}>
-        <Pressable
-          style={styles.backButton}
-          onPress={() => router.back()}
-          android_ripple={{ color: COLORS.gray100 }}
-          accessibilityRole="button"
-        >
-          <ArrowLeft size={22} color={COLORS.black} />
-        </Pressable>
-        <Text style={styles.headerTitle}>{tt("Security", "Ammaanka")}</Text>
-        <View style={{ width: 40 }} />
-      </View>
+      <ScreenHeader>{tt("Security", "Ammaanka")}</ScreenHeader>
 
       {!authReady || loading ? (
         <View style={styles.center}>
@@ -167,11 +156,11 @@ export default function SecurityScreen() {
         </View>
       ) : !user?.id ? (
         <View style={styles.center}>
-          <ShieldCheck size={40} color={COLORS.gray300} />
+          <Image source={require("../../assets/icons/security.webp")} style={{ width: 108, height: 108 }} contentFit="contain" />
           <Text style={styles.emptyTitle}>{tt("Sign in to manage devices", "Gal si aad u maamusho qalabka")}</Text>
           <Pressable
             style={styles.primaryBtn}
-            onPress={() => router.push("/(auth)/login")}
+            onPress={() => router.push({ pathname: "/(auth)/login", params: { resume: "1" } })}
             accessibilityRole="button"
           >
             <Text style={styles.primaryBtnText}>{tt("Sign In", "Gal")}</Text>
@@ -275,21 +264,6 @@ export default function SecurityScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.warmWhite },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: SPACING.lg,
-    paddingVertical: SPACING.md,
-  },
-  backButton: {
-    width: 40,
-    height: 40,
-    borderRadius: RADIUS.md,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  headerTitle: { fontSize: 17, fontFamily: FONTS.bold, color: COLORS.black },
   center: {
     flex: 1,
     alignItems: "center",

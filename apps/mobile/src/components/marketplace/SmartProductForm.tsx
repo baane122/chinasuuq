@@ -16,6 +16,7 @@ import {
 } from "react-native";
 import { Image } from "expo-image";
 import * as Haptics from "expo-haptics";
+import { useI18n } from "@/lib/i18n";
 import { useRouter } from "expo-router";
 import { COLORS, SPACING, RADIUS, FONTS } from "@/lib/theme";
 import { BottomSheet } from "@/components/BottomSheet";
@@ -69,6 +70,11 @@ export default function SmartProductForm({ visible, listing, onClose }: SmartPro
   const addItem = useCartStore((s) => s.addItem);
   const authUser = useAuthStore((s) => s.user);
   const router = useRouter();
+  const { locale } = useI18n();
+  const so = locale === "so";
+  const [name, setName] = useState("");
+  const [edited, setEdited] = useState(false);
+  const submitted = useRef(false);
 
   const [qty, setQty] = useState(1);
   const [specs, setSpecs] = useState<Record<string, string>>({});
@@ -76,11 +82,9 @@ export default function SmartProductForm({ visible, listing, onClose }: SmartPro
   const [priceCny, setPriceCny] = useState(0);
   /** The price box: one state, the USD price exactly as typed/derived. */
   const [usdInput, setUsdInput] = useState("");
-  /** true once a human typed in the box — the capture effect then stops writing priceCny. */
-  const userEditedUsd = useRef(false);
   const { cnyPerUsd: rate } = useFx();
   /** The USD number every other part of this sheet reads. */
-  const usd = parseFloat(usdInput) || 0;
+  const usd = Number(usdInput) || 0;
   const [estKg, setEstKg] = useState("");
   const [estCbm, setEstCbm] = useState("");
   const [showReviewSheet, setShowReviewSheet] = useState(false);
@@ -94,13 +98,13 @@ export default function SmartProductForm({ visible, listing, onClose }: SmartPro
   const product = useMemo<Product | null>(() => {
     if (!listing) return null;
     return {
-      id: "web-" + (listing.sourceId || "capture"),
+      id: "web-" + listing.platform + "-" + (listing.sourceId || listing.url),
       marketplace: (listing.platform as Marketplace) || "1688",
       source_product_id: listing.sourceId || listing.url,
       source_url: listing.url,
-      title_original: listing.title,
-      title_english: listing.title,
-      title_somali: listing.title,
+      title_original: name.trim() || listing.title,
+      title_english: name.trim() || listing.title,
+      title_somali: name.trim() || listing.title,
       images: listing.image ? [listing.image] : [],
       category: "",
       attributes: specs,
@@ -110,7 +114,7 @@ export default function SmartProductForm({ visible, listing, onClose }: SmartPro
       moq: manualMoq?.moq ?? 1,
       moq_source: manualMoq ? "manual" : null,
       moq_confidence: manualMoq ? 1 : null,
-      moq_raw_text: manualMoq?.raw ?? null,
+      moq_raw_text: manualMoq?.raw ?? (moqText || null),
       price_cny_min: priceCny,
       price_cny_max: priceCny,
       price_usd_estimated: usd,
@@ -121,7 +125,7 @@ export default function SmartProductForm({ visible, listing, onClose }: SmartPro
       last_synced_at: new Date().toISOString(),
       created_at: new Date().toISOString(),
     };
-  }, [listing, specs, priceCny, usd, manualMoq]);
+  }, [listing, specs, priceCny, usd, manualMoq, name, moqText]);
 
   // MOQ rules resolved from the captured page text (floor, ladder, carton, 混批)
   const order = useMemo(
@@ -140,6 +144,8 @@ export default function SmartProductForm({ visible, listing, onClose }: SmartPro
   // Current tier
   const tier = useMemo(() => calculateTierPrice(moqRules, qty), [moqRules, qty]);
 
+  const unit = !edited && tier?.priceCny ? tier.priceCny : priceCny;
+  const ready = Number.isFinite(unit) && unit > 0 && Number.isSafeInteger(qty) && validation.valid;
   // Suggested quick-buy quantities
   const suggested = useMemo(() => getSuggestedQuantities(moqRules), [moqRules]);
 
@@ -151,6 +157,9 @@ export default function SmartProductForm({ visible, listing, onClose }: SmartPro
   const seedKey = listing ? `${listing.sourceId}\u0000${listing.url}\u0000${listing.title}` : "";
   useEffect(() => {
     if (!listing) return;
+    setShowReviewSheet(false);
+    setName("");
+    setEdited(false);
     setQty(1);
     setSpecs({});
     setEstKg("");
@@ -158,24 +167,23 @@ export default function SmartProductForm({ visible, listing, onClose }: SmartPro
     setManualMoq(null);
     // The capture is a yuan figure: it is what gets stored, the box only mirrors it.
     const p = Number(listing.price) || 0;
-    userEditedUsd.current = false;
     setPriceCny(p);
     setUsdInput(usdTextFromCny(p));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [seedKey]);
 
-  // A rate that lands after the capture must still reach an untouched box;
-  // a price the customer typed is intent, so that path never writes priceCny
-  // from here — only onChangeText does.
+  useEffect(() => { if (visible) submitted.current = false; }, [visible]);
+
+  // Keep a manually entered USD amount fixed when the live rate arrives.
   useEffect(() => {
-    if (userEditedUsd.current) return;
-    setUsdInput(usdTextFromCny(priceCny));
-  }, [rate, priceCny]);
+    if (edited) setPriceCny(usd * rate || 0);
+    else setUsdInput(usdTextFromCny(priceCny));
+  }, [rate, priceCny, usd, edited]);
 
   // Land the customer on the real floor, not on a quantity they cannot buy.
   useEffect(() => {
     setQty((q) => (q < moqRules.productMoq ? moqRules.productMoq : q));
-  }, [moqRules.productMoq]);
+  }, [moqRules.productMoq, seedKey]);
 
   if (!listing) return null;
 
@@ -185,62 +193,53 @@ export default function SmartProductForm({ visible, listing, onClose }: SmartPro
     if (product) void saveMoqDecision(product.id, { moq, source: "manual", confidence: 1, rawText });
   };
 
-  const handleAdd = () => {
-    if (!validation.valid) {
-      Alert.alert("Quantity Issue", validation.message);
-      return;
-    }
+  const handleAdd = (quantity: number, choices: Record<string, string>, unitCny: number) => {
+    if (!product || submitted.current || !Number.isFinite(unitCny) || unitCny <= 0 ||
+      !Number.isSafeInteger(quantity) || !validateMOQ(moqRules, quantity).valid) return;
     // Cart requires login (product decision 2026-10-03): a guest cannot put a
     // captured listing into the cart. Staff are authenticated users, so this
     // never blocks a sourcing workflow.
     if (!authUser) {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
-      Alert.alert(
-        "Sign in required",
-        "You need a ChinaSuuq account to add items to your cart. Sign in to continue.",
-        [
-          { text: "Cancel", style: "cancel" },
-          {
-            text: "Sign In",
-            onPress: () => {
-              onClose();
-              router.push("/(auth)/login");
-            },
-          },
-        ]
-      );
+      setShowReviewSheet(false);
+      onClose();
+      router.push({ pathname: "/(auth)/login", params: { resume: "1" } });
       return;
     }
+    submitted.current = true;
+    const title = name.trim() || listing.title;
+    const unitUsd = unitCny / rate;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     // Feed the admin sourcing mission-control (local-first, syncs to sourcing_requests when online)
     void saveSourcingCapture({
       id: "src-" + Date.now(),
       marketplace: listing.platform || "1688",
       product_url: listing.url,
-      product_description: listing.title,
-      quantity: qty,
+      product_description: name.trim() || listing.title,
+      quantity,
       destination_city: "",
-      price_cny: priceCny,
-      price_usd: usd,
+      price_cny: unitCny,
+      price_usd: unitUsd,
       images: listing.image ? [listing.image] : [],
-      selected_options: specs,
+      selected_options: choices,
       status: "pending",
       created_at: new Date().toISOString(),
       synced: false,
     });
-    if (product) {
-      addItem(product, qty, specs, {
-        estimated_kg: parseFloat(estKg) || undefined,
-        estimated_cbm: parseFloat(estCbm) || undefined,
-        exchange_rate: rate,
-      });
-    }
-    Alert.alert(
-      "Added to ChinaSuuq Cart",
-      listing.title.slice(0, 60) + " (x" + qty + ")\n\nFully translated & converted — continue in your cart.",
-      [{ text: "Noted" }],
-    );
+    addItem({
+      ...product, moq: moqRules.productMoq, price_cny_min: unitCny, price_cny_max: unitCny,
+      price_usd_estimated: unitUsd,
+    }, quantity, choices, {
+      estimated_kg: Number(estKg) > 0 ? Number(estKg) : undefined,
+      estimated_cbm: Number(estCbm) > 0 ? Number(estCbm) : undefined,
+      exchange_rate: rate,
+    });
+    setShowReviewSheet(false);
     onClose();
+    Alert.alert(so ? "Dambiisha ayaa lagu daray" : "Added to cart", title.slice(0, 60) + " × " + quantity, [
+      { text: so ? "Sii wad" : "Keep shopping", style: "cancel" },
+      { text: so ? "Eeg dambiisha" : "View cart", onPress: () => router.push("/cart") },
+    ]);
   };
 
   const handleReview = () => {
@@ -250,15 +249,16 @@ export default function SmartProductForm({ visible, listing, onClose }: SmartPro
 
   const handleAskSmallerQty = () => {
     const link = whatsappOrderLink(
-      "Hello ChinaSuuq! I would like to order a smaller quantity of: " + listing.title + " | " + listing.url
+      (so ? "Waxaan rabaa tiro ka yar " : "I would like a smaller quantity of ") +
+      (name.trim() || listing.title) + " · " + listing.platform + " #" + listing.sourceId
     );
     if (link) void Linking.openURL(link);
   };
 
   return (
     <>
-      <BottomSheet visible={visible && !showReviewSheet} onClose={onClose} height={460}>
-        <ScrollView showsVerticalScrollIndicator={false}>
+      <BottomSheet visible={visible && !showReviewSheet} onClose={onClose} height={620}>
+        <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets showsVerticalScrollIndicator={false}>
           {/* Captured preview */}
           <View style={styles.previewRow}>
             {listing.image ? (
@@ -267,27 +267,32 @@ export default function SmartProductForm({ visible, listing, onClose }: SmartPro
             <View style={styles.previewInfo}>
               <Text style={styles.previewTitle} numberOfLines={2}>{listing.title}</Text>
               <Text style={styles.priceLine}>
-                <Text style={styles.priceCny}>¥{priceCny.toFixed(2)}</Text>
+                <Text style={styles.priceCny}>¥{unit.toFixed(2)}</Text>
                 <Text style={styles.priceSep}>  ·  </Text>
-                <Text style={styles.priceUsd}>${usd.toFixed(2)}</Text>
+                <Text style={styles.priceUsd}>${(unit / rate).toFixed(2)}</Text>
               </Text>
               <Text style={styles.sourceTag}>{listing.platform.toUpperCase()}</Text>
             </View>
+          </View>
+          <View style={styles.block}>
+            <Text style={styles.blockLabel}>{so ? "Magaca alaabta" : "Product name"}</Text>
+            <TextInput style={styles.name} value={name} placeholder={listing.title} onChangeText={setName}
+              accessibilityLabel={so ? "Magaca alaabta" : "Product name"} maxLength={200} />
             <View style={styles.priceEditWrap}>
-              <Text style={styles.priceEditLabel}>Price (USD)</Text>
+              <Text style={styles.priceEditLabel}>{so ? "Qiimaha halkii xabbo" : "Unit price (USD)"}</Text>
               <View style={styles.priceEditRow}>
                 <Text style={styles.priceEditPrefix}>$</Text>
                 <TextInput
                   style={styles.priceEditInput}
-                  value={usdInput}
+                  selectTextOnFocus
+                  accessibilityLabel={so ? "Qiimaha halkii xabbo" : "Unit price (USD)"}
+                  value={tier && !edited ? (unit / rate).toFixed(2) : usdInput}
                   onChangeText={(t) => {
-                    const clean = t.replace(/[^\d.]/g, "");
-                    const v = parseFloat(clean) || 0;
-                    // A human owns the price now: this is the only writer of priceCny
-                    // from here on, and the yuan figure is derived from the USD typed.
-                    userEditedUsd.current = true;
+                    const clean = t.trim().replace(",", ".");
+                    if (!/^\d{0,9}(?:\.\d{0,2})?$/.test(clean)) return;
+                    setEdited(true);
                     setUsdInput(clean);
-                    setPriceCny(v > 0 ? Math.round(v * rate * 100) / 100 : 0);
+                    setPriceCny(Number(clean) * rate || 0);
                   }}
                   keyboardType="decimal-pad"
                   placeholder="0.00"
@@ -295,7 +300,8 @@ export default function SmartProductForm({ visible, listing, onClose }: SmartPro
                 />
               </View>
               <Text style={styles.priceEditHint}>
-                {usd > 0 ? "Auto-converted from supplier listing" : "Enter price if auto-detect missed it"}
+                {usd > 0 ? (edited ? (so ? "Qiimaha aad gelisay" : "Your price") : (so ? "Qiimaha iibiyaha" : "Supplier price")) :
+                  (so ? "Geli qiime ka weyn eber" : "Enter a price above zero")}
               </Text>
             </View>
           </View>
@@ -303,7 +309,7 @@ export default function SmartProductForm({ visible, listing, onClose }: SmartPro
           {/* Quantity with MOQ awareness */}
           <View style={styles.block}>
             <Text style={styles.blockLabel}>
-              Quantity{"  "}
+              {so ? "Tirada" : "Quantity"}{"  "}
               <Text style={styles.moqHint}>
                 ({resolution ? describeMoq(resolution) : "MOQ: " + moqRules.productMoq + " pcs"})
               </Text>
@@ -318,7 +324,7 @@ export default function SmartProductForm({ visible, listing, onClose }: SmartPro
               askAi={() =>
                 enrichMoqWithAi({
                   productId: product?.id,
-                  title: listing.title,
+                  title: name.trim() || listing.title,
                   marketplace: listing.platform,
                   capturedText: moqText,
                 })
@@ -327,13 +333,15 @@ export default function SmartProductForm({ visible, listing, onClose }: SmartPro
             <View style={styles.qtyWrap}>
               <TouchableOpacity
                 style={[styles.qtyBtn, qty <= moqRules.productMoq && styles.disabled]}
-                onPress={() => qty > moqRules.productMoq && (Haptics.selectionAsync(), setQty(qty - 1))}
+                onPress={() => qty > moqRules.productMoq && (Haptics.selectionAsync(), setQty(Math.max(moqRules.productMoq, qty - (moqRules.orderIncrement || 1))))}
                 disabled={qty <= moqRules.productMoq}
               >
                 <Text style={styles.qtyBtnText}>−</Text>
               </TouchableOpacity>
-              <Text style={styles.qtyValue}>{qty}</Text>
-              <TouchableOpacity style={styles.qtyBtn} onPress={() => (Haptics.selectionAsync(), setQty(qty + 1))}>
+              <TextInput accessibilityLabel={so ? "Tirada" : "Quantity"} style={styles.qtyValue} value={qty ? String(qty) : ""}
+                keyboardType="number-pad" selectTextOnFocus maxLength={7}
+                onChangeText={(value) => { if (/^\d*$/.test(value)) setQty(Number(value)); }} />
+              <TouchableOpacity style={styles.qtyBtn} onPress={() => (Haptics.selectionAsync(), setQty(qty + (moqRules.orderIncrement || 1)))}>
                 <Text style={styles.qtyBtnText}>+</Text>
               </TouchableOpacity>
               <View style={styles.qtyQuick}>
@@ -346,17 +354,17 @@ export default function SmartProductForm({ visible, listing, onClose }: SmartPro
             </View>
             {!validation.valid ? (
               <View style={styles.validationRow}>
-                <Text style={styles.validationText}>⚠️ {validation.message}</Text>
+                <Text style={styles.validationText}>{validation.message}</Text>
                 {validation.suggestedQty ? (
                   <TouchableOpacity onPress={() => setQty(validation.suggestedQty!)} style={styles.fixBtn}>
                     <Text style={styles.fixBtnText}>Use {validation.suggestedQty}</Text>
                   </TouchableOpacity>
                 ) : null}
               </View>
-            ) : tier ? (
+            ) : tier && !edited ? (
               <View style={styles.tierRow}>
                 <Text style={styles.tierText}>
-                  💰 {tier.label || "Tier"} price: ${(tier.priceCny / rate).toFixed(2)}/pc
+                  {tier.label || "Tier"} price: ${(tier.priceCny / rate).toFixed(2)}/pc
                   {moqRules.packs?.[0]
                     ? "  ·  sold in " +
                       moqRules.packs[0].packLabel +
@@ -370,27 +378,27 @@ export default function SmartProductForm({ visible, listing, onClose }: SmartPro
 
           {/* Estimated weight / volume (for shipping quote) */}
           <View style={styles.block}>
-            <Text style={styles.blockLabel}>Shipping estimate <Text style={styles.optional}>(optional — used for air/sea quote)</Text></Text>
+            <Text style={styles.blockLabel}>{so ? "Halkii xabbo" : "Per item"} <Text style={styles.optional}>{so ? "(ikhtiyaari)" : "(optional)"}</Text></Text>
             <View style={styles.wtRow}>
               <View style={styles.wtField}>
                 <TextInput
                   style={styles.wtInput}
-                  placeholder="Weight / kg"
+                  placeholder={so ? "Miisaan" : "Weight"}
                   placeholderTextColor={COLORS.textMuted}
                   keyboardType="decimal-pad"
                   value={estKg}
-                  onChangeText={setEstKg}
+                  onChangeText={value => { const n = value.replace(",", "."); if (/^\d{0,7}(\.\d{0,5})?$/.test(n)) setEstKg(n); }}
                 />
                 <Text style={styles.wtUnit}>kg</Text>
               </View>
               <View style={styles.wtField}>
                 <TextInput
                   style={styles.wtInput}
-                  placeholder="Volume"
+                  placeholder={so ? "Mugga" : "Volume"}
                   placeholderTextColor={COLORS.textMuted}
                   keyboardType="decimal-pad"
                   value={estCbm}
-                  onChangeText={setEstCbm}
+                  onChangeText={value => { const n = value.replace(",", "."); if (/^\d{0,7}(\.\d{0,5})?$/.test(n)) setEstCbm(n); }}
                 />
                 <Text style={styles.wtUnit}>CBM</Text>
               </View>
@@ -400,7 +408,7 @@ export default function SmartProductForm({ visible, listing, onClose }: SmartPro
           {/* Smart specs — AI-read variants appear as tappable option chips */}
           <View style={styles.block}>
             <Text style={styles.blockLabel}>
-              Specifications <Text style={styles.optional}>(pick what the customer sees — all added to cart)</Text>
+              {so ? "Faahfaahinta alaabta" : "Product options"}
             </Text>
             {/* AI variant chips (from AI Scan): one group per label */}
             {(listing?.aiVariants ?? []).map((group) => (
@@ -461,7 +469,7 @@ export default function SmartProductForm({ visible, listing, onClose }: SmartPro
               />
               {!!specs[activeSpec] && (
                 <TouchableOpacity onPress={() => setSpecs((p) => { const n = { ...p }; delete n[activeSpec]; return n; })} style={styles.clearBtn}>
-                  <Text style={styles.clearText}>Clear</Text>
+                  <Text style={styles.clearText}>{so ? "Tirtir" : "Clear"}</Text>
                 </TouchableOpacity>
               )}
             </View>
@@ -473,55 +481,52 @@ export default function SmartProductForm({ visible, listing, onClose }: SmartPro
                 </View>
               ))}
               {Object.values(specs).filter(Boolean).length === 0 && (
-                <Text style={styles.noSpecs}>No specs yet — add to fully configure the item.</Text>
+                <Text style={styles.noSpecs}>{so ? "Dooro midab ama cabbir haddii loo baahdo." : "Choose a colour or size if needed."}</Text>
               )}
             </View>
           </View>
 
           {/* Total */}
           <View style={styles.totalRow}>
-            <Text style={styles.totalLabel}>Estimated Total (USD)</Text>
-            <Text style={styles.totalValue}>${(usd * qty).toFixed(2)}</Text>
+            <Text style={styles.totalLabel}>{so ? "Wadarta alaabta" : "Goods subtotal"}</Text>
+            <Text style={styles.totalValue}>${(unit * qty / rate).toFixed(2)}</Text>
           </View>
 
           {/* Actions */}
           <View style={styles.actionRow}>
             <TouchableOpacity style={styles.cancelBtn} onPress={onClose} activeOpacity={0.7}>
-              <Text style={styles.cancelText}>Cancel</Text>
+              <Text style={styles.cancelText}>{so ? "Ka noqo" : "Cancel"}</Text>
             </TouchableOpacity>
             <TouchableOpacity
-              style={[styles.addBtn, !validation.valid && styles.disabled]}
-              onPress={handleAdd}
-              disabled={!validation.valid}
+              style={[styles.addBtn, !ready && styles.disabled]}
+              onPress={() => handleAdd(qty, specs, unit)}
+              disabled={!ready}
               activeOpacity={0.8}
             >
-              <Text style={styles.addText}>+ Add {qty} to Cart</Text>
+              <Text style={styles.addText}>{so ? "Ku dar dambiisha" : "Add to cart"} · {qty}</Text>
             </TouchableOpacity>
           </View>
 
           {/* Full review sheet trigger */}
-          <TouchableOpacity style={styles.reviewBtn} onPress={handleReview} activeOpacity={0.8}>
-            <Text style={styles.reviewBtnText}>📋 Review full costs & MOQ details</Text>
+          <TouchableOpacity style={[styles.reviewBtn, !ready && styles.disabled]} disabled={!ready} onPress={handleReview} activeOpacity={0.8}>
+            <Text style={styles.reviewBtnText}>{so ? "Eeg kharashka iyo tirada ugu yar" : "Review costs and minimum quantity"}</Text>
           </TouchableOpacity>
         </ScrollView>
       </BottomSheet>
 
       {/* 5-section product review sheet — resolves the same capture, no second parser */}
-      <ProductReviewSheet
-        visible={showReviewSheet}
+      {visible && showReviewSheet && <ProductReviewSheet
+        visible
+        initialQuantity={qty}
+        initialOptions={specs}
+        manualPrice={edited}
         product={product}
         capturedText={moqText}
-        onClose={() => {
-          setShowReviewSheet(false);
-          onClose();
-        }}
-        onAddToCart={() => {
-          setShowReviewSheet(false);
-          onClose();
-        }}
+        onClose={() => setShowReviewSheet(false)}
+        onAddToCart={handleAdd}
         onAskSmallerQty={handleAskSmallerQty}
         onMoqConfirmed={handleMoqDecision}
-      />
+      />}
     </>
   );
 }
@@ -538,24 +543,25 @@ const styles = StyleSheet.create({
   priceUsd: { fontSize: 15, fontFamily: FONTS.bold, color: COLORS.primary },
   sourceTag: { marginTop: 6, alignSelf: "flex-start", backgroundColor: COLORS.softOrange, paddingHorizontal: SPACING.sm, paddingVertical: 2, borderRadius: RADIUS.pill },
   // price edit
-  priceEditWrap: { justifyContent: "center", alignItems: "flex-end", marginLeft: SPACING.sm },
-  priceEditLabel: { fontSize: 10, fontFamily: FONTS.semibold, color: COLORS.textMuted, textTransform: "uppercase", letterSpacing: 0.5 },
-  priceEditRow: { flexDirection: "row", alignItems: "center", borderWidth: 1, borderColor: COLORS.border, borderRadius: RADIUS.md, paddingHorizontal: SPACING.sm, height: 38, marginTop: 4, backgroundColor: COLORS.gray50 },
+  name: { borderWidth: 1, borderColor: COLORS.border, borderRadius: 12, marginBottom: 12, paddingHorizontal: 12, minHeight: 46, color: COLORS.black },
+  priceEditWrap: { gap: 3 },
+  priceEditLabel: { fontSize: 10, fontFamily: FONTS.semibold, color: COLORS.textSecondary, textTransform: "uppercase", letterSpacing: 0.5 },
+  priceEditRow: { flexDirection: "row", alignItems: "center", borderWidth: 1, borderColor: COLORS.border, borderRadius: RADIUS.md, paddingHorizontal: SPACING.sm, height: 46, marginTop: 4, backgroundColor: COLORS.gray50 },
   priceEditPrefix: { fontSize: 14, fontFamily: FONTS.bold, color: COLORS.textSecondary, marginRight: 2 },
-  priceEditInput: { fontSize: 15, fontFamily: FONTS.bold, color: COLORS.primary, minWidth: 70, padding: 0 },
-  priceEditHint: { fontSize: 10, color: COLORS.textMuted, marginTop: 3 },
+  priceEditInput: { fontSize: 15, fontFamily: FONTS.bold, color: COLORS.primary, flex: 1, padding: 0 },
+  priceEditHint: { fontSize: 10, color: COLORS.textSecondary, marginTop: 3 },
   // block
   block: { paddingVertical: SPACING.md, borderBottomWidth: 1, borderBottomColor: COLORS.border, marginBottom: SPACING.sm },
   blockLabel: { fontSize: 13, fontFamily: FONTS.bold, color: COLORS.black, marginBottom: SPACING.sm },
-  optional: { fontSize: 11, fontFamily: FONTS.regular, color: COLORS.textMuted },
+  optional: { fontSize: 11, fontFamily: FONTS.regular, color: COLORS.textSecondary },
   moqHint: { fontSize: 11, fontFamily: FONTS.medium, color: COLORS.primary },
   // qty
-  qtyWrap: { flexDirection: "row", alignItems: "center", gap: SPACING.md },
-  qtyBtn: { width: 38, height: 38, borderRadius: 19, borderWidth: 1.5, borderColor: COLORS.border, alignItems: "center", justifyContent: "center", backgroundColor: COLORS.warmWhite },
+  qtyWrap: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACING.md },
+  qtyBtn: { width: 44, height: 44, borderRadius: 22, borderWidth: 1.5, borderColor: COLORS.border, alignItems: "center", justifyContent: "center", backgroundColor: COLORS.warmWhite },
   qtyBtnText: { fontSize: 20, fontFamily: FONTS.bold, color: COLORS.black },
-  qtyValue: { fontSize: 18, fontFamily: FONTS.bold, color: COLORS.black, minWidth: 32, textAlign: "center" },
+  qtyValue: { fontSize: 18, fontFamily: FONTS.bold, color: COLORS.black, flex: 1, minHeight: 44, textAlign: "center" },
   disabled: { opacity: 0.4 },
-  qtyQuick: { flexDirection: "row", gap: 6, flex: 1, justifyContent: "flex-end" },
+  qtyQuick: { flexDirection: "row", gap: 6, width: "100%", flexWrap: "wrap" },
   qtyChip: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: RADIUS.pill, backgroundColor: COLORS.gray100 },
   qtyChipActive: { backgroundColor: COLORS.primary },
   qtyChipText: { fontSize: 12, fontFamily: FONTS.semibold, color: COLORS.textSecondary },
@@ -581,7 +587,7 @@ const styles = StyleSheet.create({
   specChip: { flexDirection: "row", backgroundColor: COLORS.gray50, borderRadius: RADIUS.pill, paddingHorizontal: SPACING.md, paddingVertical: 5, marginRight: 6, alignSelf: "flex-start", marginBottom: 4 },
   specChipLabel: { fontSize: 12, fontFamily: FONTS.semibold, color: COLORS.textSecondary, marginRight: 4 },
   specChipValue: { fontSize: 12, fontFamily: FONTS.semibold, color: COLORS.black },
-  noSpecs: { fontSize: 12, color: COLORS.textMuted },
+  noSpecs: { fontSize: 12, color: COLORS.textSecondary },
   // weight / cbm
   wtRow: { flexDirection: "row", gap: SPACING.md },
   wtField: { flex: 1, flexDirection: "row", alignItems: "center" },

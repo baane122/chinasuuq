@@ -1,9 +1,10 @@
+import type { LucideIcon } from "lucide-react-native";
 import React from "react";
 import { View, Text, TouchableOpacity, StyleSheet } from "react-native";
 import { COLORS, SPACING, RADIUS, FONTS } from "@/lib/theme";
 
 interface PaymentMethodCardProps {
-  icon: string;
+  icon: LucideIcon;
   name: string;
   description?: string;
   selected: boolean;
@@ -11,7 +12,7 @@ interface PaymentMethodCardProps {
 }
 
 export default function PaymentMethodCard({
-  icon,
+  icon: Icon,
   name,
   description,
   selected,
@@ -20,11 +21,13 @@ export default function PaymentMethodCard({
   return (
     <TouchableOpacity
       style={[styles.card, selected && styles.cardSelected]}
+      accessibilityRole="radio"
+      accessibilityState={{ checked: selected }}
       onPress={onSelect}
       activeOpacity={0.7}
     >
       <View style={styles.iconBox}>
-        <Text style={styles.iconText}>{icon}</Text>
+        <Icon size={23} color={selected ? COLORS.primaryDark : COLORS.black} />
       </View>
       <View style={styles.info}>
         <Text style={[styles.name, selected && styles.nameSelected]}>{name}</Text>
@@ -60,9 +63,6 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.gray50,
     justifyContent: "center",
     alignItems: "center",
-  },
-  iconText: {
-    fontSize: 22,
   },
   info: {
     flex: 1,

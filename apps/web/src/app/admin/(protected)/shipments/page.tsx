@@ -1,6 +1,12 @@
 "use client";
 
+import { usePanelFocus } from "@/components/admin/usePanelFocus";
+
+import { RecordPicker } from "@/components/admin/RecordPicker";
+import { mutate } from "@/lib/admin/mutations";
+
 import { useLoaderEffect } from "@/lib/useLoaderEffect";
+import { useLiveVersion } from "@/lib/admin/live-store";
 import { useState, useMemo, useCallback } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
@@ -15,8 +21,10 @@ import { useToast } from "@/components/admin/Toast";
 import FormInput from "@/components/admin/FormInput";
 import { PageHeader, StatCard, PageGrid, SectionCard, SearchInput, FilterChips, TableShell, EMPTY_IMAGES, SidePanel } from "@/components/admin/ui";
 import { RowCapNotice } from "@/components/admin/RowCapNotice";
+import { RowWindowBar } from "@/components/admin/RowWindowBar";
+import { useRowWindow } from "@/lib/admin/useRowWindow";
 import { PartialJoinNotice } from "@/components/admin/PartialJoinNotice";
-import { getOrderRefsByIds, isMissingColumnError } from "@/lib/admin/supabase-data";
+import { adminErrorMessage, getOrderRefsByIds } from "@/lib/admin/supabase-data";
 import { motion, AnimatePresence } from "framer-motion";
 
 /* ── Constants ─────────────────────────────────────────────────── */
@@ -53,6 +61,7 @@ const statusWorkflow = ["preparing", "loaded", "in_transit", "arrived", "customs
 /* ── Form ──────────────────────────────────────────────────────── */
 
 interface ShipmentForm {
+  order_id: string;
   reference: string;
   method: "air" | "sea" | "land";
   origin: string;
@@ -61,11 +70,30 @@ interface ShipmentForm {
   departure_date: string;
   estimated_arrival: string;
   tracking_number: string;
+  carrier: string;
+  container_number: string;
+  total_weight_kg: string;
+  chargeable_weight_kg: string;
+  total_cbm: string;
+  freight_cost: string;
+  notes: string;
 }
 
 const emptyForm: ShipmentForm = {
+  order_id: "",
   reference: "", method: "air", origin: "", destination: "",
   total_packages: "", departure_date: "", estimated_arrival: "", tracking_number: "",
+  carrier: "", container_number: "", total_weight_kg: "", chargeable_weight_kg: "",
+  total_cbm: "", freight_cost: "", notes: "",
+};
+
+/** Blank numeric box → null ("not measured yet"), never 0 — 0 kg and 0 CBM are
+ *  real values that would understate freight, so absence must stay absence. */
+const optionalNumber = (raw: string): number | null => {
+  const trimmed = raw.trim();
+  if (trimmed === "") return null;
+  const n = Number(trimmed);
+  return Number.isFinite(n) ? n : null;
 };
 
 /* ── Component ─────────────────────────────────────────────────── */
@@ -90,11 +118,8 @@ export default function ShipmentsPage() {
 
   // Detail view
   const [selected, setSelected] = useState<Shipment | null>(null);
+  const detailRef = usePanelFocus<HTMLDivElement>(!!selected, () => setSelected(null));
 
-  // order_id linking. `shipments.order_id` is added by a concurrent backend
-  // migration; it may not exist in every deploy, so we feature-detect with a
-  // column probe and only render the "Order" link when the column is live.
-  const [hasOrderId, setHasOrderId] = useState(false);
   const [orderRefs, setOrderRefs] = useState<Record<string, string>>({});
 
   // Set when a fetch returned a full 1000-row page — the read cap hides older rows.
@@ -108,10 +133,16 @@ export default function ShipmentsPage() {
 
   const fetchShipments = useCallback(async () => {
     try {
+      setError(null);
       setIsLoading(true);
+      /* Named projection. `shipments` has 23 columns; this console renders the
+       * core route/status fields plus the freight economics a consolidator
+       * needs (carrier, container, weights, CBM, cost, notes). The ones left
+       * out are the ones nothing here reads: documents (a URL array),
+       * created_by, actual_arrival and updated_at. */
       const { data, error: fetchError } = await supabase
         .from("shipments")
-        .select("*")
+        .select("id, reference, method, status, origin, destination, total_packages, departure_date, estimated_arrival, tracking_number, order_id, created_at, carrier, container_number, total_weight_kg, chargeable_weight_kg, total_cbm, freight_cost, notes")
         .order("created_at", { ascending: false })
         .limit(1000);
       if (fetchError) throw fetchError;
@@ -119,17 +150,11 @@ export default function ShipmentsPage() {
       setShipments(rows);
       setRowCapHit(rows.length >= 1000);
 
-      // Probe the optional order_id column WITHOUT letting it break the main list:
-      // a tiny limit-1 read; a missing-column error means "hide the link", anything
-      // else (auth, empty table with the column present) means it's available.
-      const probe = await supabase.from("shipments").select("order_id").limit(1);
-      const orderColumnLive = !probe.error && !isMissingColumnError(probe.error);
-      setHasOrderId(orderColumnLive);
 
       // Resolve order_id → order reference so the link shows a human ref and deep
       // links into the Orders console. Falls back to the base table if the admin
       // view drifted / denies. Non-fatal.
-      if (orderColumnLive) {
+      {
         const ids = [...new Set(rows.map((s) => s.order_id).filter(Boolean) as string[])];
         if (ids.length) {
           // Batched inside the data layer: this join used to put up to 1000
@@ -153,13 +178,16 @@ export default function ShipmentsPage() {
         }
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load shipments");
+      setError(adminErrorMessage(err, "Failed to load shipments"));
     } finally {
       setIsLoading(false);
     }
   }, []);
 
-  useLoaderEffect(() => fetchShipments(), [fetchShipments]);
+  /* `shipments` is in the realtime publication, so a status change made from the
+   * mobile app (or another admin tab) now lands here without a manual reload. */
+  const liveVersion = useLiveVersion(["shipments", "orders"]);
+  useLoaderEffect(() => fetchShipments(), [fetchShipments, liveVersion]);
 
   /* ── Filter ─────────────────────────────────────────────────── */
 
@@ -177,6 +205,10 @@ export default function ShipmentsPage() {
       return matchesSearch && matchesTab;
     });
   }, [shipments, search, activeTab]);
+
+  /* Renders one window of rows; KPIs and the CSV export keep reading the
+   * full `filteredShipments` list, so nothing they report changes. */
+  const rowWindow = useRowWindow(filteredShipments);
 
   /* ── KPIs ──────────────────────────────────────────────────── */
 
@@ -223,6 +255,7 @@ export default function ShipmentsPage() {
   const openEdit = useCallback((shipment: Shipment) => {
     setEditingId(shipment.id);
     setForm({
+      order_id: shipment.order_id ?? "",
       reference: shipment.reference,
       method: shipment.method,
       origin: shipment.origin,
@@ -231,6 +264,13 @@ export default function ShipmentsPage() {
       departure_date: shipment.departure_date ? shipment.departure_date.slice(0, 10) : "",
       estimated_arrival: shipment.estimated_arrival ? shipment.estimated_arrival.slice(0, 10) : "",
       tracking_number: shipment.tracking_number ?? "",
+      carrier: shipment.carrier ?? "",
+      container_number: shipment.container_number ?? "",
+      total_weight_kg: shipment.total_weight_kg != null ? String(shipment.total_weight_kg) : "",
+      chargeable_weight_kg: shipment.chargeable_weight_kg != null ? String(shipment.chargeable_weight_kg) : "",
+      total_cbm: shipment.total_cbm != null ? String(shipment.total_cbm) : "",
+      freight_cost: shipment.freight_cost != null ? String(shipment.freight_cost) : "",
+      notes: shipment.notes ?? "",
     });
     setIsModalOpen(true);
   }, []);
@@ -242,9 +282,18 @@ export default function ShipmentsPage() {
       toastError("Reference, origin and destination are required");
       return;
     }
+    const sizes = [form.total_packages, form.total_weight_kg, form.chargeable_weight_kg, form.total_cbm, form.freight_cost];
+    if (!Number.isSafeInteger(Number(form.total_packages)) ||
+        sizes.some((v) => !Number.isFinite(Number(v)) || Number(v) < 0)) {
+      return toastError("Enter a whole package count and non-negative weights, volume and freight cost.");
+    }
+    if (form.departure_date && form.estimated_arrival && form.departure_date > form.estimated_arrival) {
+      return toastError("Estimated arrival cannot be before departure.");
+    }
     setSaving(true);
     try {
       const payload = {
+        order_id: form.order_id || null,
         reference: form.reference.trim(),
         method: form.method,
         origin: form.origin.trim(),
@@ -260,21 +309,25 @@ export default function ShipmentsPage() {
         departure_date: form.departure_date || null,
         estimated_arrival: form.estimated_arrival || null,
         tracking_number: form.tracking_number.trim() || null,
+        carrier: form.carrier.trim() || null,
+        container_number: form.container_number.trim() || null,
+        // `total_weight_kg` is NOT NULL DEFAULT 0, so a blank box is sent as 0
+        // (the table's own "not measured" value) rather than null, which the
+        // column would reject with 23502. The other three are nullable and keep
+        // null — a real 0 CBM / 0 cost is never what a blank box meant.
+        total_weight_kg:
+          optionalNumber(form.total_weight_kg) ?? 0,
+        chargeable_weight_kg: optionalNumber(form.chargeable_weight_kg),
+        total_cbm: optionalNumber(form.total_cbm),
+        freight_cost: optionalNumber(form.freight_cost),
+        notes: form.notes.trim() || null,
       };
 
       if (editingId) {
-        // Live table has no `updated_at` column — only real columns are written.
-        const { error: updateError } = await supabase
-          .from("shipments")
-          .update(payload)
-          .eq("id", editingId);
-        if (updateError) throw updateError;
+        await mutate("shipments", { op: "update", id: editingId, payload });
         success("Shipment updated");
       } else {
-        const { error: insertError } = await supabase
-          .from("shipments")
-          .insert({ ...payload, status: "preparing", documents: [], created_at: new Date().toISOString() });
-        if (insertError) throw insertError;
+        await mutate("shipments", { op: "insert", payload: { ...payload, status: "preparing" } });
         success("Shipment created");
       }
       setIsModalOpen(false);
@@ -282,7 +335,7 @@ export default function ShipmentsPage() {
       setForm(emptyForm);
       await fetchShipments();
     } catch (err) {
-      toastError(err instanceof Error ? err.message : "Failed to save shipment");
+      toastError(adminErrorMessage(err, "Failed to save shipment"));
     } finally {
       setSaving(false);
     }
@@ -292,16 +345,12 @@ export default function ShipmentsPage() {
 
   const handleStatusChange = useCallback(async (id: string, newStatus: Shipment["status"]) => {
     try {
-      const { error: updateError } = await supabase
-        .from("shipments")
-        .update({ status: newStatus })
-        .eq("id", id);
-      if (updateError) throw updateError;
+      await mutate("shipments", { op: "update", id, payload: { status: newStatus } });
       setShipments((prev) => prev.map((s) => s.id === id ? { ...s, status: newStatus } : s));
       if (selected?.id === id) setSelected({ ...selected, status: newStatus });
       success(`Status updated to ${newStatus.replace(/_/g, " ")}`);
     } catch (err) {
-      toastError(err instanceof Error ? err.message : "Failed to update status");
+      toastError(adminErrorMessage(err, "Failed to update status"));
     }
   }, [selected, success, toastError]);
 
@@ -311,23 +360,13 @@ export default function ShipmentsPage() {
     if (!deleteTarget) return;
     setDeleting(true);
     try {
-      const { data, error: deleteError } = await supabase
-        .from("shipments")
-        .delete()
-        .eq("id", deleteTarget.id)
-        .select("id");
-      if (deleteError) throw deleteError;
-      // RLS denial returns 204 / 0 rows with NO error.
-      if (!data || data.length === 0) {
-        toastError("Blocked by permissions — nothing was deleted");
-        return;
-      }
+      await mutate("shipments", { op: "delete", id: deleteTarget.id });
       success("Shipment deleted");
       setDeleteTarget(null);
       setSelected(null);
       await fetchShipments();
     } catch (err) {
-      toastError(err instanceof Error ? err.message : "Failed to delete shipment");
+      toastError(adminErrorMessage(err, "Failed to delete shipment"));
     } finally {
       setDeleting(false);
     }
@@ -466,11 +505,11 @@ export default function ShipmentsPage() {
       >
       <div className="rounded-2xl bg-white border border-dark-900/[0.06] shadow-sm overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="admin-table w-full">
+          <table data-mobile-rows className="admin-table w-full">
             <thead>
               <tr>
                 <th>Reference</th>
-                {hasOrderId && <th>Order</th>}
+                <th>Order</th>
                 <th>Method</th>
                 <th>Route</th>
                 <th>Packages</th>
@@ -482,7 +521,7 @@ export default function ShipmentsPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-dark-900/[0.04]">
-              {filteredShipments.map((shipment) => {
+              {rowWindow.visible.map((shipment) => {
                   const MethodIcon = methodIcons[shipment.method] || Truck;
                   return (
                     <tr
@@ -490,33 +529,31 @@ export default function ShipmentsPage() {
                       className="hover:bg-dark-50/50 transition-colors cursor-pointer"
                       onClick={() => setSelected(shipment)}
                     >
-                      <td className="px-6 py-3.5">
+                      <td data-label="Reference" className="px-6 py-3.5">
                         <span className="text-sm font-medium text-brand-500">{shipment.reference}</span>
                       </td>
-                      {hasOrderId && (
-                        <td className="px-6 py-3.5">
-                          {shipment.order_id ? (
-                            <Link
-                              href={`/admin/orders?open=${shipment.order_id}`}
-                              onClick={(e: React.MouseEvent) => e.stopPropagation()}
-                              className="inline-flex items-center gap-1 rounded-lg px-1.5 py-0.5 text-xs font-medium text-brand-600 transition-colors hover:bg-brand-50 hover:text-brand-700 dark:text-brand-400 dark:hover:bg-brand-500/10"
-                              title={orderRefs[shipment.order_id] || "Open this order"}
-                            >
-                              <Link2 className="h-3.5 w-3.5" />
-                              {orderRefs[shipment.order_id] || `${shipment.order_id.slice(0, 8)}…`}
-                            </Link>
-                          ) : (
-                            <span className="text-xs text-dark-300 dark:text-neutral-600">unlinked</span>
-                          )}
-                        </td>
-                      )}
-                      <td className="px-6 py-3.5">
+                      <td data-label="Order" className="px-6 py-3.5">
+                        {shipment.order_id ? (
+                          <Link
+                            href={`/admin/orders?open=${shipment.order_id}`}
+                            onClick={(e: React.MouseEvent) => e.stopPropagation()}
+                            className="inline-flex items-center gap-1 rounded-lg px-1.5 py-0.5 text-xs font-medium text-brand-600 transition-colors hover:bg-brand-50 hover:text-brand-700 dark:text-brand-400 dark:hover:bg-brand-500/10"
+                            title={orderRefs[shipment.order_id] || "Open this order"}
+                          >
+                            <Link2 className="h-3.5 w-3.5" />
+                            {orderRefs[shipment.order_id] || `${shipment.order_id.slice(0, 8)}…`}
+                          </Link>
+                        ) : (
+                          <span className="text-xs text-dark-300 dark:text-neutral-600">unlinked</span>
+                        )}
+                      </td>
+                      <td data-label="Method" className="px-6 py-3.5">
                         <div className="flex items-center gap-2">
                           <MethodIcon className={cn("h-4 w-4", methodColors[shipment.method] || "text-dark-400")} />
                           <span className="text-sm text-dark-600 capitalize">{shipment.method}</span>
                         </div>
                       </td>
-                      <td className="px-6 py-3.5">
+                      <td data-label="Route" className="px-6 py-3.5">
                         <div className="flex items-center gap-1.5 text-sm text-dark-500">
                           <MapPin className="h-3.5 w-3.5 text-dark-400" />
                           <span>{shipment.origin}</span>
@@ -524,7 +561,7 @@ export default function ShipmentsPage() {
                           <span>{shipment.destination}</span>
                         </div>
                       </td>
-                      <td className="px-6 py-3.5">
+                      <td data-label="Packages" className="px-6 py-3.5">
                         <div className="flex items-center gap-1.5">
                           <Package className="h-3.5 w-3.5 text-dark-400" />
                           <span
@@ -535,7 +572,7 @@ export default function ShipmentsPage() {
                           </span>
                         </div>
                       </td>
-                      <td className="px-6 py-3.5">
+                      <td data-label="Status" className="px-6 py-3.5">
                         <select
                           value={shipment.status}
                           onChange={(e) => {
@@ -553,12 +590,12 @@ export default function ShipmentsPage() {
                           ))}
                         </select>
                       </td>
-                      <td className="px-6 py-3.5">
+                      <td data-label="Departure" className="px-6 py-3.5">
                         <span className="text-sm text-dark-400">
                           {formatDate(shipment.departure_date ?? new Date().toISOString())}
                         </span>
                       </td>
-                      <td className="px-6 py-3.5">
+                      <td data-label="ETA" className="px-6 py-3.5">
                         <div>
                           <span className={cn("text-sm font-medium", getETAColor(shipment))}>
                             {getETAText(shipment)}
@@ -568,12 +605,12 @@ export default function ShipmentsPage() {
                           )}
                         </div>
                       </td>
-                      <td className="px-6 py-3.5">
+                      <td data-label="Tracking" className="px-6 py-3.5">
                         <span className="text-xs font-mono text-dark-500">
                           {shipment.tracking_number || "—"}
                         </span>
                       </td>
-                      <td className="px-6 py-3.5">
+                      <td data-label="Actions" className="px-6 py-3.5">
                         <div className="flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
                           <button
                             onClick={() => openEdit(shipment)}
@@ -597,9 +634,10 @@ export default function ShipmentsPage() {
             </tbody>
           </table>
         </div>
+        <RowWindowBar win={rowWindow} noun="shipments" />
         {filteredShipments.length > 0 && (
           <div className="border-t border-dark-900/[0.04] px-4 py-2.5 text-xs text-dark-400">
-            Showing {filteredShipments.length} of {shipments.length} shipments
+            {filteredShipments.length} of {shipments.length} shipments match
           </div>
         )}
       </div>
@@ -621,6 +659,7 @@ export default function ShipmentsPage() {
               animate={{ x: 0 }}
               exit={{ x: "100%" }}
               transition={{ type: "spring", damping: 25, stiffness: 300 }}
+              ref={detailRef} role="dialog" aria-modal="true" aria-label="Shipment details"
               className="fixed right-0 top-0 z-50 flex h-full w-full max-w-lg flex-col overflow-y-auto bg-white shadow-2xl"
             >
               <div className="flex items-center justify-between border-b border-dark-900/5 px-6 py-4">
@@ -704,6 +743,20 @@ export default function ShipmentsPage() {
                       { label: "Departure", value: formatDate(selected.departure_date ?? new Date().toISOString()), icon: Calendar },
                       { label: "ETA", value: selected.estimated_arrival ? formatDate(selected.estimated_arrival) : "—", icon: Clock },
                       { label: "Tracking", value: selected.tracking_number || "—", icon: Navigation },
+                      { label: "Carrier", value: selected.carrier || "—", icon: Truck },
+                      { label: "Container", value: selected.container_number || "—", icon: Package },
+                      {
+                        label: "Weight / CBM",
+                        value: `${selected.total_weight_kg != null && Number(selected.total_weight_kg) > 0 ? `${selected.total_weight_kg} kg` : "not weighed"}${
+                          selected.chargeable_weight_kg != null ? ` (chargeable ${selected.chargeable_weight_kg} kg)` : ""
+                        } · ${selected.total_cbm != null ? `${selected.total_cbm} CBM` : "CBM not measured"}`,
+                        icon: Package,
+                      },
+                      {
+                        label: "Freight cost",
+                        value: selected.freight_cost != null ? `$${Number(selected.freight_cost).toFixed(2)}` : "not quoted",
+                        icon: Package,
+                      },
                     ].map((item) => (
                       <div key={item.label} className="flex items-center gap-3">
                         <item.icon className="h-4 w-4 text-dark-400 shrink-0" />
@@ -716,30 +769,36 @@ export default function ShipmentsPage() {
                   </div>
                 </div>
 
-                {/* Linked order (only when the order_id column is live) */}
-                {hasOrderId && (
-                  <div className="flex items-center justify-between rounded-2xl border border-dark-900/[0.06] bg-white p-4 dark:border-white/[0.08] dark:bg-dark-900">
-                    <div className="flex items-center gap-3">
-                      <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand-500/10 text-brand-600">
-                        <Link2 className="h-4 w-4" />
-                      </div>
-                      <div>
-                        <p className="text-[10px] uppercase tracking-wider text-dark-900/40 dark:text-neutral-500">Linked order</p>
-                        <p className="text-sm font-semibold text-dark-900 dark:text-neutral-100">
-                          {selected.order_id ? orderRefs[selected.order_id] || `${selected.order_id.slice(0, 8)}…` : "No order linked"}
-                        </p>
-                      </div>
-                    </div>
-                    {selected.order_id && (
-                      <Link
-                        href={`/admin/orders?open=${selected.order_id}`}
-                        className="admin-btn-outline h-9 px-3 text-xs"
-                      >
-                        Open
-                      </Link>
-                    )}
+                {/* Staff-only notes, kept separate from the customer-facing facts */}
+                {selected.notes && (
+                  <div className="rounded-2xl border border-amber-200 bg-amber-50/60 p-4 dark:border-amber-500/20 dark:bg-amber-500/5">
+                    <p className="text-[10px] uppercase tracking-wider text-amber-700 dark:text-amber-400">Internal notes (staff only)</p>
+                    <p className="mt-1 whitespace-pre-wrap text-sm text-dark-800 dark:text-neutral-200">{selected.notes}</p>
                   </div>
                 )}
+
+                {/* Linked order */}
+                <div className="flex items-center justify-between rounded-2xl border border-dark-900/[0.06] bg-white p-4 dark:border-white/[0.08] dark:bg-dark-900">
+                  <div className="flex items-center gap-3">
+                    <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand-500/10 text-brand-600">
+                      <Link2 className="h-4 w-4" />
+                    </div>
+                    <div>
+                      <p className="text-[10px] uppercase tracking-wider text-dark-900/40 dark:text-neutral-500">Linked order</p>
+                      <p className="text-sm font-semibold text-dark-900 dark:text-neutral-100">
+                        {selected.order_id ? orderRefs[selected.order_id] || `${selected.order_id.slice(0, 8)}…` : "No order linked"}
+                      </p>
+                    </div>
+                  </div>
+                  {selected.order_id && (
+                    <Link
+                      href={`/admin/orders?open=${selected.order_id}`}
+                      className="admin-btn-outline h-9 px-3 text-xs"
+                    >
+                      Open
+                    </Link>
+                  )}
+                </div>
 
                 {/* Quick actions */}
                 <div className="flex gap-3">
@@ -782,7 +841,8 @@ export default function ShipmentsPage() {
         }
       >
         <div className="space-y-4">
-          <FormInput label="Reference" name="reference" value={form.reference} onChange={updateField("reference")} placeholder="e.g. SHP-2024-001" required />
+          <RecordPicker kind="order" value={form.order_id} display={orderRefs[form.order_id]} onChange={updateField("order_id")} />
+          <FormInput label="Reference" name="reference" value={form.reference} onChange={updateField("reference")} placeholder="e.g. SHP-001" required />
           <div className="space-y-1.5">
             <label className="block text-sm font-medium text-dark-700">Method <span className="text-red-500">*</span></label>
             <select
@@ -805,6 +865,29 @@ export default function ShipmentsPage() {
             <FormInput label="Estimated Arrival" name="estimated_arrival" value={form.estimated_arrival} onChange={updateField("estimated_arrival")} type="text" placeholder="YYYY-MM-DD" />
           </div>
           <FormInput label="Tracking Number" name="tracking_number" value={form.tracking_number} onChange={updateField("tracking_number")} placeholder="e.g. SF123456789" />
+          <div className="grid grid-cols-2 gap-4">
+            <FormInput label="Carrier" name="carrier" value={form.carrier} onChange={updateField("carrier")} placeholder="e.g. Ethiopian Airlines Cargo" />
+            <FormInput label="Container No." name="container_number" value={form.container_number} onChange={updateField("container_number")} placeholder="e.g. MSCU1234567" />
+          </div>
+          <div className="grid grid-cols-2 gap-4">
+            <FormInput label="Total Weight (kg)" name="total_weight_kg" value={form.total_weight_kg} onChange={updateField("total_weight_kg")} type="number" min={0} placeholder="Blank = not weighed (stores 0)" />
+            <FormInput label="Chargeable Weight (kg)" name="chargeable_weight_kg" value={form.chargeable_weight_kg} onChange={updateField("chargeable_weight_kg")} type="number" min={0} placeholder="Blank = not billed yet" />
+          </div>
+          <div className="grid grid-cols-2 gap-4">
+            <FormInput label="Total CBM" name="total_cbm" value={form.total_cbm} onChange={updateField("total_cbm")} type="number" min={0} placeholder="Blank = not measured" />
+            <FormInput label="Freight Cost (USD)" name="freight_cost" value={form.freight_cost} onChange={updateField("freight_cost")} type="number" min={0} placeholder="Blank = not quoted" />
+          </div>
+          <div className="space-y-1.5">
+            <label className="block text-sm font-medium text-dark-700">Internal notes</label>
+            <textarea
+              value={form.notes}
+              onChange={(e) => updateField("notes")(e.target.value)}
+              rows={3}
+              placeholder="Stuffing notes, customs paperwork, damage reports — staff only"
+              className="w-full rounded-xl border border-dark-200 bg-white px-3.5 py-2.5 text-sm text-dark-900 focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500 transition-all"
+            />
+            <p className="text-[11px] text-dark-400">Never shown to customers.</p>
+          </div>
         </div>
       </SidePanel>
 

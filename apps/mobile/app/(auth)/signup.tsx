@@ -8,6 +8,7 @@ import { COLORS, FONTS, RADIUS, SPACING } from "@/lib/theme";
 import { useI18n } from "@/lib/i18n";
 import { readAuthContract, useAuthContract } from "@/components/auth/authContract";
 import {
+  AuthBackButton,
   AuthErrorBanner,
   AuthHeading,
   AuthScreen,
@@ -181,6 +182,10 @@ export default function SignupScreen() {
 
   return (
     <AuthScreen
+      headerLeft={<AuthBackButton label={t("Back", "Dib")} onPress={() => {
+        if (router.canGoBack()) router.back();
+        else router.replace("/(tabs)/home");
+      }} />}
       tagline={t("Shop from China, delivered to Somalia", "Ka soo iibso Shiinaha, loo keeno Soomaaliya")}
       footer={<AuthTrustFooter text={t("Your data is secure and encrypted", "Xogtaada waa ammaan")} />}
     >

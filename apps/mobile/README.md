@@ -4,8 +4,8 @@ ChinaSuuq Mobile is a React Native/Expo application for the ChinaSuuq logistics 
 
 ## Tech Stack
 
-- **Framework**: Expo SDK 57 (React Native 0.86)
-- **Navigation**: Expo Router v5 + React Navigation v7
+- **Framework**: Expo SDK 58 (React Native 0.88)
+- **Navigation**: Expo Router
 - **State Management**: Zustand v5
 - **Database**: Supabase (PostgreSQL)
 - **Styling**: React Native core + Tailwind-like utilities
@@ -157,26 +157,26 @@ eas build --profile development --platform android
 eas build --profile development --platform ios
 ```
 
-### Preview Build (Internal Testing)
+### Mac release launcher
+
+On a clean `release/chinasuuq-<version>` branch, run `./Release-ChinaSuuq.command --check` at the repository root to check the existing signed APK and version settings offline. The launcher expects Node 22+, EAS CLI, GitHub SSH or a signed-in GitHub CLI, Java and Android SDK Build Tools.
+
+Double-click `Release-ChinaSuuq.command` to push the release branch, start or resume both EAS builds and download the artifacts to `.build/<version>/`. Complete any Apple signing prompts in Terminal. The launcher checks the Android package, ARM support, certificate, increasing version code and source commit before it replaces the website APK and pushes to `main` without forcing. The Android update can publish while iOS is still building. Rerun after a connection failure to resume. Neither app is submitted to a store.
+
+### Android APK and iOS release
+
+Run these commands from `apps/mobile` with an authenticated EAS CLI. The APK uses the existing Android signing key. The IPA requires Apple distribution credentials for `com.chinasuuq.app`. EAS increments the internal build numbers independently of the version in `app.json`.
 
 ```bash
-# Build for internal testing
-eas build --profile preview --platform android
-eas build --profile preview --platform ios
+eas build --platform android --profile preview
+eas build --platform ios --profile production
 ```
 
-### Production Build (App Store / Play Store)
+With GitHub linked to the Expo project, run `eas workflow:run mobile-release.yml` to build both without submitting them. Use the separate manual `production.yml` workflow only when ready to submit both apps to the stores.
 
-```bash
-# Android (APK for testing)
-eas build --profile production --platform android
+For an iOS Simulator build without Apple signing, run `eas build --platform ios --profile ios-simulator`. This release build runs without Metro on a Mac and cannot be installed on an iPhone.
 
-# Android (AAB for Google Play)
-eas build --profile production --platform android --auto-submit
-
-# iOS (IPA for App Store)
-eas build --profile production --platform ios --auto-submit
-```
+For a Google Play bundle, run `eas build --platform android --profile production`.
 
 ### Submit to Stores
 

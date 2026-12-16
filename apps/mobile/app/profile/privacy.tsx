@@ -1,14 +1,13 @@
+import { ScreenHeader } from "@/components/ui/ScreenHeader";
 import React from "react";
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useRouter } from "expo-router";
-import { ArrowLeft, Shield, Globe, Lock, Eye } from "lucide-react-native";
+import { Shield, Globe, Lock, Eye } from "lucide-react-native";
 import { COLORS, SPACING, RADIUS, FONTS } from "@/lib/theme";
 import { useI18n } from "@/lib/i18n";
 
 export default function PrivacyScreen() {
   const { locale } = useI18n();
-  const router = useRouter();
 
   const sections = locale === "en" ? [
     { title: "Information We Collect", icon: Eye, content: "We collect information you provide directly, including your name, phone number, email address, and delivery addresses when you create an account or place an order. We also collect device information and usage data to improve our services." },
@@ -19,20 +18,14 @@ export default function PrivacyScreen() {
   ] : [
     { title: "Macluumaadka aan ururinno", icon: Eye, content: "Waxaan ururinaa macluumaadka aad si toos ah noo siiso, oo ay ku jiraan magacaaga, numberka taleefanka, cinwaanka iimaylka, iyo cinwaanada gaarsiinta marka aad akoon samaynayso ama dalab samaynayso." },
     { title: "Sida aan u isticmaalno", icon: Globe, content: "Macluumaadkaaga waxaa loo isticmaalaa in lagu gudbiyo dalabka, lala xiriirko dalabka, hagaajiyo adeegyada, soo diro dalabyo (ogolaanshahaaga), iyo in lagu hubiyo amniga shabakadayada." },
-    { title: "Amniga Xogta", icon: Shield, content: "Waxaan implementing tallaabooyin amni oo heer-sare ah si loo ilaaliyo macluumaadkaaga shakhsiga. Dhammaan xogta lacag-bixintu waa la xardhayaa, waxaan isticmaalnaa Supabase amniga xogta." },
+    { title: "Amniga Xogta", icon: Shield, content: "Waxaan hirgelinnaa tallaabooyin amni oo heer-sare ah si loo ilaaliyo macluumaadkaaga shakhsiga. Dhammaan xogta lacag-bixintu waa la xardhayaa, waxaan isticmaalnaa Supabase amniga xogta." },
     { title: "La wadaagida dhinaca saddexaad", icon: Lock, content: "Macluumaadkaaga waxaan la wadaagnaa kaliya dhinacyada loo baahan yahay: shirkadaha gaarsiinta, hababka lacag-bixinta, iyo lamaanaha suuqa. Siyaasadeena ma iibinayso macluumaadkaaga." },
     { title: "Xaquuqdaada", icon: Eye, content: "Waxaa lagu leedahay xaqa aad ku arki karto, wax ka beddeli karto, ama tirtiri karto macluumaadkaaga. Waxaad ku maamuli kartaa goobta app-ka ama nala soo xiriir." },
   ];
 
   return (
     <SafeAreaView style={styles.container} edges={["top"]}>
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
-          <ArrowLeft size={22} color={COLORS.black} />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>{locale === "en" ? "Privacy Policy" : "Siyaasadda Arrimaha Gaarka"}</Text>
-        <View style={{ width: 40 }} />
-      </View>
+      <ScreenHeader>{locale === "en" ? "Privacy Policy" : "Siyaasadda Arrimaha Gaarka"}</ScreenHeader>
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <View style={styles.heroSection}>
           <Shield size={48} color={COLORS.primary} />
@@ -55,9 +48,6 @@ export default function PrivacyScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.warmWhite },
-  header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: SPACING.lg, paddingVertical: SPACING.md, backgroundColor: COLORS.white, borderBottomWidth: 1, borderBottomColor: COLORS.border },
-  backBtn: { width: 44, height: 44, justifyContent: "center", alignItems: "center" },
-  headerTitle: { flex: 1, fontSize: 18, fontFamily: FONTS.bold, color: COLORS.black, textAlign: "center", marginRight: 44 },
   content: { padding: SPACING.lg, paddingBottom: 40 },
   heroSection: { alignItems: "center", paddingVertical: SPACING.xxl, marginBottom: SPACING.lg },
   heroTitle: { fontSize: 22, fontFamily: FONTS.bold, color: COLORS.black, marginTop: SPACING.md },

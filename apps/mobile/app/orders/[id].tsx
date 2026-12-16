@@ -1,3 +1,5 @@
+import { BackButton } from "@/components/ui/BackButton";
+import { ScreenHeader } from "@/components/ui/ScreenHeader";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   View,
@@ -12,7 +14,6 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { isStaffRole } from "@/lib/roles";
 import { useRouter, useLocalSearchParams, useFocusEffect } from "expo-router";
 import {
-  ArrowLeft,
   Package,
   Truck,
   MessageCircle,
@@ -123,9 +124,10 @@ function toBadgeStatus(s: string): "pending" | "processing" | "warehouse" | "shi
  * renders too, and leaves what the screen shows on success untouched.
  */
 export default function OrderDetailScreen() {
+  const owner = useAuthStore((s) => s.user?.id);
   return (
     <RouteErrorBoundary>
-      <OrderDetailScreenContent />
+      <OrderDetailScreenContent key={owner ?? "guest"} />
     </RouteErrorBoundary>
   );
 }
@@ -297,6 +299,7 @@ function OrderDetailScreenContent() {
               await loadOrder();
             } catch (e) {
               console.error("Cancel failed", e);
+              Alert.alert("Could not cancel", "The app hit an unexpected error while cancelling. Please try again, or contact support if it keeps failing.");
             } finally {
               setUpdating(false);
             }
@@ -309,12 +312,7 @@ function OrderDetailScreenContent() {
   if (loading) {
     return (
       <SafeAreaView style={styles.container} edges={["top"]}>
-        <View style={styles.header}>
-          <Pressable style={styles.backButton} onPress={() => router.back()} accessibilityLabel="Go back">
-            <ArrowLeft size={24} color={COLORS.black} />
-          </Pressable>
-          <Text style={styles.headerTitle}>Loading...</Text>
-        </View>
+        <ScreenHeader fallback="/(tabs)/orders">Loading...</ScreenHeader>
         <View style={styles.loadingContainer}>
           <ActivityIndicator size="large" color={COLORS.primary} />
         </View>
@@ -325,12 +323,7 @@ function OrderDetailScreenContent() {
   if (loadError && !order) {
     return (
       <SafeAreaView style={styles.container} edges={["top"]}>
-        <View style={styles.header}>
-          <Pressable style={styles.backButton} onPress={() => router.back()} accessibilityLabel="Go back">
-            <ArrowLeft size={24} color={COLORS.black} />
-          </Pressable>
-          <Text style={styles.headerTitle}>Order</Text>
-        </View>
+        <ScreenHeader fallback="/(tabs)/orders">Order</ScreenHeader>
         <View style={styles.loadingContainer}>
           <Text style={styles.notFoundText}>
             We couldn't reach the server to load this order. Check your connection and try again.
@@ -351,12 +344,7 @@ function OrderDetailScreenContent() {
     // confirms whether the UUID exists.
     return (
       <SafeAreaView style={styles.container} edges={["top"]}>
-        <View style={styles.header}>
-          <Pressable style={styles.backButton} onPress={() => router.back()} accessibilityLabel="Go back">
-            <ArrowLeft size={24} color={COLORS.black} />
-          </Pressable>
-          <Text style={styles.headerTitle}>Not available</Text>
-        </View>
+        <ScreenHeader fallback="/(tabs)/orders">Not available</ScreenHeader>
         <View style={styles.loadingContainer}>
           <Lock size={36} color={COLORS.textMuted} style={{ marginBottom: SPACING.md }} />
           <Text style={styles.notFoundText}>
@@ -376,12 +364,7 @@ function OrderDetailScreenContent() {
   if (!order) {
     return (
       <SafeAreaView style={styles.container} edges={["top"]}>
-        <View style={styles.header}>
-          <Pressable style={styles.backButton} onPress={() => router.back()} accessibilityLabel="Go back">
-            <ArrowLeft size={24} color={COLORS.black} />
-          </Pressable>
-          <Text style={styles.headerTitle}>Order Not Found</Text>
-        </View>
+        <ScreenHeader fallback="/(tabs)/orders">Order Not Found</ScreenHeader>
         <View style={styles.loadingContainer}>
           <Text style={styles.notFoundText}>This order could not be found.</Text>
           <View style={{ flexDirection: "row", gap: SPACING.md }}>
@@ -411,14 +394,8 @@ function OrderDetailScreenContent() {
     <SafeAreaView style={styles.container} edges={["top"]}>
       {/* Header */}
       <View style={styles.header}>
-        <Pressable
-          style={styles.backButton}
-          onPress={() => router.back()}
-          accessibilityLabel="Go back"
-        >
-          <ArrowLeft size={24} color={COLORS.black} />
-        </Pressable>
-        <Text style={styles.headerTitle}>{order.reference}</Text>
+        <BackButton fallback="/(tabs)/orders" />
+        <Text accessibilityRole="header" style={styles.headerTitle}>{order.reference}</Text>
         <View style={styles.headerRight}>
           <StatusBadge status={toBadgeStatus(order.status)} label={statusLabel} />
         </View>
@@ -602,8 +579,7 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: COLORS.border,
   },
-  backButton: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
-  headerTitle: { flex: 1, fontSize: 18, fontWeight: "600", color: COLORS.black, fontFamily: FONTS.semibold, marginLeft: SPACING.sm },
+  headerTitle: { letterSpacing: -0.35, flex: 1, fontSize: 18, fontWeight: "600", color: COLORS.black, fontFamily: FONTS.bold, marginLeft: SPACING.sm },
   headerRight: { marginLeft: SPACING.md },
   content: { flex: 1 },
   section: { paddingHorizontal: SPACING.lg, paddingTop: SPACING.xl },

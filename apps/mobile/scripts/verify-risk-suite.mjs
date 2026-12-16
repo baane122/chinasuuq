@@ -71,10 +71,14 @@ if (start === -1) {
     bad("USD overlay gating", "risk branch forces the overlay on regardless of usdOn");
   }
 
-  if (/if\s*\(\s*translateLang\s*\)/.test(branch)) {
+  // The suite now reads the current target from translateLangRef into `lang`
+  // at injection time (a state closure went stale in the 30-40ms delay).
+  // verify:webviewtranslate proves that ref wiring; this gate only needs to
+  // know the risk branch still gates on that value.
+  if (/if\s*\(\s*(?:translateLang|lang)\s*\)/.test(branch)) {
     ok("translation still respects the language toggle");
   } else {
-    bad("translation gating", "risk branch ignores translateLang (would fight 'show original')");
+    bad("translation gating", "risk branch ignores the current language (would fight 'show original')");
   }
 }
 

@@ -1,9 +1,12 @@
+import { ScreenHeader } from "@/components/ui/ScreenHeader";
 import React, { useState, useEffect } from "react";
 import {
   View,
   Text,
   StyleSheet,
   ScrollView,
+  RefreshControl,
+  ActivityIndicator,
   TouchableOpacity,
   Switch,
   Alert,
@@ -11,7 +14,6 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import {
-  ArrowLeft,
   Bell,
   Package,
   Truck,
@@ -63,7 +65,9 @@ export default function NotificationSettingsScreen() {
   const authReady = useAuthStore((s) => s.initialized);
   const [settings, setSettings] = useState<NotifSettings>(defaults);
   const [history, setHistory] = useState<NotificationHistory[]>([]);
+  const [historyFailed, setHistoryFailed] = useState(false);
   const [loadingHistory, setLoadingHistory] = useState(true);
+  const [refreshingHistory, setRefreshingHistory] = useState(false);
 
   // Guests get nothing here: the toggles never reach a server, so showing
   // them would be a placebo. Send them back to sign in first.
@@ -77,7 +81,10 @@ export default function NotificationSettingsScreen() {
           "Notification settings are for signed-in accounts.",
           "Dejinta ogeysiisyada waxaa loogu talagalay xisaabaadka la gali karo."
         ),
-        [{ text: tt("OK", "Hagaag"), onPress: () => router.back() }]
+        [
+          { text: tt("Not now", "Hadda ma aha"), style: "cancel", onPress: () => router.back() },
+          { text: tt("Sign in", "Gal"), onPress: () => router.replace("/(auth)/login") },
+        ]
       );
     }
   }, [authReady, user?.id]);
@@ -94,25 +101,38 @@ export default function NotificationSettingsScreen() {
   }, []);
 
   // Load notification history
-  useEffect(() => {
-    (async () => {
-      if (!user?.id) {
-        setLoadingHistory(false);
-        return;
-      }
-      try {
-        // Resilient read in db/ — Supabase first, cached rows when offline.
-        const rows = await getNotifications(user.id, 10);
-        setHistory(
-          rows.map((n) => ({ id: n.id, title: n.title, type: n.type, created_at: n.created_at }))
-        );
-      } catch {
-        setHistory([]);
-      } finally {
-        setLoadingHistory(false);
-      }
-    })();
+  const loadHistory = React.useCallback(async () => {
+    if (!user?.id) {
+      setHistory([]);
+      setHistoryFailed(false);
+      setLoadingHistory(false);
+      return;
+    }
+    setHistoryFailed(false);
+    try {
+      // Resilient read in db/ — Supabase first, cached rows when offline.
+      const rows = await getNotifications(user.id, 10);
+      setHistory(
+        rows.map((n) => ({ id: n.id, title: n.title, type: n.type, created_at: n.created_at }))
+      );
+    } catch {
+      // A failed read is not an empty inbox — keep the two distinguishable.
+      setHistory([]);
+      setHistoryFailed(true);
+    } finally {
+      setLoadingHistory(false);
+    }
   }, [user?.id]);
+
+  useEffect(() => {
+    void loadHistory();
+  }, [loadHistory]);
+
+  const onRefreshHistory = async () => {
+    setRefreshingHistory(true);
+    await loadHistory();
+    setRefreshingHistory(false);
+  };
 
   const toggle = async (key: keyof NotifSettings) => {
     const previous = settings;
@@ -194,25 +214,18 @@ export default function NotificationSettingsScreen() {
   return (
     <SafeAreaView style={styles.container} edges={["top"]}>
       {/* Header */}
-      <View style={styles.header}>
-        <TouchableOpacity
-          onPress={() => router.back()}
-          style={styles.backBtn}
-          hitSlop={8}
-        >
-          <ArrowLeft size={22} color={COLORS.black} />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>
-          {locale === "en"
+      <ScreenHeader>{locale === "en"
             ? "Notification Settings"
-            : "Dejinta Ogeysiisyada"}
-        </Text>
-        <View style={{ width: 44 }} />
-      </View>
+            : "Dejinta Ogeysiisyada"}</ScreenHeader>
 
       <ScrollView
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          // The failed-history copy says "Pull down to retry"; the ScrollView
+          // had no RefreshControl, so that instruction did nothing.
+          <RefreshControl refreshing={refreshingHistory} onRefresh={onRefreshHistory} tintColor={COLORS.primary} />
+        }
       >
         {/* Intro */}
         <View style={styles.iconWrap}>
@@ -253,16 +266,30 @@ export default function NotificationSettingsScreen() {
             : "Ogeysiisyadii Ugu Dambeeyay"}
         </Text>
 
-        {history.length === 0 ? (
+        {loadingHistory ? (
+          // "No notifications yet" while the read is still in flight told the
+          // customer their inbox was empty before it had even arrived.
+          <View style={styles.emptyCard}>
+            <ActivityIndicator color={COLORS.primary} />
+          </View>
+        ) : history.length === 0 ? (
           <View style={styles.emptyCard}>
             <Bell size={32} color={COLORS.gray300} />
             <Text style={styles.emptyTitle}>
-              {locale === "en" ? "No notifications yet" : "Weli ogeysiis ma jiro"}
+              {historyFailed
+                ? locale === "en"
+                  ? "Could not load notifications"
+                  : "Lama soo qaadan karin ogeysiisyada"
+                : locale === "en" ? "No notifications yet" : "Weli ogeysiis ma jiro"}
             </Text>
             <Text style={styles.emptyDesc}>
-              {locale === "en"
-                ? "Your notification history will appear here"
-                : "Taariikhda ogeysiisyadaada halkan ayay ka muuqan doonaan"}
+              {historyFailed
+                ? locale === "en"
+                  ? "This is a connection problem, not an empty inbox. Pull down to retry."
+                  : "Waa dhibaato xiriir, ma aha sanduuq madhan. Hoos u jiid si aad mar kale isku daydo."
+                : locale === "en"
+                  ? "Your notification history will appear here"
+                  : "Taariikhda ogeysiisyadaada halkan ayay ka muuqan doonaan"}
             </Text>
           </View>
         ) : (
@@ -299,31 +326,6 @@ export default function NotificationSettingsScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.warmWhite },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: SPACING.lg,
-    paddingVertical: SPACING.md,
-    backgroundColor: COLORS.white,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.border,
-  },
-  backBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  headerTitle: {
-    flex: 1,
-    fontSize: 18,
-    fontFamily: FONTS.bold,
-    color: COLORS.black,
-    textAlign: "center",
-    marginRight: 44,
-  },
   content: { padding: SPACING.lg },
 
   // Intro

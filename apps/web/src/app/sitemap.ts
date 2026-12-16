@@ -18,6 +18,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     { url: `${BASE_URL}/business/`, changeFrequency: "monthly", priority: 0.7 },
     { url: `${BASE_URL}/about/`, changeFrequency: "monthly", priority: 0.6 },
     { url: `${BASE_URL}/help/`, changeFrequency: "monthly", priority: 0.6 },
+    { url: `${BASE_URL}/quote/`, changeFrequency: "monthly", priority: 0.8 },
     { url: `${BASE_URL}/track/`, changeFrequency: "weekly", priority: 0.6 },
   ];
   return entries.map((entry) => ({ ...entry, lastModified: LASTMOD }));

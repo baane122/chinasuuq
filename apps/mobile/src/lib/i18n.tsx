@@ -8,6 +8,10 @@ type Translations = typeof en;
 
 const translations: Record<Locale, Translations> = { en, so };
 const LOCALE_KEY = "chinasuuq-locale";
+/** The marketplace WebView target follows the app locale until the customer
+ *  explicitly picks English/Somali/original inside that WebView. */
+export const WEBVIEW_TRANSLATE_KEY = "chinasuuq-webview-translate";
+export const WEBVIEW_TRANSLATE_EXPLICIT_KEY = "chinasuuq-webview-translate-explicit";
 
 interface I18nContextType {
   locale: Locale;
@@ -45,7 +49,14 @@ export function I18nProvider({ children }: { children: ReactNode }) {
   const setLocale = useCallback(async (newLocale: Locale) => {
     setLocaleState(newLocale);
     try {
+      // Both writes are fire-and-forget: the UI switches immediately, and the
+      // marketplace WebView follows on its next injection unless the customer
+      // has made an explicit choice inside that WebView.
       await AsyncStorage.setItem(LOCALE_KEY, newLocale);
+      const explicit = await AsyncStorage.getItem(WEBVIEW_TRANSLATE_EXPLICIT_KEY);
+      if (explicit !== "1") {
+        await AsyncStorage.setItem(WEBVIEW_TRANSLATE_KEY, JSON.stringify(newLocale));
+      }
     } catch (e) {
       // If this fails the app forgets the chosen language on next launch.
       console.warn("[i18n] language not persisted", e);

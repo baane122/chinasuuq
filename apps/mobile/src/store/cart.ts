@@ -22,21 +22,32 @@ import type { CartItem, Product } from "@/types";
  */
 const GUEST_SCOPE = "guest";
 
+/** The order API accepts a single variant string. Keep option names alongside
+ * their values so staff can distinguish a size from a style or model number. */
+export function describeCartOptions(item: CartItem): string {
+  return Object.entries(item.selected_options ?? {})
+    .filter(([, value]) => value?.trim())
+    .map(([label, value]) => label + ": " + value.trim())
+    .join(" · ") || item.variant?.name || "";
+}
+
 /** Account the persisted cart currently reads and writes. */
 let cartScope = GUEST_SCOPE;
 
 /**
- * True only while an account switch is in flight. zustand writes to storage on
- * every set(), so the in-memory clear in setCartScope() would otherwise be
- * stored under the NEW key and the rehydrate right after it would read that
- * empty cart straight back — the account would lose the basket this fix exists
- * to protect. Frozen writes are dropped, never queued.
+ * True only around the blank write setCartScope() performs itself.
+ *
+ * This used to be a freeze for the WHOLE switch, and it DROPPED writes instead
+ * of queueing them: a customer who added an item while sign-in was restoring
+ * the session had that line persisted nowhere, and the rehydrate right after
+ * then overwrote memory with the stored basket — the add vanished with no
+ * error anywhere. Only our own blank is suppressed now; a real mutation during
+ * the switch still writes.
  */
-let writesFrozen = false;
+let suppressWrite = false;
 
-/** Counts account switches so only the NEWEST one releases the freeze: a
- *  sign-out finishing late must not re-enable writes while the sign-in that
- *  followed it is still loading the next account's basket. */
+/** Counts account switches so a stale rehydrate cannot overwrite the basket a
+ *  NEWER switch already loaded. */
 let scopeSwitch = 0;
 
 /** Which AsyncStorage entry the current scope owns. */
@@ -45,7 +56,7 @@ const scopedCartKey = (name: string) => `${name}:${cartScope}`;
 const cartStorage = createJSONStorage<{ items: CartItem[] }>(() => ({
   getItem: async (name) => await AsyncStorage.getItem(scopedCartKey(name)),
   setItem: async (name, value) => {
-    if (writesFrozen) return;
+    if (suppressWrite) return;
     await AsyncStorage.setItem(scopedCartKey(name), value);
   },
   removeItem: async (name) => await AsyncStorage.removeItem(scopedCartKey(name)),
@@ -77,7 +88,9 @@ export const useCartStore = create<CartStore>()(
         const existing = get().items.find(
           (i) =>
             i.product.id === product.id &&
-            JSON.stringify(i.selected_options) === JSON.stringify(options)
+            i.product.marketplace === product.marketplace &&
+            Object.keys(i.selected_options ?? {}).length === Object.keys(options).length &&
+            Object.entries(options).every(([key, value]) => i.selected_options?.[key] === value)
         );
         const cny = product.price_cny_min || product.price_cny_max || 0;
         // Stamp the same CNY-per-USD rate we used for the math; the caller's
@@ -112,6 +125,7 @@ export const useCartStore = create<CartStore>()(
               i.id === existing.id
                 ? {
                     ...i,
+                    product: freshCapture ? snapshot : i.product,
                     quantity: i.quantity + quantity,
                     // A capture with no price at all keeps the whole old trio
                     // instead of mixing one new number into two stale ones.
@@ -174,6 +188,12 @@ export const useCartStore = create<CartStore>()(
       name: CART_STORAGE_KEY,
       storage: cartStorage,
       partialize: (state) => ({ items: state.items }),
+      // Off: automatic hydration fires at module import, before setCartScope
+      // has chosen which account's namespace to read, so it replayed the GUEST
+      // basket into memory at arbitrary moments — including right after a
+      // sign-in had already loaded that account's own basket. The explicit
+      // hydrate calls below are the only readers now.
+      skipHydration: true,
     }
   )
 );
@@ -189,14 +209,34 @@ export async function setCartScope(userId?: string | null): Promise<void> {
   if (next === cartScope) return;
   cartScope = next;
   const mySwitch = ++scopeSwitch;
-  writesFrozen = true;
-  try {
-    // Blank memory before reading the new scope: every screen reads this store
-    // live, and an empty basket is honest while the right one loads. The write
-    // is frozen, so this blank never lands in the entry we just switched to.
-    useCartStore.setState({ items: [] });
-    await useCartStore.persist.rehydrate();
-  } finally {
-    if (mySwitch === scopeSwitch) writesFrozen = false;
-  }
+  // Blank memory before reading the new scope: every screen reads this store
+  // live, and an empty basket is honest while the right one loads. Suppressed
+  // so this blank never lands in the entry we just switched TO.
+  suppressWrite = true;
+  useCartStore.setState({ items: [] });
+  suppressWrite = false;
+  await hydrateActiveScope();
+  if (mySwitch !== scopeSwitch) return;
 }
+
+/**
+ * Hydrations run one at a time. Two account switches in a row (a sign-out
+ * landing after the next sign-in) used to race: whichever AsyncStorage read
+ * resolved last won, so the previous account's basket could be the one left in
+ * memory.
+ */
+let hydrateChain: Promise<void> = Promise.resolve();
+
+function hydrateActiveScope(): Promise<void> {
+  const run = async () => {
+    await useCartStore.persist.rehydrate();
+  };
+  const next = hydrateChain.then(run, run);
+  hydrateChain = next.catch(() => {});
+  return next;
+}
+
+// The guest basket is this device's first scope, and persist's automatic
+// hydration is off (it fired at import, before setCartScope had chosen a
+// scope). Kick the read off here instead.
+void hydrateActiveScope();

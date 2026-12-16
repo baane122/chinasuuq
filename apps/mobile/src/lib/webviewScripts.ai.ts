@@ -34,7 +34,16 @@ import { RISK_INSIDE_FN } from "./webviewScripts.risk";
 
 export const AI_TRANSLATE_SCRIPT = `
 (function () {
-  var TARGET = window.__CS_TL || "en";
+  // PERF: the whole pipeline is a named function so a SPA route change can
+  // re-arm it with a ~60-byte hook instead of shipping this 17KB script over
+  // the RN bridge again. install() still reads window.__CS_TL at call time,
+  // so a language switch and a route change keep their existing semantics.
+  function install() {
+  // "Show original" is represented by a null target. Defaulting to English
+  // here used to re-translate a page after the customer explicitly turned
+  // translation off. The app always sets __CS_TL immediately before injecting.
+  var TARGET = window.__CS_TL;
+  if (!TARGET) return true;
   // 40, not 60: src/api/translate.ts batches at 40 (the cap the paid path used
   // too), so one pass here is exactly one request there. A 60-text pass cost
   // two sequential round trips for one page region.
@@ -194,8 +203,21 @@ export const AI_TRANSLATE_SCRIPT = `
         return NodeFilter.FILTER_ACCEPT;
       }
     });
+    // Keep the BEST candidates seen so far, not the first 200 in DOM order.
+    // Long 1688 pages mount hundreds of hidden/template rows before the first
+    // visible product: the old first-200-then-sort behaviour left the customer's
+    // on-screen text Chinese for several passes. A bounded top-N keeps the
+    // viewport priority real without letting the walk grow without limit.
+    var KEEP = GROUP_SIZE * 3;
     var node;
-    while ((node = walker.nextNode()) && list.length < 200) list.push(node);
+    while ((node = walker.nextNode())) {
+      if (list.length < KEEP) { list.push(node); continue; }
+      var worst = 0;
+      for (var li = 1; li < list.length; li++) {
+        if ((list[li].__csScore || 0) > (list[worst].__csScore || 0)) worst = li;
+      }
+      if ((node.__csScore || 0) < (list[worst].__csScore || 0)) list[worst] = node;
+    }
     list.sort(function (a, b) { return (a.__csScore || 0) - (b.__csScore || 0); });
     return list.slice(0, GROUP_SIZE);
   }
@@ -213,6 +235,7 @@ export const AI_TRANSLATE_SCRIPT = `
   function requestTranslation(nodes) {
     if (state.requests >= MAX_REQUESTS) return;
     var texts = [];
+    var refsByText = {};
     for (var i = 0; i < nodes.length; i++) {
       var node = nodes[i];
       var t = (node.nodeValue || "").replace(/\\n/g, " ").trim();
@@ -230,16 +253,17 @@ export const AI_TRANSLATE_SCRIPT = `
         if (!parent.getAttribute("data-cs-orig")) parent.setAttribute("data-cs-orig", t);
         continue;
       }
-      state.pending[t] = true;
-      state.map[t] = [{ n: node, p: parent }];
-      // STAMP: handleTranslateRequest/restore depend on these attributes.
-      parent.setAttribute("data-cs-orig", t);
-      parent.setAttribute("data-cs-tr", "1");
+      // Duplicates inside THIS batch share one wire entry and one response.
+      if (refsByText[t]) { refsByText[t].push({ n: node, p: parent }); continue; }
+      refsByText[t] = [{ n: node, p: parent }];
       texts.push(t);
       if (state.requests + texts.length >= MAX_REQUESTS) break;
     }
     if (!texts.length) return;
-    state.requests += texts.length;
+    // POST FIRST. Stamping before the bridge was ready used to leave nodes with
+    // data-cs-tr="1" and no request behind it: collect() then skipped them for
+    // the rest of the page, which is why a page could stay Chinese after one
+    // early tick. A failed post marks nothing and the next tick simply retries.
     var posted = false;
     try {
       if (window.ReactNativeWebView && window.ReactNativeWebView.postMessage) {
@@ -251,13 +275,23 @@ export const AI_TRANSLATE_SCRIPT = `
         posted = true;
       }
     } catch (e) {}
+    if (!posted) return;
+    for (var j = 0; j < texts.length; j++) {
+      var key = texts[j];
+      state.pending[key] = true;
+      state.map[key] = refsByText[key] || [];
+      for (var k = 0; k < state.map[key].length; k++) {
+        var p = state.map[key][k].p;
+        p.setAttribute("data-cs-orig", key);
+        p.setAttribute("data-cs-tr", "1");
+      }
+    }
+    state.requests += texts.length;
     // ONE batch in flight, and only for a batch that actually left the page:
     // the guard is cleared by the answer (__csApplyTranslations /
     // __csTranslateFailed) or by STALE_TICKS unanswered passes.
-    if (posted) {
-      state.inflight = 1;
-      state.wait = 0;
-    }
+    state.inflight = 1;
+    state.wait = 0;
   }
 
   // THE DOM SWAP (single source of truth). The app injects exactly:
@@ -271,7 +305,11 @@ export const AI_TRANSLATE_SCRIPT = `
       // guard and wake the schedule if the budget is still unspent.
       state.inflight = 0;
       state.wait = 0;
-      if (window.__cs && state.requests < MAX_REQUESTS) window.__cs.reset("translate");
+      // A late answer after "Show original" must not revive the retired task:
+      // __CS_TL is cleared by RESTORE_SCRIPT, so this is the reliable signal.
+      if (window.__cs && window.__CS_TL && state.requests < MAX_REQUESTS) {
+        window.__cs.reset("translate");
+      }
       for (var i = 0; i < originals.length; i++) {
         var key = String(originals[i] || "").trim();
         if (!key) continue;
@@ -336,7 +374,7 @@ export const AI_TRANSLATE_SCRIPT = `
         }
         revived = true;
       }
-      if (revived && state.requests < MAX_REQUESTS) {
+      if (revived && window.__CS_TL && state.requests < MAX_REQUESTS) {
         if (window.__cs) window.__cs.reset("translate");
         else if (!state.timer) {
           state.timer = setTimeout(function () { state.timer = 0; tick(); }, 800);
@@ -379,6 +417,10 @@ export const AI_TRANSLATE_SCRIPT = `
     // content — instead of a timer chain that never ended.
     window.__cs.add("translate", {
       every: INTERVAL_MS, maxEvery: 3000, firstDelay: 150, watches: true,
+      // Lazy-loaded product text must revive the task after it retired; the
+      // runtime still limits that revival to one wake per base cadence and
+      // ignores our own characterData swaps.
+      wakeStopped: true,
       idleStop: IDLE_STOP,
       fn: function () {
         if (state.requests >= MAX_REQUESTS) { state.idle = IDLE_STOP; return 0; }
@@ -400,6 +442,13 @@ export const AI_TRANSLATE_SCRIPT = `
     window.__csAiTimer = state.timer;
   }
   return true;
+  }
+
+  // Cheap route re-arm. The app sets window.__CS_TL before calling this.
+  // A fresh href is picked up from location.href inside install(), and the
+  // idempotency guard there keeps a same-page call a no-op.
+  window.__csAiTrRun = function () { return install(); };
+  return install();
 })();
 true;
 `;

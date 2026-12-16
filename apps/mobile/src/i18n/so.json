@@ -1,12 +1,12 @@
 {
   "nav": {
     "home": "Bogga Hore",
-    "markets": "Suuradaha",
+    "markets": "Suuqyada",
     "source": "Raadi",
     "orders": "Dalabka",
     "account": "Akoonka",
     "search": "Raadi",
-    "cart": "Karo",
+    "cart": "Dambiisha",
     "notifications": "Ogeysiisyo"
   },
   "home": {
@@ -168,6 +168,9 @@
   "cart": {
     "title": "Karada Iibsiga",
     "empty": "Karadaada waa madhan tahay",
+    "emptyTitle": "Karadaada waa madhan tahay",
+    "emptySubtitle": "Raadi alaabo oo ku dar karadaada si aad u bilowdo.",
+    "startShopping": "Bilow wax iibsiga",
     "subtotal": "Wadarta",
     "checkout": "Bixi",
     "whatsapp": "Dalbo WhatsApp",
@@ -208,7 +211,18 @@
     "estArrival": "Waqtiga gaaritaanka",
     "progress": "Horumar",
     "items": "Alaabta",
-    "total": "Wadarta"
+    "total": "Wadarta",
+    "historyTitle": "Taariikhda Dalabyada",
+    "countOne": "dalab",
+    "countMany": "dalabyo",
+    "loadFailed": "Dalabyadaada lama soo qaadi karin",
+    "loadFailedBody": "Dalabyadaadu waa ammaan — tani waxay ahayd dhibaato xiriir, ma ahayn dalabyo lumay. Hoos u jiid si aad mar kale isku daydo.",
+    "emptyTitle": "Weli dalab ma jiro",
+    "emptySub": "Dalabyadaada ka yimid Shiinaha waxay halkan ka muuqan doonaan iyadoo la socodsiin toos ah.",
+    "signInTitle": "Gal si aad u aragto dalabyadaada",
+    "signInSub": "Dalabyadaadu waxay ku xiran yihiin akoonkaaga. Gal si aad u la socoto waxaad iibsatay.",
+    "seaFreight": "Rar badeed",
+    "airFreight": "Rar hawada"
   },
   "notifications": {
     "title": "Ogeysiisyada",
@@ -256,7 +270,7 @@
     "airFreight": "Rarka Hawada",
     "seaFreight": "Rarka Badda",
     "paymentMethod": "Habka Lacag Bixinta",
-    "orderSummary": "Koobka Dalabka",
+    "orderSummary": "Faahfaahinta dalabka",
     "subtotal": "Wadarta",
     "serviceFee": "Lacagta Adeegga",
     "total": "Wadarta Guud",
@@ -273,7 +287,12 @@
     "order": "Dalbo",
     "addedToCart": "Waa lagu daray karada",
     "couldNotRemove": "Lama saari karin alaabta",
-    "tryAgain": "Fadlan mar kale isku day."
+    "tryAgain": "Fadlan mar kale isku day.",
+    "remove": "Ka saar liiska kaydka",
+    "removeTitle": "Ma saarayaa alaabtan?",
+    "signInTitle": "Gal si aad u aragto liiskaaga kaydka",
+    "signInSub": "Alaabta aad kaydsatay waxay la socotaa akoonkaaga. Gal oo halkan ka hel.",
+    "signIn": "Gal"
   },
   "support": {
     "heroTitle": "Maxaan kaa caawin karnaa?",
@@ -295,7 +314,32 @@
     "ticketSubmittedTitle": "Codsashada waa la diray",
     "ticketSubmitted": "Kooxdayada caawimaaddu waxay kula soo xiriiri doontaa dhowaan.",
     "ticketFailedTitle": "Lama diri karin",
-    "ticketFailed": "Fadlan mar kale isku day dhowaan."
+    "ticketFailed": "Fadlan mar kale isku day dhowaan.",
+    "signInRequiredTitle": "Galin loo baahan yahay",
+    "signInRequired": "Codsashada caawimaaddu waxay ku xiran tahay akoonkaaga. Marka hore gal si aan kuugu jawaabno.",
+    "signIn": "Gal"
+  },
+  "search": {
+    "placeholder": "Raadi alaabo...",
+    "sortRelevance": "Ugu habboon",
+    "sortPriceAsc": "Qiimaha: hoose ilaa sare",
+    "sortPriceDesc": "Qiimaha: sare ilaa hoose",
+    "sortTopRated": "Sare loo qiimeeyay",
+    "sortBestSelling": "Ugu iibka badan",
+    "sortBy": "Natiijooyinka kala saar",
+    "product": "shay",
+    "products": "alaabo",
+    "catalogueUnavailable": "Liiska alaabta lama heli karo",
+    "couldNotLoad": "Alaabta lama soo qaadi karin",
+    "couldNotLoadSub": "Liiska alaabta ma jawaabin. Waxba wixii aad kaydsatay lama lumin — xiriirka internet-ka hubi oo mar kale isku day.",
+    "noProducts": "Alaab lama helin",
+    "noProductsSub": "Isku day inaad beddesho raadinta ama shaandhaynta",
+    "aiPick": "AI dooro",
+    "aiOn": "AI furan",
+    "aiCancel": "AI… jooji",
+    "aiThinking": "AI ayaa natiijooyinkan kala saaraya",
+    "detectedLink": "link waa la aqoonsaday — taabo si aad u darto",
+    "clearSearch": "Nadiifi raadinta"
   },
   "settings": {
     "profileInfo": "Xogta Shaqsiga",
@@ -307,7 +351,7 @@
     "shippingPreference": "Doorashada Rarka",
     "chooseShippingMethod": "Dooro habka rarka aad doorbidayso",
     "backendChecking": "Waa la hubinaya...",
-    "backendOnline": "Server-ka waa xiran yahay",
+    "backendOnline": "Adeeggu wuu shaqaynayaa",
     "backendOffline": "Offline — xogta taleefanka",
     "savedTitle": "Waa la kaydiyay",
     "savedDesc": "Xogta shaqsiga waa la cusbooneysiiyay.",

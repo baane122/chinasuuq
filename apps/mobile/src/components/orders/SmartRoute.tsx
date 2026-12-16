@@ -1,6 +1,7 @@
+import { useI18n } from "@/lib/i18n";
 import React from "react";
 import { View, Text, StyleSheet, ScrollView } from "react-native";
-import { Plane, Ship, Check } from "lucide-react-native";
+import { Plane, Ship, Check, ShoppingBag, Warehouse, PlaneLanding, Truck, MapPin, Anchor, CheckCircle2 } from "lucide-react-native";
 import { COLORS, SPACING, RADIUS, FONTS } from "@/lib/theme";
 import {
   buildSmartRoute,
@@ -11,19 +12,27 @@ import {
   isWaypointDone,
 } from "@/lib/smartRoute";
 
+const WAYPOINT_ICONS: Record<string, typeof Plane> = {
+  processing: ShoppingBag, warehouse: Warehouse, air_hub: Plane, dest_airport: PlaneLanding,
+  origin_port: Anchor, jabal_ali: Ship, dest_port: Anchor, overland_hub: Truck,
+  final_delivery: Truck, delivered: CheckCircle2,
+};
+
 interface SmartRouteProps {
   method: "air" | "sea";
   city: string;
   status: string;
+  preview?: boolean;
 }
 
-export function SmartRoute({ method, city, status }: SmartRouteProps) {
+export function SmartRoute({ method, city, status, preview = false }: SmartRouteProps) {
+  const so = useI18n().locale === "so";
   const route = React.useMemo(
     () => buildSmartRoute(method, city || "Hargeisa"),
     [method, city]
   );
   const progress = getProgressPercent(route, status);
-  const currentIdx = getCurrentWaypointIndex(route, status);
+  const currentIdx = preview ? -1 : getCurrentWaypointIndex(route, status);
   const next = getNextMilestone(route, status);
   const eta = getEstimateRange(method, status);
   const MethodIcon = method === "air" ? Plane : Ship;
@@ -36,14 +45,14 @@ export function SmartRoute({ method, city, status }: SmartRouteProps) {
         <View style={[styles.methodBadge, { backgroundColor: methodColor + "1A" }]}>
           <MethodIcon size={14} color={methodColor} />
           <Text style={[styles.methodText, { color: methodColor }]}>
-            {method === "air" ? "Air Freight" : "Sea Freight"}
+            {method === "air" ? (so ? "Rar diyaaradeed" : "Air Freight") : (so ? "Rar badeed" : "Sea Freight")}
           </Text>
         </View>
-        <Text style={styles.progressPct}>{progress}%</Text>
+        {!preview && <Text style={styles.progressPct}>{progress}%</Text>}
       </View>
 
       {/* Progress bar */}
-      <View style={styles.progressTrack}>
+      {!preview && <View style={styles.progressTrack}>
         <View
           style={[
             styles.progressFill,
@@ -53,7 +62,7 @@ export function SmartRoute({ method, city, status }: SmartRouteProps) {
             },
           ]}
         />
-      </View>
+      </View>}
 
       {/* Route waypoints */}
       <ScrollView
@@ -62,7 +71,8 @@ export function SmartRoute({ method, city, status }: SmartRouteProps) {
         contentContainerStyle={styles.routeRow}
       >
         {route.map((wp, i) => {
-          const done = isWaypointDone(wp.statusMin, status);
+          const Icon = WAYPOINT_ICONS[wp.key] ?? MapPin;
+          const done = !preview && isWaypointDone(wp.statusMin, status);
           const isCurrent = i === currentIdx && !done;
           return (
             <React.Fragment key={wp.key}>
@@ -74,7 +84,7 @@ export function SmartRoute({ method, city, status }: SmartRouteProps) {
                   ]}
                 />
               )}
-              <View style={styles.waypoint}>
+              <View accessible accessibilityLabel={wp.label} style={styles.waypoint}>
                 <View
                   style={[
                     styles.dot,
@@ -85,7 +95,7 @@ export function SmartRoute({ method, city, status }: SmartRouteProps) {
                   {done ? (
                     <Check size={12} color={COLORS.white} strokeWidth={3} />
                   ) : (
-                    <Text style={styles.dotIcon}>{wp.icon}</Text>
+                    <Icon size={16} color={isCurrent ? methodColor : COLORS.gray600} />
                   )}
                 </View>
                 <Text
@@ -105,14 +115,14 @@ export function SmartRoute({ method, city, status }: SmartRouteProps) {
       </ScrollView>
 
       {/* Next milestone + ETA */}
-      <View style={styles.footer}>
+      {!preview && <View style={styles.footer}>
         <Text style={styles.nextLabel}>
           {next ? `Next: ${next}` : "Delivered 🎉"}
         </Text>
         <Text style={styles.eta}>
           {status === "delivered" ? "Completed" : `Est. ${eta}`}
         </Text>
-      </View>
+      </View>}
     </View>
   );
 }
@@ -178,13 +188,10 @@ const styles = StyleSheet.create({
     borderWidth: 3,
     backgroundColor: COLORS.white,
   },
-  dotIcon: {
-    fontSize: 16,
-  },
   label: {
-    fontSize: 9,
+    fontSize: 11,
     fontFamily: FONTS.medium,
-    color: COLORS.textMuted,
+    color: COLORS.textSecondary,
     marginTop: 4,
     textAlign: "center",
   },

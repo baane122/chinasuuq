@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./export-fixture";
 import { stubSignedOut, trackingRow } from "./helpers";
 
 /**
@@ -137,4 +137,13 @@ test.describe("deep links", () => {
     await expect(page.getByLabel("Order reference")).toBeVisible();
     void trackingRow;
   });
+});
+
+test("production sign-in shows staff help and keeps development recovery hidden", async ({ page }) => {
+  await page.goto("/admin/login/");
+  await expect(page.locator("#recovery")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Use recovery code" })).toHaveCount(0);
+  await expect(page.getByRole("img", { name: "ChinaSuuq", exact: true })).toHaveAttribute("src", "/admin/icons/mark.webp");
+  await page.getByRole("button", { name: "Forgot password?" }).click();
+  await expect(page.getByText(/Ask your staff administrator/)).toBeVisible();
 });

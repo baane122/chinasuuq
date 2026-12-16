@@ -1,0 +1,17 @@
+name: Build Android APK and iOS IPA
+
+on:
+  workflow_dispatch: {}
+
+jobs:
+  android_apk:
+    type: build
+    params:
+      platform: android
+      profile: preview
+
+  ios_ipa:
+    type: build
+    params:
+      platform: ios
+      profile: production

@@ -1,3 +1,4 @@
+import { ScreenHeader } from "@/components/ui/ScreenHeader";
 import React, { useState } from "react";
 import {
   View,
@@ -13,7 +14,6 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { Image } from "expo-image";
 import {
-  ArrowLeft,
   ChevronDown,
   MessageCircle,
   Phone,
@@ -24,10 +24,15 @@ import {
 } from "lucide-react-native";
 import * as Haptics from "expo-haptics";
 import { COLORS, SPACING, RADIUS, FONTS } from "@/lib/theme";
-import { WHATSAPP_LINK } from "@/lib/constants";
+import {
+  WHATSAPP_LINK,
+  SUPPORT_EMAIL,
+  SUPPORT_PHONE_DISPLAY,
+  SUPPORT_PHONE_E164,
+} from "@/lib/constants";
 import { useI18n } from "@/lib/i18n";
 
-const HELP_IMG = require("../../assets/screens/help_hero.png");
+const HELP_IMG = require("../../assets/icons/support.webp");
 
 type FAQItem = {
   q_en: string;
@@ -111,30 +116,18 @@ export default function HelpScreen() {
 
   const openPhone = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    Linking.openURL("tel:+252611234567").catch(() => {});
+    Linking.openURL(`tel:${SUPPORT_PHONE_E164}`).catch(() => {});
   };
 
   const openEmail = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    Linking.openURL("mailto:support@chinasuuq.com").catch(() => {});
+    Linking.openURL(`mailto:${SUPPORT_EMAIL}`).catch(() => {});
   };
 
   return (
     <SafeAreaView style={styles.container} edges={["top"]}>
       {/* Header */}
-      <View style={styles.header}>
-        <TouchableOpacity
-          onPress={() => router.back()}
-          style={styles.backBtn}
-          hitSlop={8}
-        >
-          <ArrowLeft size={22} color={COLORS.black} />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>
-          {locale === "en" ? "Help & FAQ" : "Caawimaad & Su'aalo"}
-        </Text>
-        <View style={{ width: 44 }} />
-      </View>
+      <ScreenHeader>{locale === "en" ? "Help & FAQ" : "Caawimaad & Su'aalo"}</ScreenHeader>
 
       <ScrollView
         contentContainerStyle={styles.content}
@@ -203,7 +196,7 @@ export default function HelpScreen() {
               <Text style={styles.contactLabel}>
                 {locale === "en" ? "Phone" : "Telefoon"}
               </Text>
-              <Text style={styles.contactValue}>+252 61 123 4567</Text>
+              <Text style={styles.contactValue}>{SUPPORT_PHONE_DISPLAY}</Text>
             </View>
             <ExternalLink size={16} color={COLORS.gray400} />
           </Pressable>
@@ -226,7 +219,7 @@ export default function HelpScreen() {
             </View>
             <View style={styles.contactTextBlock}>
               <Text style={styles.contactLabel}>Email</Text>
-              <Text style={styles.contactValue}>support@chinasuuq.com</Text>
+              <Text style={styles.contactValue}>{SUPPORT_EMAIL}</Text>
             </View>
             <ExternalLink size={16} color={COLORS.gray400} />
           </Pressable>
@@ -327,31 +320,6 @@ export default function HelpScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.warmWhite },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: SPACING.lg,
-    paddingVertical: SPACING.md,
-    backgroundColor: COLORS.white,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.border,
-  },
-  backBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  headerTitle: {
-    flex: 1,
-    fontSize: 18,
-    fontFamily: FONTS.bold,
-    color: COLORS.black,
-    textAlign: "center",
-    marginRight: 44,
-  },
   content: { padding: SPACING.lg },
 
   // Hero section
@@ -360,8 +328,8 @@ const styles = StyleSheet.create({
     marginBottom: SPACING.lg,
   },
   heroImg: {
-    width: 220,
-    height: 160,
+    width: 112,
+    height: 112,
     marginBottom: SPACING.sm,
   },
   heroTitle: {

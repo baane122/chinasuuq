@@ -2,6 +2,7 @@ import React, { useMemo } from "react";
 import { View, Text, StyleSheet } from "react-native";
 import { COLORS, SPACING, RADIUS, FONTS } from "@/lib/theme";
 import { formatUSD, formatCNY } from "@/lib/utils";
+import { DEFAULT_CNY_PER_USD } from "@/lib/exchange";
 import type { PriceTier } from "@/lib/moq";
 
 interface PriceTableProps {
@@ -30,12 +31,20 @@ export default function PriceTable({
   cnyPerUsd,
   locale,
 }: PriceTableProps) {
-  // Same sane band the FX store uses: a flipped/stale rate can't render ¥1 as $10k.
-  const rate = Math.min(Math.max(Number(cnyPerUsd) || 7, 2), 20);
+  // Same sane band the FX store uses: a flipped/stale rate can't render ¥1 as
+  // $10k. The fallback is the shared constant — this used to be a bare 7 while
+  // ProductCard and the cart derived the same figure at 6.66, so before the FX
+  // store warmed up this table and the hero price disagreed.
+  const rate = Math.min(
+    Math.max(Number(cnyPerUsd) || DEFAULT_CNY_PER_USD, 2),
+    20
+  );
 
   const rows = useMemo(() => {
     const list = tiers.length > 0 ? tiers : fallbackUnitCny > 0
-      ? [{ minQty: 1, maxQty: null, priceCny: fallbackUnitCny, label: "Standard" } as PriceTier]
+      ? // No ladder was read from the listing, so this is not a "Standard"
+        // tier — it is the single unit price we do know. No invented label.
+        [{ minQty: 1, maxQty: null, priceCny: fallbackUnitCny } as PriceTier]
       : [];
     return list;
   }, [tiers, fallbackUnitCny]);
@@ -55,7 +64,9 @@ export default function PriceTable({
   if (rows.length === 0) return null;
 
   const unitUsd = (cny: number) => cny / rate;
-  const totalCny = applicable ? applicable.priceCny * qty : 0;
+  // Round to cents: 3 × ¥19.9 at a fractional rate otherwise prints a
+  // four-decimal total.
+  const totalCny = applicable ? Math.round(applicable.priceCny * qty * 100) / 100 : 0;
 
   return (
     <View style={styles.card}>

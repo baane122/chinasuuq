@@ -1,3 +1,4 @@
+import { usePrefersReduceMotion } from "@/lib/useReduceMotion";
 import React, { useEffect, useRef } from "react";
 import { View, Animated, StyleSheet } from "react-native";
 import { COLORS, SPACING, RADIUS } from "@/lib/theme";
@@ -10,26 +11,30 @@ interface SkeletonProps {
 }
 
 export function SkeletonLoader({ width, height = 16, borderRadius = RADIUS.sm, style }: SkeletonProps) {
+  const reduce = usePrefersReduceMotion();
   const pulseAnim = useRef(new Animated.Value(0.3)).current;
 
   useEffect(() => {
+    if (reduce) { pulseAnim.setValue(0.6); return; }
     const animation = Animated.loop(
       Animated.sequence([
         Animated.timing(pulseAnim, {
           toValue: 1,
           duration: 800,
+          isInteraction: false,
           useNativeDriver: true,
         }),
         Animated.timing(pulseAnim, {
           toValue: 0.3,
           duration: 800,
+          isInteraction: false,
           useNativeDriver: true,
         }),
       ])
     );
     animation.start();
     return () => animation.stop();
-  }, [pulseAnim]);
+  }, [pulseAnim, reduce]);
 
   return (
     <Animated.View

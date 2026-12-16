@@ -13,20 +13,16 @@ import {
   TouchableOpacity,
   ScrollView,
   Alert,
-  Linking,
 } from "react-native";
 import { Image } from "expo-image";
 import * as Haptics from "expo-haptics";
-import { useRouter } from "expo-router";
 import { COLORS, SPACING, RADIUS, FONTS } from "@/lib/theme";
 import { BottomSheet } from "@/components/BottomSheet";
-import { useCartStore } from "@/store/cart";
-import { useAuthStore } from "@/store/auth";
 import { useI18n } from "@/lib/i18n";
 import type { Product } from "@/types";
 import { useFx, cnyToUsdSync } from "@/lib/exchange";
 import { formatCNY, formatUSD } from "@/lib/utils";
-import { supabase } from "@/lib/supabase";
+import { Package, SwatchBook } from "lucide-react-native";
 import { saveMoqDecision, enrichMoqWithAi } from "@/db";
 import { moqOrderRules, describeMoq } from "@/lib/moqIngest";
 import {
@@ -49,7 +45,10 @@ interface ProductReviewSheetProps {
   /** Optional externally-supplied rules (e.g. from supplier listing data); defaults resolved from the capture */
   rules?: OrderRules;
   onClose: () => void;
-  onAddToCart?: (quantity: number, options: Record<string, string>) => void;
+  initialQuantity: number;
+  initialOptions: Record<string, string>;
+  manualPrice: boolean;
+  onAddToCart: (quantity: number, options: Record<string, string>, unitCny: number) => void;
   onAskSmallerQty?: () => void;
   /** Tells the parent a human accepted or typed a minimum. */
   onMoqConfirmed?: (moq: number, rawText: string | null) => void;
@@ -68,13 +67,10 @@ export default function ProductReviewSheet({
   capturedText,
   rules: externalRules,
   onClose,
-  onAddToCart,
+  onAddToCart, initialQuantity, initialOptions, manualPrice,
   onAskSmallerQty,
   onMoqConfirmed,
 }: ProductReviewSheetProps) {
-  const addItem = useCartStore((s) => s.addItem);
-  const authUser = useAuthStore((s) => s.user);
-  const router = useRouter();
   const { t, locale } = useI18n();
 
   // Central i18n keys (design-qa owned) with an inline English fallback if a key ever disappears
@@ -83,12 +79,10 @@ export default function ProductReviewSheet({
     return v === key ? fallback : v;
   };
 
-  const [qty, setQty] = useState(0); // 0 = uninitialized; initialized from rules below
+  const [qty, setQty] = useState(initialQuantity);
   const [selectedVariantId, setSelectedVariantId] = useState<string | null>(null);
-  const [selectedOptions, setSelectedOptions] = useState<Record<string, string>>({});
-  const { cnyPerUsd: rate } = useFx();
-  /** ChinaSuuq service fee — from `settings` KV key 'service_fee_pct', default 5%. */
-  const [serviceFeeRate, setServiceFeeRate] = useState(0.05);
+  const [selectedOptions, setSelectedOptions] = useState<Record<string, string>>(initialOptions);
+  const { serviceFeeRate } = useFx();
   /** A minimum the reviewer accepted or typed: wins over every machine reading. */
   const [manualMoq, setManualMoq] = useState<{ moq: number; raw: string | null } | null>(null);
 
@@ -121,38 +115,13 @@ export default function ProductReviewSheet({
   const resolution = order?.resolution ?? null;
   const structure = order?.structure ?? null;
 
-  // Service fee is admin-configurable in the `settings` KV table (public-read).
-  // Accepts either a fraction (0.05) or a percent (5); absent/invalid → 5%.
-  useEffect(() => {
-    let alive = true;
-    void (async () => {
-      try {
-        const { data } = await supabase
-          .from("settings")
-          .select("value")
-          .eq("key", "service_fee_pct")
-          .maybeSingle();
-        if (!alive || !data) return;
-        const raw = (data as { value?: unknown }).value;
-        const n = typeof raw === "string" ? Number(raw) : typeof raw === "number" ? raw : null;
-        if (n === null || !Number.isFinite(n) || n <= 0 || n > 100) return;
-        setServiceFeeRate(n > 1 ? n / 100 : n);
-      } catch {
-        /* settings unreadable — keep the 5% default */
-      }
-    })();
-    return () => {
-      alive = false;
-    };
-  }, []);
-
   // Reset when a new product arrives
   useEffect(() => {
     if (!product) return;
     setSelectedVariantId(product.variants.length === 1 ? product.variants[0].id : null);
-    setSelectedOptions({});
+    setSelectedOptions(initialOptions);
     setManualMoq(null);
-    setQty(0); // triggers init from rules
+    setQty(initialQuantity);
   }, [product?.id]);
 
   // Initialize / floor quantity at the MOQ once rules are known
@@ -186,6 +155,7 @@ export default function ProductReviewSheet({
 
   const tier = useMemo<PriceTier | null>(() => (rules ? calculateTierPrice(rules, qty) : null), [rules, qty]);
 
+  const unitPriceCny = manualPrice ? basePriceCny : tier?.priceCny ?? basePriceCny;
   const validation = useMemo<MOQValidationResult | null>(
     () => (rules ? validateMOQ(rules, qty, selectedVariantId ? [selectedVariantId] : undefined, locale) : null),
     [rules, qty, selectedVariantId]
@@ -201,7 +171,7 @@ export default function ProductReviewSheet({
    *  international shipping needs weight/volume → pending; duties depend on destination rules → pending. */
   const costLines = useMemo((): CostLine[] => {
     if (!product) return [];
-    const goods = basePriceCny * qty;
+    const goods = unitPriceCny * qty;
     const hasDomestic = (product.domestic_shipping_cny ?? 0) > 0;
     return [
       { label: ts("reviewSheet.goodsSubtotal", "Goods subtotal"), amountCny: goods, status: "known" },
@@ -214,7 +184,7 @@ export default function ProductReviewSheet({
       { label: ts("reviewSheet.internationalShipping", "International shipping"), amountCny: null, status: "pending" },
       { label: ts("reviewSheet.duties", "Duties & destination charges"), amountCny: null, status: "pending" },
     ];
-  }, [product, basePriceCny, qty, locale, serviceFeeRate]);
+  }, [product, unitPriceCny, qty, locale, serviceFeeRate]);
 
   /** Only charges with real numbers go into "payable now" — pending lines are excluded, never guessed */
   const amountPayableNow = useMemo(
@@ -232,40 +202,13 @@ export default function ProductReviewSheet({
   const fmtUSD = (cny: number) => formatUSD(cnyToUsdSync(cny));
   const fmtCNY = (cny: number) => formatCNY(cny);
 
-  const unitPriceCny = tier?.priceCny ?? basePriceCny;
 
   const handleAddToCart = () => {
     if (validation && !validation.valid) {
       Alert.alert(ts("moq.minimumNotMet", "Minimum order not met"), validation.message);
       return;
     }
-    // Cart requires login (product decision 2026-10-03): mirrors the gate in
-    // SmartProductForm so no add-to-cart path bypasses authentication.
-    if (!authUser) {
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
-      Alert.alert(
-        ts("auth.signInRequired", "Sign in required"),
-        ts(
-          "auth.signInToContinueCart",
-          "You need a ChinaSuuq account to add items to your cart. Sign in to continue."
-        ),
-        [
-          { text: "Cancel", style: "cancel" },
-          {
-            text: ts("auth.signIn", "Sign In"),
-            onPress: () => {
-              router.push("/(auth)/login");
-            },
-          },
-        ]
-      );
-      return;
-    }
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    // The reviewed product carries the MOQ provenance, so the cart can repeat
-    // the same verdict ("minimum 20, detected") without re-reading anything.
-    addItem(reviewedProduct!, qty, selectedOptions, { exchange_rate: rate });
-    onAddToCart?.(qty, selectedOptions);
+    onAddToCart(qty, selectedOptions, unitPriceCny);
   };
 
   const handleAskSmallerQty = () => {
@@ -290,6 +233,9 @@ export default function ProductReviewSheet({
 
   return (
     <BottomSheet visible={visible} onClose={onClose} height={680}>
+      <TouchableOpacity accessibilityRole="button" onPress={onClose} style={{ paddingVertical: 12 }}>
+        <Text style={{fontFamily: FONTS.semibold, color: COLORS.gray700}}>{locale === "so" ? "‹ Wax ka beddel" : "‹ Edit details"}</Text>
+      </TouchableOpacity>
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.container}>
 
         {/* ============ Section 1: Product identity ============ */}
@@ -309,7 +255,7 @@ export default function ProductReviewSheet({
               />
             ) : (
               <View style={[styles.productImage, styles.imageFallback]}>
-                <Text style={styles.imageFallbackText}>📦</Text>
+                <Package size={32} color={COLORS.gray500} />
               </View>
             )}
             <View style={styles.identityInfo}>
@@ -333,20 +279,10 @@ export default function ProductReviewSheet({
               ) : (
                 <View style={styles.dataBadgeWarn}>
                   <Text style={styles.dataBadgeTextWarn}>
-                    ⏳ {ts("reviewSheet.supplierConfirmationNeeded", "Supplier confirmation needed")}
+                    {ts("reviewSheet.supplierConfirmationNeeded", "Supplier confirmation needed")}
                   </Text>
                 </View>
               )}
-              {product.source_url ? (
-                <TouchableOpacity
-                  onPress={() => Linking.openURL(product.source_url).catch(() => {})}
-                  activeOpacity={0.7}
-                >
-                  <Text style={styles.viewOriginalText}>
-                    ↗ {ts("reviewSheet.viewOriginal", "View original listing")}
-                  </Text>
-                </TouchableOpacity>
-              ) : null}
             </View>
           </View>
         </View>
@@ -375,7 +311,7 @@ export default function ProductReviewSheet({
                       <Image source={{ uri: image }} style={styles.variantImage} contentFit="cover" transition={150} />
                     ) : (
                       <View style={[styles.variantImage, styles.variantImageFallback]}>
-                        <Text style={styles.variantImageFallbackText}>🎨</Text>
+                        <SwatchBook size={22} color={COLORS.gray600} />
                       </View>
                     )}
                     <Text style={styles.variantName} numberOfLines={1}>{variant.name}</Text>
@@ -498,15 +434,15 @@ export default function ProductReviewSheet({
           {/* Pack math display */}
           {packDisplay && (
             <View style={styles.packBox}>
-              <Text style={styles.packBoxText}>📦 {packDisplay.displayText}</Text>
+              <Text style={styles.packBoxText}>{packDisplay.displayText}</Text>
             </View>
           )}
 
           {/* Tier price + next-tier nudge */}
-          {tier && (
+          {tier && !manualPrice && (
             <View style={styles.tierBox}>
               <Text style={styles.tierBoxText}>
-                  💰 {tier.label ? tier.label + " · " : ""}{ts("moq.unitPrice", "Unit price")}: {fmtUSD(tier.priceCny)}
+                  {tier.label ? tier.label + " · " : ""}{ts("moq.unitPrice", "Unit price")}: {fmtUSD(tier.priceCny)}
               </Text>
             </View>
           )}
@@ -531,7 +467,7 @@ export default function ProductReviewSheet({
           {structure?.mixed && (
             <View style={styles.packBox}>
               <Text style={styles.packBoxText}>
-                🔀 {ts("reviewSheet.mixedBatch", "Mix and match allowed")} · {ts("moq.totalPieces", "Total")} ≥{" "}
+                {ts("reviewSheet.mixedBatch", "Mix and match allowed")} · {ts("moq.totalPieces", "Total")} ≥{" "}
                 {structure.mixedMinimum ?? rules.productMoq}
               </Text>
             </View>
@@ -540,7 +476,7 @@ export default function ProductReviewSheet({
           {/* Validation message */}
           {validation && !validation.valid && (
             <View style={styles.validationBox}>
-              <Text style={styles.validationText}>⚠️ {validation.message}</Text>
+              <Text style={styles.validationText}>{validation.message}</Text>
               {validation.suggestedQty ? (
                 <TouchableOpacity
                   style={styles.validationFixBtn}
@@ -571,7 +507,7 @@ export default function ProductReviewSheet({
                   </Text>
                 ) : (
                   <View style={styles.pendingBadge}>
-                    <Text style={styles.pendingBadgeText}>⏳ {ts("reviewSheet.pending", "Pending")}</Text>
+                    <Text style={styles.pendingBadgeText}>{ts("reviewSheet.pending", "Pending")}</Text>
                   </View>
                 )}
               </View>
@@ -589,7 +525,7 @@ export default function ProductReviewSheet({
             {hasPendingCosts && (
               <View style={styles.pendingNoteBox}>
                 <Text style={styles.pendingNoteText}>
-                  ⏳ {ts("reviewSheet.remainingToConfirm", "Remaining amount to be confirmed")} — {ts("reviewSheet.shippingPendingNote", "Shipping will be quoted after weight and packing details are confirmed.")}
+                  {ts("reviewSheet.remainingToConfirm", "Remaining amount to be confirmed")} — {ts("reviewSheet.shippingPendingNote", "Shipping will be quoted after weight and packing details are confirmed.")}
                 </Text>
               </View>
             )}
@@ -606,17 +542,17 @@ export default function ProductReviewSheet({
           <TouchableOpacity
             style={[styles.primaryBtn, validation && !validation.valid && styles.primaryBtnDisabled]}
             onPress={handleAddToCart}
-            disabled={!validation || !validation.valid}
+            disabled={!validation || !validation.valid || !(unitPriceCny > 0)}
             activeOpacity={0.8}
           >
             <Text style={styles.primaryBtnText}>
               {ts("product.addToCart", "Add to Cart")} · {qty} {ts("moq.pieces", "pieces")}
             </Text>
-            <Text style={styles.primaryBtnSub}>{fmtUSD(amountPayableNow)} all-in estimate</Text>
+            <Text style={styles.primaryBtnSub}>{fmtUSD(amountPayableNow)} · {locale === "so" ? "Kharashka la og yahay" : "Known costs"}</Text>
           </TouchableOpacity>
 
           <TouchableOpacity style={styles.secondaryBtn} onPress={handleAskSmallerQty} activeOpacity={0.7}>
-            <Text style={styles.secondaryBtnText}>💬 {ts("reviewSheet.askSmallerQuantity", "Ask about a smaller quantity")}</Text>
+            <Text style={styles.secondaryBtnText}>{ts("reviewSheet.askSmallerQuantity", "Ask about a smaller quantity")}</Text>
           </TouchableOpacity>
         </View>
       </ScrollView>

@@ -1,3 +1,5 @@
+import { SignInPrompt } from "@/components/ui/SignInPrompt";
+import { ScreenHeader } from "@/components/ui/ScreenHeader";
 import React, { useEffect, useState } from "react";
 import {
   View,
@@ -12,8 +14,7 @@ import {
   Platform,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useRouter } from "expo-router";
-import { ArrowLeft, User, MapPin, Briefcase, Phone, Save } from "lucide-react-native";
+import { User, MapPin, Mail, Briefcase, Phone, Save } from "lucide-react-native";
 import * as Haptics from "expo-haptics";
 import { COLORS, SPACING, RADIUS, FONTS } from "@/lib/theme";
 import { useI18n } from "@/lib/i18n";
@@ -21,8 +22,8 @@ import { useAuthStore } from "@/store/auth";
 import { getProfile, updateProfile } from "@/db/index";
 
 export default function PersonalInfoScreen() {
-  const { t } = useI18n();
-  const router = useRouter();
+  const { t, locale } = useI18n();
+  const so = locale === "so";
   const user = useAuthStore((s) => s.user);
 
   const [fullName, setFullName] = useState(user?.full_name || "");
@@ -42,6 +43,7 @@ export default function PersonalInfoScreen() {
           setFullName(p.full_name ?? user.full_name ?? "");
           setPhone(p.phone ?? user.phone ?? "");
           setCity(p.city ?? user.city ?? "");
+          setBusinessName(p.business_name ?? "");
         }
       } catch (e) {
         // Falls back to the auth-store values above, so the form is still
@@ -70,6 +72,9 @@ export default function PersonalInfoScreen() {
         full_name: fullName.trim(),
         phone: phone.trim() || null,
         city: city.trim() || null,
+        // The field was labelled "(optional)" and bound to state that was never
+        // read or saved — a business name typed here simply vanished.
+        business_name: businessName.trim() || null,
       });
       if (error) {
         Alert.alert("Error", error || "Could not save. Please try again.");
@@ -88,14 +93,10 @@ export default function PersonalInfoScreen() {
     <SafeAreaView style={styles.container} edges={["top"]}>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
         {/* Header */}
-        <View style={styles.header}>
-          <Pressable style={styles.backButton} onPress={() => router.back()} android_ripple={{ color: COLORS.gray100 }}>
-            <ArrowLeft size={22} color={COLORS.black} />
-          </Pressable>
-          <Text style={styles.headerTitle}>Personal Information</Text>
-          <View style={{ width: 40 }} />
-        </View>
+        <ScreenHeader>{so ? "Macluumaadka shakhsiga" : "Personal information"}</ScreenHeader>
 
+        {!user ? <SignInPrompt image={require("../../assets/icons/profile.webp")} title={so ? "Soo gal si aad u sii waddo" : "Sign in to continue"}
+          detail={so ? "Xogtaada ku kaydi akoonkaaga." : "Save your details to your account for faster checkout."} /> :
         <ScrollView style={styles.scroll} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
           {!initialized ? (
             <View style={styles.centerLoading}>
@@ -111,19 +112,19 @@ export default function PersonalInfoScreen() {
               </View>
 
               <Field
-                label="Full Name" icon={<User size={18} color={COLORS.gray400} />}
-                value={fullName} onChange={setFullName} placeholder="Your full name"
+                label={so ? "Magaca oo dhan" : "Full Name"} icon={<User size={18} color={COLORS.gray400} />}
+                value={fullName} onChange={setFullName} placeholder={so ? "Magacaaga oo dhan" : "Your full name"}
               />
               <Field
-                label="Email" icon={<MapPin size={18} color={COLORS.gray400} />}
+                label={so ? "Iimaylka" : "Email"} icon={<Mail size={18} color={COLORS.gray400} />}
                 value={user?.email || ""} onChange={() => {}} editable={false} disabled
               />
               <Field
-                label="Phone" icon={<Phone size={18} color={COLORS.gray400} />}
+                label={so ? "Telefoonka" : "Phone"} icon={<Phone size={18} color={COLORS.gray400} />}
                 value={phone} onChange={setPhone} placeholder="+252 ..." keyboardType="phone-pad"
               />
               <Field
-                label="City" icon={<MapPin size={18} color={COLORS.gray400} />}
+                label={so ? "Magaalada" : "City"} icon={<MapPin size={18} color={COLORS.gray400} />}
                 value={city} onChange={setCity} placeholder="e.g. Mogadishu, Hargeisa"
               />
               <Field
@@ -141,7 +142,7 @@ export default function PersonalInfoScreen() {
             </View>
           )}
           <View style={{ height: 60 }} />
-        </ScrollView>
+        </ScrollView>}
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
@@ -174,13 +175,6 @@ function Field({
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.warmWhite },
-  header: {
-    flexDirection: "row", alignItems: "center", justifyContent: "space-between",
-    paddingHorizontal: SPACING.lg, paddingVertical: SPACING.md,
-    backgroundColor: COLORS.white, borderBottomWidth: 1, borderBottomColor: COLORS.border,
-  },
-  backButton: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center" },
-  headerTitle: { fontSize: 17, fontFamily: FONTS.semibold, color: COLORS.black },
   scroll: { flex: 1 },
   centerLoading: { paddingVertical: 80, alignItems: "center" },
   card: { backgroundColor: COLORS.white, borderRadius: RADIUS.lg, marginHorizontal: SPACING.lg, marginTop: SPACING.lg, padding: SPACING.lg, borderWidth: 1, borderColor: COLORS.border },

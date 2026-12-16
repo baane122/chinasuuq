@@ -41,11 +41,24 @@
   --color-warning: #F79009;
   --color-error: #D92D20;
   --color-info: #2970FF;
-  --font-sans: "Inter", system-ui, -apple-system, sans-serif;
+  --font-sans: var(--font-inter), system-ui, -apple-system, sans-serif;
   --radius-sm: 10px;
   --radius-lg: 18px;
   --radius-2xl: 28px;
   --radius-pill: 999px;
+
+  /* ── Elevation scale ──
+     A real hierarchy instead of one `shadow-sm` everywhere. Mission Control
+     sits on a warm canvas, so shadows stay warm-tinted and very low-contrast;
+     depth comes from the hairline border + border highlight, not from blur. */
+  --shadow-e1: 0 1px 2px rgba(17, 17, 17, 0.04), 0 1px 1px rgba(17, 17, 17, 0.03);
+  --shadow-e2: 0 2px 4px rgba(17, 17, 17, 0.04), 0 4px 12px -2px rgba(17, 17, 17, 0.06);
+  --shadow-e3: 0 8px 24px -6px rgba(17, 17, 17, 0.12), 0 2px 6px rgba(17, 17, 17, 0.04);
+  --shadow-e4: 0 24px 48px -12px rgba(17, 17, 17, 0.18), 0 4px 12px -4px rgba(17, 17, 17, 0.06);
+
+  /* ── Motion ── */
+  --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
 }
 
 /* ── Mission Control semantic surfaces ──
@@ -56,31 +69,51 @@
 :root {
   --admin-surface: #ffffff;              /* raised cards, inputs, panels */
   --admin-surface-2: var(--color-dark-50); /* table header / subtle inset */
+  --admin-surface-3: #f5f3f1;            /* deeper inset (rail, code, wells) */
   --admin-canvas: var(--color-warm-50);   /* page background */
-  --admin-border: rgba(17, 17, 17, 0.06);
+  /* Card border + the 1px inner highlight that gives a card its "lifted"
+     edge without any blur. `--admin-ring` is the outer hairline. */
+  --admin-border: rgba(17, 17, 17, 0.07);
   --admin-border-strong: rgba(17, 17, 17, .14);
+  --admin-edge: rgba(255, 255, 255, 0.9);
+  --admin-ring: rgba(17, 17, 17, 0.04);
   --admin-text: var(--color-dark-900);
-  --admin-text-muted: rgba(17, 17, 17, 0.5);
-  --admin-text-faint: rgba(17, 17, 17, 0.35);
+  --admin-text-muted: rgba(17, 17, 17, 0.52);
+  --admin-text-faint: rgba(17, 17, 17, 0.34);
   --admin-hover: rgba(17, 17, 17, 0.05);
-  --admin-row-hover: rgba(255, 90, 10, 0.04);
+  --admin-row-hover: rgba(255, 90, 10, 0.045);
+  --admin-row-selected: rgba(255, 90, 10, 0.08);
+  --admin-focus: rgba(255, 90, 10, 0.18);
+  --admin-rail: #0d0c0b;                 /* sidebar, darker than any surface */
+  --admin-glass: rgba(255, 252, 248, 0.72);
   --skeleton-base: #f1efed;
   --skeleton-highlight: #e7e4e1;
+  --admin-gradient: linear-gradient(180deg, rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0));
 }
 
 .dark {
   --admin-surface: var(--color-dark-900);
   --admin-surface-2: var(--color-dark-800);
+  --admin-surface-3: var(--color-dark-800);
   --admin-canvas: var(--color-dark-950);
-  --admin-border: rgba(255, 255, 255, 0.08);
-  --admin-border-strong: rgba(255, 255, 255, 0.16);
+  --admin-border: rgba(255, 255, 255, 0.09);
+  --admin-border-strong: rgba(255, 255, 255, 0.18);
+  --admin-edge: rgba(255, 255, 255, 0.055);
+  --admin-ring: rgba(0, 0, 0, 0.4);
   --admin-text: #f5f5f4;
-  --admin-text-muted: rgba(245, 245, 244, 0.6);
+  --admin-text-muted: rgba(245, 245, 244, 0.62);
   --admin-text-faint: rgba(245, 245, 244, 0.4);
   --admin-hover: rgba(255, 255, 255, 0.06);
-  --admin-row-hover: rgba(255, 90, 10, 0.1);
+  --admin-row-hover: rgba(255, 90, 10, 0.09);
+  --admin-row-selected: rgba(255, 90, 10, 0.16);
+  --admin-focus: rgba(255, 90, 10, 0.35);
+  --admin-rail: #060606;
+  /* Dark canvas is near-black, so the topbar must be a dark tint or text
+     scrolling under it turns into a grey smear. */
+  --admin-glass: rgba(10, 10, 10, 0.72);
   --skeleton-base: #1c1917;
   --skeleton-highlight: #292524;
+  --admin-gradient: linear-gradient(180deg, rgba(255, 255, 255, 0.045), rgba(255, 255, 255, 0));
 }
 
 @layer base {
@@ -248,9 +281,49 @@ body {
   .admin-btn-danger {
     @apply inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-error/20 bg-error/5 px-4 text-sm font-semibold text-error transition-all hover:bg-error/10 active:scale-[0.98];
   }
+
+  /* ── Card ──
+     The single card shell used by every admin surface. Depth is a hairline
+     border + a 1px top highlight; hover only lifts the border (never the
+     layout), so dense tables don't twitch as the pointer moves. */
+  .admin-card {
+    @apply rounded-2xl border border-[var(--admin-border)] bg-[var(--admin-surface)];
+    box-shadow: var(--shadow-e1), inset 0 1px 0 var(--admin-edge);
+    transition: border-color 180ms var(--ease-out-quint), box-shadow 180ms var(--ease-out-quint);
+  }
+  .admin-card-interactive:hover {
+    @apply border-[var(--admin-border-strong)];
+    box-shadow: var(--shadow-e3), inset 0 1px 0 var(--admin-edge);
+    transform: translateY(-1px);
+  }
+
+  /* ── Toolbar / segmented controls ── */
+  .admin-toolbar {
+    @apply flex flex-wrap items-center gap-2;
+  }
+  .admin-segment {
+    @apply inline-flex items-center gap-0.5 rounded-xl border border-[var(--admin-border)] bg-[var(--admin-surface-2)] p-0.5;
+  }
+  .admin-segment-item {
+    @apply rounded-[9px] px-2.5 py-1 text-[11px] font-semibold text-[var(--admin-text-muted)] transition-all;
+  }
+  .admin-segment-item[data-active="true"] {
+    @apply bg-[var(--admin-surface)] text-[var(--admin-text)];
+    box-shadow: var(--shadow-e1);
+  }
+
+  /* ── Icon button ── */
+  .admin-icon-btn {
+    @apply inline-flex h-9 w-9 items-center justify-center rounded-xl text-[var(--admin-text-muted)] transition-all hover:bg-[var(--admin-hover)] hover:text-[var(--admin-text)] active:scale-95;
+  }
+
+  /* ── Eyebrow kicker used above page titles ── */
+  .admin-eyebrow {
+    @apply text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--admin-text-faint)];
+  }
 }
 
-/* Table row polish for admin tables */
+/* Table polish for admin tables */
 .admin-table th {
   @apply whitespace-nowrap bg-[var(--admin-surface-2)] px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-[var(--admin-text-muted)];
 }
@@ -259,6 +332,32 @@ body {
 }
 .admin-table tbody tr {
   @apply transition-colors hover:bg-[var(--admin-row-hover)];
+}
+
+/* Numeric cells should never jitter between renders. */
+.admin-num {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+
+/* Sticky table header: keeps column labels visible inside a long list while
+   the page itself scrolls (the table is its own scroll container). */
+.admin-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  backdrop-filter: blur(8px);
+}
+
+/* Row-selection highlight for batch actions. */
+.admin-table tbody tr[data-selected="true"] {
+  background: var(--admin-row-selected);
+}
+
+/* Focus visibility that reads on both canvases. */
+.admin-focusable:focus-visible {
+  outline: 2px solid var(--color-brand-500);
+  outline-offset: 2px;
 }
 
 /* Skeleton shimmer */
@@ -280,4 +379,112 @@ body {
 .scrollbar-slim::-webkit-scrollbar-thumb {
   background: rgba(255, 255, 255, 0.15);
   border-radius: 2px;
+}
+
+/* Storefront. Keep every page aligned below the fixed navigation. */
+.storefront-hero {
+  background: radial-gradient(ellipse at 87% 40%, var(--color-brand-100), transparent 53%),
+    linear-gradient(135deg, white, var(--color-warm-50));
+}
+html { scroll-padding-top: 5rem; }
+:where(button, a[href], select):not(:disabled) { cursor: pointer; }
+:where(button, a[href], select, [tabindex]):focus-visible {
+  outline: 3px solid var(--color-brand-600);
+  outline-offset: 3px;
+}
+main.bg-warm-50 > section:first-of-type h1, main > section:first-of-type h1 {
+  text-wrap: balance;
+  letter-spacing: -0.045em;
+}
+main.bg-warm-50 > section:first-of-type h1 + p, main > section:first-of-type h1 + p {
+  color: var(--color-dark-600);
+  text-wrap: pretty;
+}
+@media (max-width: 640px) {
+  input:not([type="checkbox"], [type="radio"]), textarea, select { font-size: 16px; }
+  input:is([type="checkbox"], [type="radio"]) { min-height: auto; }
+  main.bg-warm-50 > section:first-of-type h1 { font-size: clamp(1.875rem, 8.8vw, 2.45rem); }
+  main.bg-warm-50 > section:first-of-type { padding-top: 6rem; }
+}
+
+/* Let the usable workspace, including a collapsed rail, determine card density. */
+.admin-main { scroll-padding-top: 5rem; }
+.admin-body { container: panels / inline-size; }
+.admin-shell {
+  --admin-text-muted: #615c58;
+  --admin-text-faint: #736d68;
+  --admin-border: rgba(29, 22, 17, .1);
+  --admin-glass: rgba(255, 252, 248, .96);
+}
+.dark .admin-shell {
+  --admin-text-muted: #d1ccc7;
+  --admin-text-faint: #aaa39e;
+  --admin-border: rgba(255, 255, 255, .13);
+  --admin-glass: rgba(10, 10, 10, .96);
+  color-scheme: dark;
+}
+.admin-shell .admin-card { border-radius: 18px; box-shadow: var(--shadow-e1), inset 0 1px var(--admin-edge); }
+.admin-shell .admin-btn-primary { color: var(--color-dark-950); font-weight: 700; }
+.admin-shell .admin-btn-primary:hover { background: var(--color-brand-400); }
+.admin-shell .admin-stat { container-type: inline-size; }
+.admin-stat > div:nth-child(2) { gap: .5rem; }
+.admin-stat .admin-num, .admin-stat p {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.22;
+}
+.admin-stat p:first-child { letter-spacing: .055em; }
+.admin-stat p.admin-num { font-size: clamp(1.15rem, 12cqi, 1.7rem); }
+@container (max-width: 154px) {
+  .admin-stat > div:nth-child(2) > div:nth-child(2) { display: none; }
+}
+.dashboard-overview, .dashboard-totals { display: grid; gap: 1rem; min-width: 0; }
+.dashboard-overview { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); }
+.dashboard-totals { grid-column: 1 / -1; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.admin-shell .dashboard-revenue {
+  background: linear-gradient(112deg, var(--color-dark-900), var(--color-dark-700));
+  --admin-text: white;
+  --admin-text-muted: var(--color-dark-100);
+  --admin-text-faint: var(--color-dark-200);
+  --admin-border: #ffffff30;
+  overflow-wrap: anywhere;
+  box-shadow: var(--shadow-e2);
+}
+.dashboard-revenue .admin-num { font-variant-numeric: tabular-nums; }
+.admin-main .admin-stat { background: linear-gradient(135deg, var(--admin-surface), var(--admin-surface-2)); }
+.admin-main .admin-stat > div:first-child { opacity: .6; }
+.admin-shell input[type=date] { min-width: 0; max-width: 100%; }
+.admin-shell .admin-segment { flex-wrap: wrap; }
+.admin-shell .admin-segment-item[aria-pressed=true] { background: var(--color-brand-500); color: var(--color-dark-900); }
+.admin-shell tr:focus-visible { outline-offset: -3px; }
+.admin-shell .admin-icon-btn { min-width: 2.5rem; min-height: 2.5rem; }
+.admin-shell .admin-input { min-width: 0; }
+.admin-shell table { font-variant-numeric: tabular-nums; }
+.admin-shell table th { letter-spacing: .055em; }
+.admin-shell button:disabled { cursor: not-allowed; }
+@container panels (min-width: 1100px) {
+  .dashboard-overview { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, .7fr); }
+  .dashboard-totals { grid-column: auto; grid-template-columns: 1fr; }
+}
+@container panels (max-width: 970px) {
+  .admin-metrics:has(> :nth-child(5)) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@container panels (max-width: 665px) {
+  .dashboard-overview { grid-template-columns: minmax(0, 1fr); gap: .75rem; }
+  .dashboard-totals, .admin-metrics, .admin-metrics:has(> :nth-child(5)) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: .625rem;
+  }
+  :is(.admin-metrics, .dashboard-totals) > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .admin-stat { padding: .875rem; }
+  .order-actions { display: grid; width: 100%; grid-template-columns: 1fr auto 1fr; }
+  .order-actions > button { grid-column: 1 / -1; justify-content: center; }
+  .order-actions > input { width: 100%; padding-inline: .375rem; }
+}
+@media (max-width: 767px) {
+  .admin-shell > aside { padding-bottom: env(safe-area-inset-bottom); }
+  .admin-shell .admin-icon-btn { min-width: 44px; min-height: 44px; }
+  .admin-shell .admin-body { padding-bottom: calc(2rem + env(safe-area-inset-bottom)); }
+  .admin-shell .admin-body .admin-btn-primary, .admin-shell .admin-body .admin-btn-outline { height: auto; min-height: 44px; }
+  .admin-shell .admin-body [role=dialog] { max-height: 100dvh; }
 }

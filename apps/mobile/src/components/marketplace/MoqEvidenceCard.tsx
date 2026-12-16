@@ -98,6 +98,11 @@ export default function MoqEvidenceCard({
     try {
       const res = await askAi();
       setAiAnswer(res);
+    } catch (e) {
+      // A rejected read is not "no MOQ": the customer tapped Ask and must see
+      // that it failed, not a spinner that quietly stops.
+      console.warn("[moq] AI read failed", e);
+      setAiAnswer(null);
     } finally {
       setAiBusy(false);
     }

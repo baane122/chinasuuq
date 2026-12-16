@@ -284,6 +284,7 @@ function ProductsConsole() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [bulkBusy, setBulkBusy] = useState<null | string>(null);
   const [bulkNotice, setBulkNotice] = useState<string[]>([]);
+  const [bulkDeleteConfirm, setBulkDeleteConfirm] = useState(false);
 
   /* ── Panel (add / edit drawer) ── */
   const [panelOpen, setPanelOpen] = useState(false);
@@ -1000,7 +1001,7 @@ function ProductsConsole() {
                 <PinOff className="h-3.5 w-3.5" /> Un-feature
               </button>
               <button
-                onClick={runBulkDelete}
+                onClick={() => setBulkDeleteConfirm(true)}
                 disabled={!!bulkBusy}
                 className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-error/30 bg-white px-3 text-xs font-semibold text-error hover:bg-error/5 disabled:opacity-50 dark:bg-dark-900"
               >
@@ -1049,7 +1050,7 @@ function ProductsConsole() {
       >
         {view === "table" ? (
           <div className="overflow-x-auto rounded-2xl border border-dark-900/[0.06] bg-white dark:border-white/[0.08] dark:bg-dark-900">
-            <table className="w-full min-w-[720px] text-left text-sm">
+            <table data-mobile-rows className="w-full min-w-[720px] text-left text-sm">
               <thead>
                 <tr className="border-b border-dark-900/[0.06] text-[11px] uppercase tracking-wider text-dark-900/45 dark:border-white/[0.08] dark:text-neutral-500">
                   {canEdit && (
@@ -1075,13 +1076,13 @@ function ProductsConsole() {
                   return (
                     <tr key={p.id} className={cn("hover:bg-warm-50 dark:hover:bg-white/[0.02]", isSelected && "bg-brand-500/[0.04]")}>
                       {canEdit && (
-                        <td className="px-4 py-3 align-top">
+                        <td data-label="Select" className="px-4 py-3 align-top">
                           <button onClick={() => toggleSelect(p.id)} className="text-dark-900/40 hover:text-brand-500 dark:text-neutral-500" aria-label={`Select ${primary}`}>
                             {isSelected ? <CheckSquare className="h-4 w-4 text-brand-500" /> : <Square className="h-4 w-4" />}
                           </button>
                         </td>
                       )}
-                      <td className="px-4 py-3">
+                      <td data-label="Product" className="px-4 py-3">
                         <div className="flex items-start gap-3">
                           <div className="relative shrink-0">
                             <TrendingThumb product={p} className="h-12 w-12" rounded="rounded-lg" alt={primary} />
@@ -1103,7 +1104,7 @@ function ProductsConsole() {
                           </div>
                         </div>
                       </td>
-                      <td className="px-4 py-3 align-top">
+                      <td data-label="Price" className="px-4 py-3 align-top">
                         <p className="font-semibold text-dark-900 dark:text-neutral-100">{money.cny}</p>
                         {money.usd && (
                           <p className="text-[11px] text-dark-900/50 dark:text-neutral-400">
@@ -1111,16 +1112,16 @@ function ProductsConsole() {
                           </p>
                         )}
                       </td>
-                      <td className="px-4 py-3 align-top">
+                      <td data-label="Stock" className="px-4 py-3 align-top">
                         <StatusChip value={p.stock_status ?? "unknown"} />
                       </td>
-                      <td className="px-4 py-3 align-top">
+                      <td data-label="Status" className="px-4 py-3 align-top">
                         <StatusChip value={p.status ?? "unknown"} lifecycle />
                       </td>
-                      <td className="px-4 py-3 align-top text-dark-900/60 dark:text-neutral-400">
+                      <td data-label="Category" className="px-4 py-3 align-top text-dark-900/60 dark:text-neutral-400">
                         {p.categoryName ?? <span className="text-dark-900/35 italic dark:text-neutral-600">uncategorised</span>}
                       </td>
-                      <td className="px-4 py-3 align-top">
+                      <td data-label="Actions" className="px-4 py-3 align-top">
                         <RowActions
                           product={p}
                           canEdit={canEdit}
@@ -1235,6 +1236,20 @@ function ProductsConsole() {
         loading={deleting}
         onCancel={() => setDeleteTarget(null)}
         onConfirm={confirmDelete}
+      />
+
+      {/* ── Bulk delete confirm ── */}
+      <ConfirmDialog
+        open={bulkDeleteConfirm}
+        title="Delete selected products"
+        message={`Permanently delete ${formatNumber(ids.length)} selected product${ids.length === 1 ? "" : "s"}? This cannot be undone.`}
+        confirmText="Delete"
+        loading={bulkBusy === "delete"}
+        onCancel={() => setBulkDeleteConfirm(false)}
+        onConfirm={async () => {
+          setBulkDeleteConfirm(false);
+          await runBulkDelete();
+        }}
       />
 
       {/* ── Category wiring dialog ── */}
@@ -1401,8 +1416,32 @@ function CategorySyncDialog({
             )}
 
             {applied ? (
-              <div className="rounded-xl border border-success/30 bg-success/5 px-3 py-2.5 text-sm text-success">
-                Applied — {formatNumber(applied.linked)} product{applied.linked === 1 ? "" : "s"} linked now. {applied.unmatched.length ? `${formatNumber(applied.unmatched.length)} still unmatched.` : "Nothing left unmatched."}
+              <div className="space-y-2">
+                <div
+                  className={cn(
+                    "rounded-xl border px-3 py-2.5 text-sm",
+                    applied.writeFailures.length > 0
+                      ? "border-warning/30 bg-warning/5 text-dark-900 dark:text-neutral-200"
+                      : "border-success/30 bg-success/5 text-success"
+                  )}
+                >
+                  {applied.writeFailures.length > 0
+                    ? `${formatNumber(applied.linked)} linked, but the server refused ${formatNumber(applied.writeFailures.length)} — your role cannot update those products, or they were deleted mid-run. They are still unlinked.`
+                    : `Applied — ${formatNumber(applied.linked)} product${applied.linked === 1 ? "" : "s"} linked now. ${
+                        applied.unmatched.length
+                          ? `${formatNumber(applied.unmatched.length)} still unmatched (no category text matches).`
+                          : "Nothing left unmatched."
+                      }`}
+                </div>
+                {applied.writeFailures.length > 0 && (
+                  <ul className="max-h-40 space-y-1 overflow-y-auto rounded-xl border border-warning/20 bg-warning/5 p-3 text-xs text-dark-900/70 dark:text-neutral-400">
+                    {applied.writeFailures.map((u, i) => (
+                      <li key={i} className="truncate">
+                        <span className="font-semibold">“{u.text}”</span> — {u.product}
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </div>
             ) : preview.linked > 0 ? (
               <div className="flex items-center justify-between gap-3 pt-1">

@@ -211,6 +211,7 @@ const styles = StyleSheet.create({
     marginTop: 14,
   },
   input: {
+    minWidth: 0,
     flex: 1,
     fontSize: 15,
     fontFamily: FONTS.regular,

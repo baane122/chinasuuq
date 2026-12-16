@@ -283,6 +283,19 @@ await check("every gated section explains a failed check instead of hiding the r
   }
 });
 
+const adminLayoutText = read("src/app/admin/(protected)/layout.tsx");
+await check("web staff sign-out is local, never a global revocation", async () => {
+  const calls = [...adminLayoutText.matchAll(/await supabase\.auth\.signOut\(([^)]*)\)/g)];
+  assert.ok(calls.length >= 3, `expected the three Mission Control sign-outs, saw ${calls.length}`);
+  for (const [, args] of calls) {
+    assert.match(
+      args,
+      /scope:\s*"local"/,
+      `signOut(${args}) revokes the customer's phone session too — pass { scope: "local" }`
+    );
+  }
+});
+
 const dataText = read("src/lib/admin/supabase-data.ts");
 // One pure function out of a module that otherwise needs a configured client:
 // lift its own text and import it standalone, so the escape set is EXECUTED
@@ -335,6 +348,26 @@ await check("bulk writes are chunked and report the groups that failed", async (
     !/\.in\("id",\s*ids\)/.test(productsText),
     "no whole-selection .in(\"id\", ids) write may survive next to bulkWrite"
   );
+});
+
+await check("bulk delete asks before it destroys rows", async () => {
+  assert.match(
+    productsText,
+    /onClick=\{\(\) => setBulkDeleteConfirm\(true\)\}/,
+    "the Delete button must open a confirmation, not call runBulkDelete directly"
+  );
+  assert.match(productsText, /<ConfirmDialog[\s\S]{0,900}open=\{bulkDeleteConfirm\}/);
+  assert.match(productsText, /onConfirm=\{async \(\) => \{[\s\S]{0,200}await runBulkDelete\(\)/);
+});
+
+const queueText = read("src/app/admin/(protected)/queue/page.tsx");
+await check("queue routes staff to linked receipts and cannot assert payment by changing an order", async () => {
+  assert.match(queueText, /admin\/payments\?order=\$\{encodeURIComponent\(item.orderId\)/);
+  assert.doesNotMatch(queueText, /updateOrder\(|payment_status:\s*"confirmed"/);
+  const payments = read("src/app/admin/(protected)/payments/page.tsx");
+  assert.match(payments, /if \(orderId\) query = query.eq\("order_id", orderId\)/);
+  assert.match(payments, /if \(!canConfirm\) return[\s\S]{0,250}functions.invoke\("payment-reconcile"/);
+  assert.doesNotMatch(payments, /directStatusUpdate\(paymentId, "confirmed"\)|status:\s*form.status/);
 });
 
 const notifText = read("src/app/admin/(protected)/notifications/page.tsx");

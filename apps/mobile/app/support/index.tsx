@@ -1,3 +1,5 @@
+import { expo as appConfig } from "../../app.json";
+import { ScreenHeader } from "@/components/ui/ScreenHeader";
 import React, { useState } from "react";
 import {
   View,
@@ -13,7 +15,6 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import {
-  ArrowLeft,
   MessageCircle,
   HelpCircle,
   ChevronRight,
@@ -24,13 +25,18 @@ import {
 } from "lucide-react-native";
 import * as Haptics from "expo-haptics";
 import { COLORS, SPACING, RADIUS, FONTS } from "@/lib/theme";
-import { WHATSAPP_LINK } from "@/lib/constants";
+import {
+  WHATSAPP_LINK,
+  SUPPORT_EMAIL,
+  SUPPORT_PHONE_DISPLAY,
+  SUPPORT_PHONE_E164,
+} from "@/lib/constants";
 import { useI18n } from "@/lib/i18n";
 import { createSupportTicket } from "@/db";
 import { useAuthStore } from "@/store/auth";
 import { Image } from "expo-image";
 
-const SUPPORT_HERO = require("../../assets/screens/support_hero.png");
+const SUPPORT_HERO = require("../../assets/icons/support.webp");
 
 const FAQ_ITEMS = [
   {
@@ -87,8 +93,39 @@ export default function SupportScreen() {
     });
   };
 
+  /**
+   * A phone/mail tap that cannot be opened (no SIM, no mail app, a tablet) used
+   * to fail silently — the row flashed and nothing happened. Say what failed.
+   */
+  const openContactLink = (url: string, label: string) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    Linking.openURL(url).catch(() => {
+      Alert.alert(
+        `Could not open ${label}`,
+        `This device has no app that can open ${label.toLowerCase()}. Reach us on WhatsApp instead.`,
+        [{ text: t("common.cancel"), style: "cancel" }, { text: "WhatsApp", onPress: openWhatsApp }]
+      );
+    });
+  };
+
   const handleSubmitTicket = async () => {
     if (submitting) return;
+    // Tickets are tied to an account (RLS), so a guest would fill the form and
+    // only learn at the end that it cannot be sent. Send them to sign in first.
+    if (!authUser?.id) {
+      Alert.alert(
+        t("support.signInRequiredTitle"),
+        t("support.signInRequired"),
+        [
+          { text: t("common.cancel"), style: "cancel" },
+          {
+            text: t("support.signIn"),
+            onPress: () => router.push({ pathname: "/(auth)/login", params: { resume: "1" } }),
+          },
+        ]
+      );
+      return;
+    }
     if (!subject.trim() || !message.trim()) {
       Alert.alert(t("support.missingInfoTitle"), t("support.missingInfo"));
       return;
@@ -126,17 +163,7 @@ export default function SupportScreen() {
   return (
     <SafeAreaView style={styles.container} edges={["top"]}>
       {/* Header */}
-      <View style={styles.header}>
-        <Pressable
-          style={styles.backButton}
-          onPress={() => router.back()}
-          android_ripple={{ color: COLORS.gray100 }}
-        >
-          <ArrowLeft size={22} color={COLORS.black} />
-        </Pressable>
-        <Text style={styles.headerTitle}>{t("profile.help")}</Text>
-        <View style={{ width: 40 }} />
-      </View>
+      <ScreenHeader>{t("profile.help")}</ScreenHeader>
 
       <ScrollView
         style={styles.scroll}
@@ -172,10 +199,7 @@ export default function SupportScreen() {
 
           <Pressable
             style={styles.contactRow}
-            onPress={() => {
-              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-              Linking.openURL("tel:+252611234567").catch(() => {});
-            }}
+            onPress={() => openContactLink(`tel:${SUPPORT_PHONE_E164}`, "the phone app")}
             android_ripple={{ color: COLORS.gray100 }}
           >
             <View style={[styles.contactIconWrapper, { backgroundColor: COLORS.softOrange }]}>
@@ -183,7 +207,7 @@ export default function SupportScreen() {
             </View>
             <View style={styles.contactTextBlock}>
               <Text style={styles.contactLabel}>{t("common.phone")}</Text>
-              <Text style={styles.contactValue}>+252 61 123 4567</Text>
+              <Text style={styles.contactValue}>{SUPPORT_PHONE_DISPLAY}</Text>
             </View>
             <ChevronRight size={18} color={COLORS.gray400} />
           </Pressable>
@@ -192,10 +216,7 @@ export default function SupportScreen() {
 
           <Pressable
             style={styles.contactRow}
-            onPress={() => {
-              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-              Linking.openURL("mailto:support@chinasuuq.com").catch(() => {});
-            }}
+            onPress={() => openContactLink(`mailto:${SUPPORT_EMAIL}`, "the email app")}
             android_ripple={{ color: COLORS.gray100 }}
           >
             <View style={[styles.contactIconWrapper, { backgroundColor: COLORS.infoBg }]}>
@@ -286,7 +307,7 @@ export default function SupportScreen() {
         {/* Footer */}
         <View style={styles.footer}>
           <Text style={styles.footerText}>{t("support.footer")}</Text>
-          <Text style={styles.footerVersion}>v1.0.0</Text>
+          <Text style={styles.footerVersion}>v{appConfig.version}</Text>
         </View>
 
         <View style={{ height: 60 }} />
@@ -306,35 +327,13 @@ const styles = StyleSheet.create({
     paddingBottom: SPACING.lg,
   },
   heroImg: {
-    width: 160,
-    height: 160,
+    width: 112,
+    height: 112,
     marginBottom: SPACING.md,
   },
   heroTitle: {
     fontSize: 22,
     fontFamily: FONTS.bold,
-    color: COLORS.black,
-  },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: SPACING.lg,
-    paddingVertical: SPACING.md,
-    backgroundColor: COLORS.white,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.border,
-  },
-  backButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  headerTitle: {
-    fontSize: 17,
-    fontFamily: FONTS.semibold,
     color: COLORS.black,
   },
   scroll: {

@@ -116,3 +116,15 @@ apps/mobile/web-build/
 # ── Playwright ────────────────────────────────────────────
 apps/web/test-results/
 apps/web/playwright-report/
+
+# Local release files, original renders and personal workspace state
+.workbuddy/
+/generated_images/
+/Push-ChinaSuuq.command
+*.jks
+*.keystore
+*.p8
+*.p12
+*.mobileprovision
+credentials.json
+google-service-account.json

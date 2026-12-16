@@ -1,3 +1,4 @@
+import { ScreenHeader } from "@/components/ui/ScreenHeader";
 import React, { useEffect, useMemo } from "react";
 import {
   View,
@@ -14,11 +15,11 @@ import { useRouter } from "expo-router";
 import * as Haptics from "expo-haptics";
 import { COLORS, SPACING, RADIUS, FONTS, whatsappOrderLink } from "@/lib/theme";
 import { useI18n } from "@/lib/i18n";
-import { useCartStore } from "@/store/cart";
+import { useCartStore, describeCartOptions } from "@/store/cart";
 import { useAuthStore } from "@/store/auth";
 import CartItem from "@/components/cart/CartItem";
 import EmptyCart from "@/components/cart/EmptyCart";
-import { formatUSD } from "@/lib/utils";
+import { buildCartOrderMessage, formatUSD } from "@/lib/utils";
 import { refreshFx } from "@/lib/exchange";
 import type { Marketplace } from "@/types";
 import { moqOrderRules, describeMoq } from "@/lib/moqIngest";
@@ -120,6 +121,20 @@ function CartScreenContent() {
 
   const blockedLines = lines.filter((l) => l.check.status === "needs_review").length;
 
+  // The WhatsApp handoff describes THIS basket, not a blank template.
+  const whatsappMessage = useMemo(
+    () =>
+      buildCartOrderMessage(
+        items.map((it) => ({
+          title: it.product.title_english || it.product.title_original,
+          quantity: it.quantity,
+          priceUsd: it.price_usd_estimated,
+        })),
+        total.subtotalUSD
+      ),
+    [items, total.subtotalUSD]
+  );
+
   // Group items by marketplace
   const grouped = useMemo(() => {
     const byId = new Map(lines.map((l) => [l.item.id, l]));
@@ -139,7 +154,7 @@ function CartScreenContent() {
 
   const handleWhatsAppOrder = async () => {
     try {
-      const url = whatsappOrderLink();
+      const url = whatsappOrderLink(whatsappMessage);
       const supported = await Linking.canOpenURL(url);
       if (supported) {
         await Linking.openURL(url);
@@ -162,24 +177,11 @@ function CartScreenContent() {
   return (
     <SafeAreaView style={styles.container} edges={["top"]}>
       {/* Header */}
-      <View style={styles.header}>
-        <TouchableOpacity
-          style={styles.headerBtn}
-          onPress={() => {
-            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-            router.back();
-          }}
-          activeOpacity={0.7}
-        >
-          <ArrowLeft size={22} color={COLORS.black} />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>{t("cart.title")}</Text>
+      <ScreenHeader fallback="/(tabs)/home" action={
         <View style={styles.countBadge}>
-          <Text style={styles.countText}>
-            {items.length} {t("cart.items")}
-          </Text>
+          <Text style={styles.countText}>{items.reduce((n, line) => n + line.quantity, 0)} {t("cart.items")}</Text>
         </View>
-      </View>
+      }>{t("cart.title")}</ScreenHeader>
 
       {items.length === 0 ? (
         <EmptyCart />
@@ -214,7 +216,7 @@ function CartScreenContent() {
                     key={item.id}
                     image={item.product.images?.[0] || ""}
                     title={item.product.title_english}
-                    variant={Object.values(item.selected_options).join(", ") || (locale === "en" ? "Default" : "Caadi")}
+                    variant={describeCartOptions(item) || (locale === "en" ? "Default" : "Caadi")}
                     quantity={item.quantity}
                     price={formatUSD(item.price_usd_estimated)}
                     warning={check.problems[0] ?? null}

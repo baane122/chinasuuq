@@ -81,7 +81,9 @@ if (buildId) {
   let view;
   try {
     view = JSON.parse(
-      execFileSync("npx", ["eas-cli", "build:view", buildId, "--json"], {
+      execFileSync(process.env.EAS_CLI_PATH || "npx", [
+        ...(process.env.EAS_CLI_PATH ? [] : ["eas-cli"]), "build:view", buildId, "--json",
+      ], {
         cwd: join(REPO_ROOT, "apps", "mobile"),
         encoding: "utf8",
         maxBuffer: 32 * 1024 * 1024,

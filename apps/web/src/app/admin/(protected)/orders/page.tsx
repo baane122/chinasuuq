@@ -1,11 +1,15 @@
 "use client";
 
+import { usePanelFocus } from "@/components/admin/usePanelFocus";
+
 import { Suspense, useState, useMemo, useCallback, useRef } from "react";
+import { OrderEditor } from "@/components/admin/OrderEditor";
+import { updateOrderBatch } from "@/lib/admin/mutations";
 import { useLoaderEffect } from "@/lib/useLoaderEffect";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { DataTable, Column } from "@/components/admin/DataTable";
 import { StatusBadge } from "@/components/admin/StatusBadge";
-import { PageHeader, StatCard, PageGrid, FilterChips, TableShell, SkeletonTable, EMPTY_IMAGES } from "@/components/admin/ui";
+import { PageHeader, StatCard, PageGrid, SearchInput, FilterChips, TableShell, SkeletonTable, EMPTY_IMAGES } from "@/components/admin/ui";
 import { TableControls } from "@/components/admin/TableControls";
 import { useUrlFilters, useDebouncedFilterValue } from "@/components/admin/useUrlFilters";
 import { useTablePrefs } from "@/components/admin/useTablePrefs";
@@ -13,7 +17,7 @@ import Customer360Drawer from "@/components/admin/Customer360Drawer";
 import { useLiveVersion } from "@/lib/admin/live-store";
 import { motion, AnimatePresence } from "framer-motion";
 import {
-  X, Package, CreditCard, MapPin, Clock3, Loader2,
+  Plus, Pencil, X, Package, CreditCard, MapPin, Clock3, Loader2,
   CheckSquare, Square, Printer, Truck, User, Phone, CalendarDays,
   RefreshCw, Check, ArrowRight, Download, RotateCcw
 } from "lucide-react";
@@ -34,18 +38,20 @@ import { useToast } from "@/components/admin/Toast";
 
 /* ── Status workflow constants ────────────────────────────────── */
 
-/* The live orders.status enum has EXACTLY these 11 values (verified against
-   Supabase). Values like awaiting_payment/paid/in_warehouse/inspection_passed/
-   customs_hold do NOT exist — any transition to them is rejected by the DB. */
 const ORDER_STATUSES = [
   "pending",
   "confirmed",
   "purchasing",
   "purchased",
+  "in_transit_china",
+  "warehouse",
+  "inspection",
   "consolidated",
   "shipped",
   "in_transit",
   "arrived_somalia",
+  "customs",
+  "ready_for_pickup",
   "out_for_delivery",
   "delivered",
   "cancelled",
@@ -58,8 +64,8 @@ const STATUS_FLOW: string[] = ORDER_STATUSES.filter((s) => s !== "cancelled");
 
 const STATUS_GROUPS: Record<string, { label: string; statuses: string[] }> = {
   ordering: { label: "Ordering", statuses: ["pending", "confirmed"] },
-  processing: { label: "Processing", statuses: ["purchasing", "purchased", "consolidated"] },
-  shipping: { label: "Shipping", statuses: ["shipped", "in_transit", "arrived_somalia", "out_for_delivery", "delivered"] },
+  processing: { label: "Processing", statuses: ["purchasing", "purchased", "in_transit_china", "warehouse", "inspection", "consolidated"] },
+  shipping: { label: "Shipping", statuses: ["shipped", "in_transit", "arrived_somalia", "customs", "ready_for_pickup", "out_for_delivery"] },
   terminal: { label: "Terminal", statuses: ["delivered", "cancelled"] },
 };
 
@@ -156,7 +162,10 @@ function OrdersPageContent() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<OrderShape | null>(null);
+  const detailRef = usePanelFocus<HTMLDivElement>(!!selected, () => setSelected(null));
   const [customer360, setCustomer360] = useState<{ id: string; name?: string } | null>(null);
+  const [editor, setEditor] = useState<"new" | OrderShape | null>(null);
+  const [cancelOrder, setCancelOrder] = useState<OrderShape | null>(null);
   const [saving, setSaving] = useState(false);
   const statusFilter = values.status;
   const appFilter = values.app;
@@ -168,6 +177,7 @@ function OrdersPageContent() {
 
   // Date range (from the URL)
   const dateFrom = values.from;
+  const since = dateFrom.includes("T") ? Date.parse(dateFrom) : NaN;
   const dateTo = values.to;
 
   // The search box is drafted locally and committed to the URL debounced, so
@@ -180,11 +190,14 @@ function OrdersPageContent() {
 
   const committedSearch = values.q;
 
+  const latestRequest = useRef(0);
   const load = useCallback(async (status?: string, q?: string) => {
+    const request = ++latestRequest.current;
     setLoading(true);
     setError(null);
     try {
-      const res = await listOrders({ status: status === "all" ? undefined : status, search: q });
+      const res = await listOrders({ status: status === "all" ? undefined : status, search: q, from: dateFrom, to: dateTo });
+      if (request !== latestRequest.current) return;
       if (res.ok) {
         setOrders(res.orders);
         setTotal(res.total ?? res.orders.length);
@@ -196,14 +209,16 @@ function OrdersPageContent() {
         setError(res.error || "Failed to load orders");
         setJoinNotices([]);
       }
+    } catch {
+      if (request === latestRequest.current) setError("Could not load orders. Please retry.");
     } finally {
       // In `finally`, like every sibling page (payments, quotes, shipments):
       // `listOrders` swallows today, but the day anything in the block above
       // throws, the spinner on the admin's order list never stops and the
       // screen shows nothing but a wheel they cannot escape.
-      setLoading(false);
+      if (request === latestRequest.current) setLoading(false);
     }
-  }, []);
+  }, [dateFrom, dateTo]);
 
   // liveVersion re-reads the list when realtime confirms a write elsewhere.
   useLoaderEffect(
@@ -211,27 +226,30 @@ function OrdersPageContent() {
     [statusFilter, committedSearch, load, liveVersion]
   );
 
-  /* ── Deep link: ?open=<id> opens a specific order's drawer ─────
-     Shipment rows link to their order with /admin/orders?open=<id>. Once the
-     list has loaded we locate the row, open its drawer, then strip the param so
-     a reload or shared link doesn't reopen it. Falls back honestly if the order
-     isn't inside the loaded window. */
+  // Links from shipments and payments may refer to an order outside the current page.
   const searchParams = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
   const handledOpen = useRef<string | null>(null);
-  useLoaderEffect(() => {
+  useLoaderEffect(async ({ cancelled }) => {
+    if (searchParams.get("new") === "1") {
+      setEditor("new");
+      const qs = new URLSearchParams(searchParams.toString());
+      qs.delete("new");
+      router.replace(pathname + (qs.size ? "?" + qs : ""), { scroll: false });
+      return;
+    }
     const openId = searchParams.get("open");
     if (!openId || loading) return;
     if (handledOpen.current === openId) return;
-    const match = orders.find((o) => o.id === openId);
-    if (match) {
-      setSelected(match);
-    } else if (orders.length > 0) {
-      toastError("That order isn’t in the newest loaded set — search for its reference to open it.");
-    } else {
-      return; // still empty (first paint); wait for rows before deciding
+    let match = orders.find(o => o.id === openId);
+    if (!match) {
+      const result = await listOrders({ id: openId, pageSize: 1 });
+      if (cancelled()) return;
+      match = result.orders.find(o => o.id === openId);
+      if (!match) toastError(result.error || "Order unavailable for this account.");
     }
+    if (match) setSelected(match);
     handledOpen.current = openId;
     const qs = new URLSearchParams(searchParams.toString());
     qs.delete("open");
@@ -251,14 +269,16 @@ function OrdersPageContent() {
         (o) => Array.isArray(o.apps) && o.apps.some((a: string) => a === appFilter)
       );
     }
-    if (dateFrom) {
+    if (Number.isFinite(since)) {
+      result = result.filter((o) => o.created_at && Date.parse(o.created_at) >= since);
+    } else if (dateFrom) {
       result = result.filter((o) => o.created_at && o.created_at.slice(0, 10) >= dateFrom);
     }
     if (dateTo) {
       result = result.filter((o) => o.created_at && o.created_at.slice(0, 10) <= dateTo);
     }
     return result;
-  }, [orders, statusFilter, appFilter, dateFrom, dateTo]);
+  }, [orders, statusFilter, appFilter, dateFrom, dateTo, since]);
 
   /**
    * Apps offered by the "which app" filter, and how many loaded orders contain
@@ -280,23 +300,13 @@ function OrdersPageContent() {
   /* ── KPIs ──────────────────────────────────────────────────── */
 
   const kpis = useMemo(() => {
-    const total = orders.length;
-    const pending = orders.filter((o) => o.status === "pending").length;
-    const active = orders.filter((o) => !["delivered", "cancelled"].includes(o.status)).length;
-    const delivered = orders.filter((o) => o.status === "delivered").length;
-    const revenue = orders.reduce((s, o) => s + orderTotal(o), 0);
+    const total = filtered.length;
+    const pending = filtered.filter((o) => o.status === "pending").length;
+    const active = filtered.filter((o) => !["delivered", "cancelled"].includes(o.status)).length;
+    const delivered = filtered.filter((o) => o.status === "delivered").length;
+    const revenue = filtered.filter(o => o.status !== "cancelled").reduce((s, o) => s + orderTotal(o), 0);
     return { total, pending, active, delivered, revenue };
-  }, [orders]);
-
-  /* ── Status counts ─────────────────────────────────────────── */
-
-  const statusCounts = useMemo(() => {
-    const counts: Record<string, number> = { all: orders.length };
-    orders.forEach((o) => {
-      counts[o.status] = (counts[o.status] || 0) + 1;
-    });
-    return counts;
-  }, [orders]);
+  }, [filtered]);
 
   /* ── Status update ─────────────────────────────────────────── */
 
@@ -313,11 +323,14 @@ function OrdersPageContent() {
   };
 
   const setStatus = async (id: string, newStatus: string) => {
+    if (saving) return;
     setSaving(true);
     const res = await updateOrder(id, { status: newStatus });
     if (res.ok) {
       setOrders((prev) => prev.map((o) => (o.id === id ? { ...o, status: newStatus } : o)));
-      if (selected?.id === id) setSelected({ ...selected, status: newStatus });
+      setSelected(current => current?.id === id ? { ...current, status: newStatus } : current);
+      setCancelOrder(null);
+      if (statusFilter !== "all") await load(statusFilter, committedSearch);
       success(`Order status updated to ${newStatus.replace(/_/g, " ")}`);
     } else {
       toastError(res.error || "Failed to update status");
@@ -336,6 +349,7 @@ function OrdersPageContent() {
 
   /* ── Bulk actions ──────────────────────────────────────────── */
 
+  const visibleSelection = filtered.filter((row) => selectedIds.has(row.id)).map((row) => row.id);
   const allVisibleSelected = filtered.length > 0 && filtered.every((o) => selectedIds.has(o.id));
 
   const toggleSelectAll = () => {
@@ -352,33 +366,30 @@ function OrdersPageContent() {
   };
 
   const handleBulkStatusUpdate = async () => {
-    const ids = Array.from(selectedIds);
-    // The result of each write is counted instead of assumed: the old version
-    // patched the rows in local state whether or not Supabase accepted them, so
-    // a rejected update still rendered as done until the next reload.
+    if (saving || loading || error || search.trim() !== committedSearch) return;
+    const ids = visibleSelection;
+    if (!ids.length) return;
     setSaving(true);
-    const results = await Promise.all(
-      ids.map((id) => updateOrder(id, { status: bulkTargetStatus }))
-    );
-    const written = results.filter((r) => r.ok).length;
-    const failed = results.find((r) => !r.ok)?.error;
-    await load(statusFilter, committedSearch);
-    if (written < ids.length) {
-      toastError(`${ids.length - written} of ${ids.length} order(s) were not updated${failed ? `: ${failed}` : ""}`);
-    } else {
-      success(`${written} order(s) updated to ${bulkTargetStatus.replace(/_/g, " ")}`);
+    try {
+      const affected = await updateOrderBatch(ids, bulkTargetStatus);
+      if (affected !== ids.length) toastError(`Only ${affected} of ${ids.length} orders changed. Review the refreshed list.`);
+      else success(`${affected} orders updated to ${bulkTargetStatus.replace(/_/g, " ")}`);
+    } catch (err) {
+      toastError(err instanceof Error ? err.message : "Update failed");
+    } finally {
+      await load(statusFilter, committedSearch);
+      setSelectedIds(new Set());
+      setBulkStatusOpen(false);
+      setBulkConfirmOpen(false);
+      setSaving(false);
     }
-    setSelectedIds(new Set());
-    setBulkStatusOpen(false);
-    setBulkConfirmOpen(false);
-    setSaving(false);
   };
 
   /* ── Print Invoice ─────────────────────────────────────────── */
 
   const printInvoice = async (order: OrderShape) => {
     const w = window.open("", "_blank");
-    if (!w) return;
+    if (!w) { toastError("Allow pop-ups to open the invoice for printing."); return; }
 
     // Real per-line provenance from admin_order_items_view, not a single
     // fabricated "target_marketplace × 1" row. If the items view is unavailable
@@ -418,7 +429,7 @@ function OrdersPageContent() {
       <style>
         body { font-family: system-ui, sans-serif; padding: 40px; color: #111; }
         .header { display: flex; justify-content: space-between; border-bottom: 2px solid ${chartPalette.brand}; padding-bottom: 16px; margin-bottom: 24px; }
-        .logo { font-size: 24px; font-weight: bold; color: ${chartPalette.brand}; }
+        .logo { width: 96px; height: auto; }
         table { width: 100%; border-collapse: collapse; margin: 16px 0; }
         th, td { padding: 8px 12px; border: 1px solid #e5e5e5; text-align: left; font-size: 13px; }
         th { background: #f5f5f5; font-weight: 600; }
@@ -428,7 +439,7 @@ function OrdersPageContent() {
       </style></head><body>
       <div class="header">
         <div>
-          <div class="logo">ChinaSuuq</div>
+          <img class="logo" src="/images/logo/chinasuuq-logo.jpg" alt="ChinaSuuq">
           <div style="font-size: 12px; color: #666; margin-top: 4px;">China-to-Somalia Sourcing Platform</div>
         </div>
         <div style="text-align: right;">
@@ -446,9 +457,9 @@ function OrdersPageContent() {
         </div>
         <div>
           <h3 style="font-size: 12px; text-transform: uppercase; color: #999; margin-bottom: 8px;">Order Details</h3>
-          <div style="font-size: 13px;"><strong>Shipping:</strong> ${(order.shipping_method || "").toUpperCase()}</div>
-          <div style="font-size: 13px;"><strong>Status:</strong> ${(order.status || "").replace(/_/g, " ")}</div>
-          <div style="font-size: 13px;"><strong>Payment:</strong> ${(order.payment_status || "").replace(/_/g, " ")}</div>
+          <div style="font-size: 13px;"><strong>Shipping:</strong> ${esc((order.shipping_method || "").toUpperCase())}</div>
+          <div style="font-size: 13px;"><strong>Status:</strong> ${esc((order.status || "").replace(/_/g, " "))}</div>
+          <div style="font-size: 13px;"><strong>Payment:</strong> ${esc((order.payment_status || "").replace(/_/g, " "))}</div>
         </div>
       </div>
       <table>
@@ -470,8 +481,8 @@ function OrdersPageContent() {
       </div>
       </body></html>
     `);
+    w.addEventListener("load", () => w.print(), { once: true });
     w.document.close();
-    w.print();
   };
 
   /* ── Table columns ─────────────────────────────────────────── */
@@ -485,6 +496,7 @@ function OrdersPageContent() {
       render: (r) => (
         <div className="flex items-center gap-2">
           <button
+            aria-label={`Select ${orderRef(r)}`} aria-pressed={selectedIds.has(r.id)}
             onClick={(e) => { e.stopPropagation(); toggleSelect(r.id); }}
             className="shrink-0"
           >
@@ -626,7 +638,8 @@ function OrdersPageContent() {
         title="Orders"
         subtitle="Manage and fulfil customer orders from China to Somalia"
         actions={
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="order-actions flex flex-wrap items-center gap-2">
+            <button className="admin-btn-primary" onClick={() => setEditor("new")}><Plus size={16}/> New order</button>
             <button
               onClick={() =>
                 downloadCsv(
@@ -642,7 +655,7 @@ function OrdersPageContent() {
             </button>
             <input
               type="date"
-              value={dateFrom}
+              value={dateFrom.slice(0, 10)}
               onChange={(e) => set("from", e.target.value)}
               className="rounded-xl border border-dark-900/10 bg-white px-3 py-1.5 text-xs outline-none focus:border-brand-500"
               aria-label="Created from"
@@ -657,6 +670,12 @@ function OrdersPageContent() {
               aria-label="Created to"
               placeholder="To"
             />
+            {Number.isFinite(since) && (
+              <button className="text-xs underline" onClick={() => set("from", dateFrom.slice(0, 10))}
+                title="Include the whole start day">
+                From {new Date(since).toISOString().slice(11, 16)} UTC
+              </button>
+            )}
             {isFiltered && (
               <button
                 onClick={() => {
@@ -682,15 +701,15 @@ function OrdersPageContent() {
           different "revenue" figures in front of the operator. */}
       <PageGrid className="sm:grid-cols-2 lg:grid-cols-5">
         <StatCard label="In this view" value={kpis.total} icon={Package} tone="brand" delay={0} />
-        <StatCard label="Pending (view)" value={kpis.pending} icon={Clock3} tone="warning" delay={1} />
-        <StatCard label="Active (view)" value={kpis.active} icon={RefreshCw} tone="info" delay={2} />
-        <StatCard label="Delivered (view)" value={kpis.delivered} icon={Check} tone="success" delay={3} />
-        <StatCard label="Revenue (view)" value={formatUSD(kpis.revenue)} icon={CreditCard} tone="violet" delay={4} />
+        <StatCard label="Pending" value={kpis.pending} icon={Clock3} tone="warning" delay={1} />
+        <StatCard label="Active" value={kpis.active} icon={RefreshCw} tone="info" delay={2} />
+        <StatCard label="Delivered" value={kpis.delivered} icon={Check} tone="success" delay={3} />
+        <StatCard label="Order value" value={formatUSD(kpis.revenue)} icon={CreditCard} tone="violet" delay={4} />
       </PageGrid>
 
       {/* ── Bulk Actions ── */}
       <AnimatePresence>
-        {selectedIds.size > 0 && (
+        {visibleSelection.length > 0 && !error && (
           <motion.div
             initial={{ opacity: 0, y: -10 }}
             animate={{ opacity: 1, y: 0 }}
@@ -698,7 +717,7 @@ function OrdersPageContent() {
             className="flex flex-wrap items-center gap-3 rounded-xl border border-brand-200 bg-brand-50 px-4 py-3"
           >
             <CheckSquare className="h-5 w-5 text-brand-500" />
-            <span className="text-sm font-semibold text-brand-700">{selectedIds.size} selected</span>
+            <span className="text-sm font-semibold text-brand-700">{visibleSelection.length} selected</span>
             {/* Bulk status writes hit every selected row, so the set needs a
                 visible bound: selecting 200 orders and pressing Update is a
                 different action from picking three. */}
@@ -711,6 +730,7 @@ function OrdersPageContent() {
             <div className="ml-auto flex items-center gap-2">
               <div className="relative">
                 <button
+                  disabled={saving || loading || search.trim() !== committedSearch}
                   onClick={() => setBulkStatusOpen(!bulkStatusOpen)}
                   className="flex items-center gap-1.5 rounded-lg border border-brand-300 bg-white px-3 py-1.5 text-xs font-medium text-brand-700 hover:bg-brand-100"
                 >
@@ -731,6 +751,7 @@ function OrdersPageContent() {
                 )}
               </div>
               <button
+                aria-label="Clear selected orders"
                 onClick={() => setSelectedIds(new Set())}
                 className="rounded-lg p-1.5 text-dark-400 hover:bg-dark-100"
               >
@@ -741,16 +762,14 @@ function OrdersPageContent() {
         )}
       </AnimatePresence>
 
-      {/* ── Status filter chips ── */}
-      <FilterChips<string>
-        options={STATUSES.map((s) => ({
-          value: s,
-          label: s === "all" ? "All" : s.replace(/_/g, " ").replace(/\b\w/g, (c: string) => c.toUpperCase()),
-          count: statusCounts[s],
-        }))}
-        value={statusFilter}
-        onChange={(s) => set("status", s)}
-      />
+      <div className="flex flex-wrap gap-3">
+        <SearchInput placeholder="Search orders by reference, customer or phone" value={search} onChange={setSearch} className="min-w-0 flex-[2_1_280px]" />
+        <select className="admin-input flex-[1_1_180px]" aria-label="Order status" value={statusFilter} onChange={(e) => set("status", e.target.value)}>
+          {STATUSES.map(status => <option key={status} value={status}>
+            {status === "all" ? "All stages" : status.replaceAll("_", " ").replace(/^./, ch => ch.toUpperCase())}
+          </option>)}
+        </select>
+      </div>
 
       {/* ── Which app the order's lines were bought in ── */}
       {appOptions.length > 0 && (
@@ -781,7 +800,7 @@ function OrdersPageContent() {
         <div className="flex items-center gap-2 rounded-xl border border-info/25 bg-info/5 px-4 py-2.5 text-xs font-medium text-info dark:border-info/30 dark:bg-info/10">
           <RefreshCw className="h-3.5 w-3.5 shrink-0" />
           Showing the newest {orders.length.toLocaleString()} of {total.toLocaleString()} matching orders —
-          use the status chips, date range or search to narrow the set.
+          use the stage, date range or search to narrow the set.
         </div>
       )}
 
@@ -808,8 +827,7 @@ function OrdersPageContent() {
           columns={columns}
           data={filtered}
           onRowClick={setSelected}
-          search={search}
-          onSearchChange={setSearch}
+          hideSearch
           density={tablePrefs.density}
           hiddenKeys={tablePrefs.hidden}
           exportRows={() =>
@@ -835,6 +853,7 @@ function OrdersPageContent() {
               animate={{ x: 0 }}
               exit={{ x: "100%" }}
               transition={{ type: "spring", damping: 25, stiffness: 300 }}
+              ref={detailRef} role="dialog" aria-modal="true" aria-label={`Order ${orderRef(selected)}`}
               className="fixed right-0 top-0 z-50 flex h-full w-full max-w-lg flex-col overflow-y-auto bg-white shadow-2xl"
             >
               {/* Drawer header */}
@@ -848,6 +867,8 @@ function OrdersPageContent() {
                   </p>
                 </div>
                 <div className="flex items-center gap-2">
+                  <button aria-label="Edit delivery" title="Edit delivery" className="admin-icon-btn"
+                    onClick={() => { setEditor(selected); setSelected(null); }}><Pencil size={16}/></button>
                   <button
                     onClick={() => printInvoice(selected)}
                     className="rounded-lg p-2 text-dark-400 hover:bg-dark-50 hover:text-brand-500 transition-colors"
@@ -856,7 +877,7 @@ function OrdersPageContent() {
                     <Printer className="h-4 w-4" />
                   </button>
                   <button
-                    onClick={() => setSelected(null)}
+                    aria-label="Close order" onClick={() => setSelected(null)}
                     className="rounded-lg p-2 text-dark-900/50 hover:bg-dark-50"
                   >
                     <X className="h-5 w-5" />
@@ -919,51 +940,15 @@ function OrdersPageContent() {
                   </button>
                 )}
 
-                {/* Full status timeline */}
-                <div className="space-y-2">
-                  <p className="text-xs font-semibold text-dark-900/50 uppercase tracking-wider">Status Workflow</p>
-                  <div className="space-y-1">
-                    {STATUS_FLOW.map((s, idx) => {
-                      const currentIdx = STATUS_FLOW.indexOf(selected.status);
-                      const isCompleted = idx <= currentIdx;
-                      const isCurrent = idx === currentIdx;
-                      const isCancelled = selected.status === "cancelled";
-
-                      return (
-                        <button
-                          key={s}
-                          onClick={() => !saving && setStatus(selected.id, s)}
-                          disabled={saving}
-                          className={cn(
-                            "flex w-full items-center gap-3 rounded-lg px-3 py-2 text-xs font-medium transition-all text-left",
-                            isCurrent && !isCancelled
-                              ? "bg-brand-50 text-brand-700 border border-brand-200"
-                              : isCompleted && !isCancelled
-                                ? "bg-emerald-50 text-emerald-700"
-                                : "text-dark-400 hover:bg-dark-50"
-                          )}
-                        >
-                          <div className={cn(
-                            "flex h-5 w-5 items-center justify-center rounded-full shrink-0",
-                            isCompleted && !isCancelled
-                              ? "bg-emerald-500 text-white"
-                              : "bg-dark-100 text-dark-400"
-                          )}>
-                            {isCompleted && !isCancelled ? (
-                              <Check className="h-3 w-3" />
-                            ) : (
-                              <span className="h-2 w-2 rounded-full bg-dark-300" />
-                            )}
-                          </div>
-                          <span className="flex-1">{s.replace(/_/g, " ").replace(/\b\w/g, (c: string) => c.toUpperCase())}</span>
-                          {isCurrent && !isCancelled && (
-                            <span className="rounded-full bg-brand-500 px-2 py-0.5 text-[10px] font-bold text-white">CURRENT</span>
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
+                <label className="block text-sm font-semibold">Change stage
+                  <select className="admin-input mt-2" value={selected.status} disabled={saving}
+                    onChange={e => void setStatus(selected.id, e.target.value)}>
+                    {selected.status === "cancelled" && <option value="cancelled">Cancelled</option>}
+                    {STATUS_FLOW.map(s => <option key={s} value={s}>{s.replaceAll("_", " ").replace(/^./, ch => ch.toUpperCase())}</option>)}
+                  </select>
+                </label>
+                {!["cancelled", "delivered"].includes(selected.status) &&
+                  <button disabled={saving} className="admin-btn-outline text-rose-700" onClick={() => setCancelOrder(selected)}>Cancel order</button>}
 
                 {/* Customer info */}
                 <div className="space-y-3 rounded-2xl bg-dark-50 p-4">
@@ -1036,15 +1021,27 @@ function OrdersPageContent() {
 
       {/* ── Bulk Confirm Dialog ── */}
       <ConfirmDialog
-        open={bulkConfirmOpen}
+        open={bulkConfirmOpen && visibleSelection.length > 0 && !error}
         title="Bulk Update Status"
-        message={`Update ${selectedIds.size} order(s) to "${bulkTargetStatus.replace(/_/g, " ")}"?`}
+        message={`Update ${visibleSelection.length} order(s) to "${bulkTargetStatus.replace(/_/g, " ")}"?`}
         onCancel={() => setBulkConfirmOpen(false)}
         onConfirm={handleBulkStatusUpdate}
         confirmText="Update All"
         loading={saving}
         danger={false}
       />
+
+      {editor && <OrderEditor existing={editor === "new" ? undefined : editor}
+        close={() => setEditor(null)}
+        saved={ref => {
+          success(ref + (editor === "new" ? " created" : " updated"));
+          setEditor(null);
+          void load(statusFilter, committedSearch);
+        }} />}
+      <ConfirmDialog open={!!cancelOrder} title="Cancel order?" cancelText="Keep order"
+        message={`Cancel ${orderRef(cancelOrder)}? The order stays in your history. Payments are handled separately.`}
+        confirmText="Cancel order" onCancel={() => setCancelOrder(null)}
+        onConfirm={async () => { if (cancelOrder) await setStatus(cancelOrder.id, "cancelled"); }} loading={saving} danger />
 
       {/* ── Customer 360 (real order + per-line provenance history) ── */}
       <AnimatePresence>

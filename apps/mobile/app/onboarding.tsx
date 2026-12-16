@@ -5,47 +5,45 @@ import {
   Text,
   StyleSheet,
   ScrollView,
-  Dimensions,
+  useWindowDimensions,
   TouchableOpacity,
-  Image,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { Image } from "expo-image";
+import { usePrefersReduceMotion } from "@/lib/useReduceMotion";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { COLORS, SPACING, RADIUS, FONTS } from "@/lib/theme";
+import { COLORS, RADIUS, FONTS } from "@/lib/theme";
 import { useI18n } from "@/lib/i18n";
 
+import { BrandSignature } from "@/components/ui/BrandSignature";
+
 const ONBOARDING_KEY = "chinasuuq-onboarding-seen";
-
-const { width: SCREEN_W } = Dimensions.get("window");
-
-// Real brand logo
-const LOGO = require("../assets/images/logo.jpg");
 
 const SLIDES = [
   {
     id: "1",
     title_en: "Shop China with one tap",
-    title_so: "Ka Dalbo Shiinaha Hal Tuq",
+    title_so: "Si fudud uga dalbo Shiinaha",
     subtitle_en: "Order from 1688, Taobao and YiwuGo, delivered to Somalia",
-    subtitle_so: "Ka dalbo 1688, Taobao iyo YiwuGo, laguugu keeno Soomaaliya",
-    image: require("../assets/onboarding/slide1.png"),
+    subtitle_so: "Ka dalbo 1688, Taobao iyo YiwuGo. Waxaan kuugu keenaynaa Soomaaliya.",
+    image: require("../assets/onboarding/slide1.webp"),
   },
   {
     id: "2",
     title_en: "We source, inspect & ship",
-    title_so: "Waxaan raadinaa, hubinnaa oo dirnaa",
+    title_so: "Waan raadinnaa, hubinnaa oo soo dirnaa",
     subtitle_en: "We find suppliers, check quality, and handle all logistics from China",
-    subtitle_so: "Waxaan helaynaa iibiyeyaal, hubinnaa tayada, oo maamulnaa dhammaan logistics-ka Shiinaha",
-    image: require("../assets/onboarding/slide2.png"),
+    subtitle_so: "Waxaan kuu helnaa alaab-qeybiyeyaal, hubinnaa tayada, una diyaarinnaa alaabta safarka.",
+    image: require("../assets/onboarding/slide2.webp"),
   },
   {
     id: "3",
     title_en: "Delivered to your door",
-    title_so: "Waxaa laguu geeyaa albaabkaaga",
+    title_so: "Ilaa albaabkaaga",
     subtitle_en: "Fast delivery across Somalia — Hargeisa, Mogadishu, Bosaso & more",
-    subtitle_so: "Degdeg looma geeyo dhammaan Soomaaliya — Hargeysa, Muqdisho, Boosaaso & kale",
-    image: require("../assets/onboarding/slide3.png"),
+    subtitle_so: "Gaarsiin degdeg ah oo gaarta Hargeysa, Muqdisho, Boosaaso iyo magaalooyin kale.",
+    image: require("../assets/onboarding/slide3.webp"),
   },
 ];
 
@@ -53,13 +51,18 @@ export default function OnboardingScreen() {
   const router = useRouter();
   const { locale } = useI18n();
   const [index, setIndex] = useState(0);
+  const { width, height } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const pageWidth = Math.max(1, width - insets.left - insets.right);
+  const artSize = Math.min(280, pageWidth * 0.7, height * 0.32);
+  const reducedMotion = usePrefersReduceMotion();
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
 
   const handleNext = () => {
     if (index < SLIDES.length - 1) {
       const next = index + 1;
       setIndex(next);
-      scrollRef.current?.scrollTo({ x: next * SCREEN_W, animated: true });
+      scrollRef.current?.scrollTo({ x: next * pageWidth, animated: !reducedMotion });
     } else {
       AsyncStorage.setItem(ONBOARDING_KEY, "1").catch(() => {});
       router.replace("/(tabs)/home");
@@ -71,14 +74,13 @@ export default function OnboardingScreen() {
     router.replace("/(tabs)/home");
   };
 
-  const slide = SLIDES[index];
 
   return (
     <SafeAreaView style={styles.container}>
       {/* Top bar with logo and skip */}
       <View style={styles.topBar}>
-        <Image source={LOGO} style={styles.topLogo} resizeMode="contain" />
-        <TouchableOpacity onPress={handleSkip} style={styles.skipBtn}>
+        <BrandSignature compact />
+        <TouchableOpacity accessibilityRole="button" onPress={handleSkip} style={styles.skipBtn}>
           <Text style={styles.skipText}>
             {locale === "en" ? "Skip" : "Ka bood"}
           </Text>
@@ -89,33 +91,35 @@ export default function OnboardingScreen() {
       <ScrollView
         ref={scrollRef}
         horizontal
+        onLayout={() => scrollRef.current?.scrollTo({ x: index * pageWidth, animated: false })}
         pagingEnabled
         showsHorizontalScrollIndicator={false}
         onMomentumScrollEnd={(e) => {
-          const i = Math.round(e.nativeEvent.contentOffset.x / SCREEN_W);
-          setIndex(i);
+          const i = Math.round(e.nativeEvent.contentOffset.x / pageWidth);
+          setIndex(Math.max(0, Math.min(SLIDES.length - 1, i)));
         }}
       >
         {SLIDES.map((s) => (
-          <View key={s.id} style={[styles.slide, { width: SCREEN_W }]}>
+          <ScrollView key={s.id} style={{ width: pageWidth, flexGrow: 0 }} contentContainerStyle={styles.slide}
+            showsVerticalScrollIndicator={false}>
             {/* Illustration */}
             <View style={styles.illustrationWrap}>
-              <Image source={s.image} style={styles.illustrationImg} resizeMode="contain" />
+              <Image source={s.image} style={{ width: artSize, height: artSize }} contentFit="contain" />
             </View>
 
             {/* Text */}
-            <Text style={styles.title}>
+            <Text accessibilityRole="header" style={styles.title}>
               {locale === "en" ? s.title_en : s.title_so}
             </Text>
             <Text style={styles.subtitle}>
               {locale === "en" ? s.subtitle_en : s.subtitle_so}
             </Text>
-          </View>
+          </ScrollView>
         ))}
       </ScrollView>
 
       {/* Dots */}
-      <View style={styles.dots}>
+      <View accessible accessibilityRole="progressbar" accessibilityValue={{ now: index + 1, min: 1, max: SLIDES.length }} style={styles.dots}>
         {SLIDES.map((_, i) => (
           <View
             key={i}
@@ -126,7 +130,7 @@ export default function OnboardingScreen() {
 
       {/* CTA Button */}
       <View style={styles.actions}>
-        <TouchableOpacity style={styles.primaryBtn} onPress={handleNext} activeOpacity={0.85}>
+        <TouchableOpacity accessibilityRole="button" style={styles.primaryBtn} onPress={handleNext} activeOpacity={0.85}>
           <Text style={styles.primaryBtnText}>
             {index === SLIDES.length - 1
               ? locale === "en" ? "Get Started" : "Bilow"
@@ -144,15 +148,13 @@ const styles = StyleSheet.create({
     flexDirection: "row", justifyContent: "space-between", alignItems: "center",
     paddingHorizontal: 20, paddingVertical: 12,
   },
-  topLogo: { width: 120, height: 40 },
-  skipBtn: { padding: 8 },
+  skipBtn: { padding: 10, minHeight: 44, justifyContent: "center" },
   skipText: { fontSize: 15, fontFamily: FONTS.semibold, color: COLORS.textSecondary },
 
   slide: {
-    flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 32,
+    flexGrow: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 24, paddingVertical: 16,
   },
-  illustrationWrap: { marginBottom: 40 },
-  illustrationImg: { width: 240, height: 240 },
+  illustrationWrap: { marginBottom: 24, borderRadius: 30, overflow: "hidden" },
 
   title: {
     fontSize: 28, fontFamily: FONTS.bold, color: COLORS.black, textAlign: "center",
@@ -172,13 +174,13 @@ const styles = StyleSheet.create({
     width: 24, backgroundColor: COLORS.primary,
   },
 
-  actions: { paddingHorizontal: 24, paddingBottom: 32 },
+  actions: { paddingHorizontal: 24, paddingBottom: 16 },
   primaryBtn: {
     backgroundColor: COLORS.primary, paddingVertical: 16, borderRadius: RADIUS.lg,
     alignItems: "center", shadowColor: COLORS.primary, shadowOpacity: 0.35,
     shadowRadius: 16, shadowOffset: { width: 0, height: 8 }, elevation: 8,
   },
   primaryBtnText: {
-    color: COLORS.white, fontSize: 17, fontFamily: FONTS.semibold, letterSpacing: 0.3,
+    color: COLORS.black, fontSize: 17, fontFamily: FONTS.semibold, letterSpacing: 0.3,
   },
 });

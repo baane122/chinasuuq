@@ -1,8 +1,11 @@
 "use client";
 
 import { useLoaderEffect } from "@/lib/useLoaderEffect";
+import { RowWindowBar } from "@/components/admin/RowWindowBar";
+import { useRowWindow } from "@/lib/admin/useRowWindow";
 import { useState } from "react";
 import { supabase } from "@/lib/supabase";
+import { adminErrorMessage } from "@/lib/admin/supabase-data";
 import { cn, formatDate } from "@/lib/utils";
 import {
   UserCog,
@@ -11,7 +14,6 @@ import {
   Layers,
   Plus,
   Pencil,
-  Trash2,
   Loader2,
   Copy,
   Check,
@@ -137,7 +139,7 @@ export default function StaffPage() {
     ? null
     : permissionCheckFailed
       ? "Deleting staff stays unavailable until the permission check can be completed."
-      : `Your role can’t delete staff. Ask a super admin to grant the ${PERMISSIONS.deleteStaff.resource}:${PERMISSIONS.deleteStaff.action} permission.`;
+      : `Your role can’t manage staff access. Ask a super admin to grant the ${PERMISSIONS.deleteStaff.resource}:${PERMISSIONS.deleteStaff.action} permission.`;
   const [staff, setStaff] = useState<StaffRow[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -171,6 +173,7 @@ export default function StaffPage() {
   const fetchStaff = async () => {
     try {
       setIsLoading(true);
+      setError(null);
       const { data, error: fetchError } = await supabase
         .from("staff_profiles")
         .select(
@@ -183,7 +186,7 @@ export default function StaffPage() {
       // profile is a single object.
       setStaff((data as unknown as StaffRow[]) || []);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load staff");
+      setError(adminErrorMessage(err, "Failed to load staff"));
     } finally {
       setIsLoading(false);
     }
@@ -205,6 +208,10 @@ export default function StaffPage() {
       (s.profiles?.full_name ?? "").toLowerCase().includes(q)
     );
   });
+
+  /* Renders one window of rows; KPIs and the CSV export keep reading the
+   * full `filteredStaff` list, so nothing they report changes. */
+  const rowWindow = useRowWindow(filteredStaff);
 
   const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -231,18 +238,21 @@ export default function StaffPage() {
         dept ? ` (${dept})` : ""
       }.`,
       "",
-      `1. Create your ChinaSuuq account in the mobile app (or ask an admin to register you).`,
-      `2. Sign in on the web: ${origin ? `${origin}/admin/login` : "/admin/login"}`,
-      `3. Find your account ID and send it to your admin so they can link your role:`,
-      `   Supabase dashboard → Authentication → Users → your email → copy "UID".`,
-      "",
-      `Your admin pastes that ID into Staff & Roles → Invite and presses Create;`,
-      `access then activates against your real login immediately.`,
+      `1. Register in the ChinaSuuq app if you do not have an account yet.`,
+      `2. Share your registered email or phone number privately with the staff administrator for verification.`,
+      `3. Once your administrator confirms access, sign in at ${origin}/admin/login.`,
     ].join("\n");
+  };
+
+  const checkTarget = async (id?: string | null) => {
+    const { data, error } = await supabase.auth.getUser();
+    if (error || !data.user || !id) throw new Error("Verify your session and the linked account.");
+    if (data.user.id === id) throw new Error("Another administrator must change your own access.");
   };
 
   const handleInvite = async () => {
     // Path 1 — an auth user id is available: link a real staff_profiles row.
+    if (!canDelete || creating) return;
     const userId = createUserId.trim();
     if (userId) {
       if (!UUID_RE.test(userId)) {
@@ -256,13 +266,15 @@ export default function StaffPage() {
         // shell and then be denied by every RLS policy (they all read
         // profiles.role). upsert_staff_member keeps the two in sync atomically
         // and re-checks staff/super_admin authority in the database.
-        const { error: linkError } = await supabase.rpc("upsert_staff_member", {
+        await checkTarget(userId);
+        const { data: linked, error: linkError } = await supabase.rpc("upsert_staff_member", {
           p_user_id: userId,
           p_role: createRole,
           p_department: createDept.trim() || null,
           p_is_active: true,
         });
         if (linkError) throw linkError;
+        if (!linked?.ok || linked.user_id !== userId.toLowerCase() || linked.role !== createRole || !linked.is_active) throw new Error("Staff access was not confirmed.");
         toast("success", "Staff member linked — access is live on their next sign-in");
         setCreateOpen(false);
         resetCreate();
@@ -270,7 +282,7 @@ export default function StaffPage() {
       } catch (err) {
         toast(
           "error",
-          err instanceof Error ? err.message : "Failed to link staff account"
+          adminErrorMessage(err, "Failed to link staff account")
         );
       } finally {
         setCreating(false);
@@ -303,7 +315,7 @@ export default function StaffPage() {
   };
 
   const handleEdit = async () => {
-    if (!editStaff) return;
+    if (!editStaff || !canDelete || savingEdit) return;
     try {
       setSavingEdit(true);
       // Same reason as invite: role changes must reach profiles.role or the
@@ -313,62 +325,69 @@ export default function StaffPage() {
         toast("error", "This staff row has no linked account, so its role can't be applied.");
         return;
       }
-      const { error: updateError } = await supabase.rpc("upsert_staff_member", {
+      await checkTarget(targetUserId);
+      const { data: changed, error: updateError } = await supabase.rpc("upsert_staff_member", {
         p_user_id: targetUserId,
         p_role: editRole,
         p_department: editDept.trim() || null,
         p_is_active: editStaff.is_active ?? true,
       });
       if (updateError) throw updateError;
-      toast("success", "Staff role updated in both the console and the database");
+      if (!changed?.ok || changed.user_id !== targetUserId || changed.role !== editRole) throw new Error("Role change was not confirmed.");
+      toast("success", "Staff role updated");
       setEditOpen(false);
       fetchStaff();
     } catch (err) {
-      toast("error", err instanceof Error ? err.message : "Failed to update staff");
+      toast("error", adminErrorMessage(err, "Failed to update staff"));
     } finally {
       setSavingEdit(false);
     }
   };
 
   const handleToggleActive = async (s: StaffRow) => {
+    if (!canDelete || togglingId || s.is_active) return;
     try {
       setTogglingId(s.id);
-      const { error: updateError } = await supabase
+      await checkTarget(s.user_id);
+      const { data: updated, error: updateError } = await supabase
         .from("staff_profiles")
         .update({ is_active: !s.is_active })
-        .eq("id", s.id);
+        .eq("id", s.id)
+        .eq("is_active", s.is_active)
+        .select("id");
       if (updateError) throw updateError;
+      // RLS denial returns 204 / 0 rows with NO error — an unchecked toggle would
+      // show a deactivated account that the database still treats as active.
+      if (!updated || updated.length === 0) {
+        throw new Error("The server changed no rows — this staff member's status was not saved.");
+      }
       toast("success", `Staff ${s.is_active ? "deactivated" : "activated"}`);
       setStaff((prev) =>
         prev.map((m) => (m.id === s.id ? { ...m, is_active: !m.is_active } : m))
       );
     } catch (err) {
-      toast("error", err instanceof Error ? err.message : "Failed to toggle status");
+      toast("error", adminErrorMessage(err, "Failed to toggle status"));
     } finally {
       setTogglingId(null);
     }
   };
 
   const handleDelete = async () => {
-    if (!deleteStaff) return;
+    if (!deleteStaff || !canDelete || deleting) return;
     try {
       setDeleting(true);
-      const { data, error: deleteError } = await supabase
-        .from("staff_profiles")
-        .delete()
-        .eq("id", deleteStaff.id)
-        .select("id");
-      if (deleteError) throw deleteError;
-      // RLS denial returns 204 / 0 rows with NO error.
-      if (!data || data.length === 0) {
-        toast("error", "Blocked by permissions — nothing was deleted");
-        return;
-      }
-      toast("success", "Staff member deleted");
+      // auth_context allows legacy staff profiles with no staff_profiles row.
+      // Retain an inactive row so removal also revokes sessions and stays revoked.
+      await checkTarget(deleteStaff.user_id);
+      const { data, error } = await supabase.from("staff_profiles").update({ is_active: false })
+        .eq("id", deleteStaff.id).eq("is_active", true).select("id, is_active").single();
+      if (error) throw error;
+      if (data?.id !== deleteStaff.id || data.is_active !== false) throw new Error("Access removal was not confirmed.");
+      toast("success", "Staff access revoked");
       setDeleteStaff(null);
-      setStaff((prev) => prev.filter((m) => m.id !== deleteStaff.id));
+      setStaff(prev => prev.map(m => m.id === deleteStaff.id ? { ...m, is_active: false } : m));
     } catch (err) {
-      toast("error", err instanceof Error ? err.message : "Failed to delete staff");
+      toast("error", adminErrorMessage(err, "Failed to revoke access"));
     } finally {
       setDeleting(false);
     }
@@ -386,7 +405,7 @@ export default function StaffPage() {
         title="Staff & Roles"
         subtitle="Team members, roles and access"
         actions={
-          <button onClick={openInvite} className="admin-btn-primary">
+          <button onClick={openInvite} disabled={!canDelete} title={deleteBlockedReason ?? undefined} className="admin-btn-primary">
             <Plus className="h-4 w-4" />
             Invite Staff
           </button>
@@ -404,7 +423,7 @@ export default function StaffPage() {
             <p className="font-semibold">Permissions not configured</p>
             <p className="mt-0.5 text-[13px] leading-relaxed">
               The role/permission tables have no rows yet, so every admin action
-              (including staff deletion) is currently allowed. Seed the{" "}
+              (including staff access changes) is currently allowed. Seed the{" "}
               <span className="font-semibold">permissions</span> table to start
               gating sections.
             </p>
@@ -479,7 +498,7 @@ export default function StaffPage() {
         emptyTitle="No team members"
         emptySubtitle="Invite your operations, finance and support team."
         emptyAction={
-          <button onClick={openInvite} className="admin-btn-primary">
+          <button onClick={openInvite} disabled={!canDelete} title={deleteBlockedReason ?? undefined} className="admin-btn-primary">
             <Plus className="h-4 w-4" />
             Invite Staff
           </button>
@@ -487,7 +506,7 @@ export default function StaffPage() {
       >
         <div className="rounded-2xl border border-dark-900/[0.06] bg-white shadow-sm">
           <div className="overflow-x-auto">
-            <table className="admin-table w-full">
+            <table data-mobile-rows className="admin-table w-full">
               <thead>
                 <tr>
                   <th>Member</th>
@@ -500,9 +519,9 @@ export default function StaffPage() {
                 </tr>
               </thead>
               <tbody>
-                {filteredStaff.map((member) => (
+                {rowWindow.visible.map((member) => (
                   <tr key={member.id}>
-                    <td>
+                    <td data-label="Member">
                       <p className="font-medium text-dark-900">
                         {member.profiles?.full_name || "—"}
                       </p>
@@ -510,15 +529,15 @@ export default function StaffPage() {
                         {member.user_id ? `user ${member.user_id.slice(0, 8)}` : "no linked user"}
                       </p>
                     </td>
-                    <td>
+                    <td data-label="Role">
                       <StatusBadge status={member.role} />
                     </td>
-                    <td>
+                    <td data-label="Department">
                       <span className="text-sm text-dark-900/60">
                         {member.department || "—"}
                       </span>
                     </td>
-                    <td>
+                    <td data-label="Super Admin">
                       {member.is_super_admin ? (
                         <span className="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2.5 py-0.5 text-[11px] font-semibold text-rose-700">
                           <ShieldCheck className="h-3.5 w-3.5" />
@@ -528,10 +547,10 @@ export default function StaffPage() {
                         <span className="text-sm text-dark-900/40">No</span>
                       )}
                     </td>
-                    <td>
+                    <td data-label="Status">
                       <button
-                        onClick={() => handleToggleActive(member)}
-                        disabled={togglingId === member.id}
+                        onClick={() => member.is_active ? setDeleteStaff(member) : handleToggleActive(member)}
+                        disabled={togglingId === member.id || !canDelete} aria-pressed={member.is_active} title={deleteBlockedReason ?? undefined}
                         aria-label={`Toggle ${member.role} active status`}
                         className={cn(
                           "relative inline-flex h-6 w-11 items-center rounded-full transition-colors disabled:opacity-50",
@@ -546,38 +565,19 @@ export default function StaffPage() {
                         />
                       </button>
                     </td>
-                    <td>
+                    <td data-label="Created">
                       <span className="text-sm text-dark-900/50">
                         {member.created_at ? formatDate(member.created_at) : "—"}
                       </span>
                     </td>
-                    <td>
+                    <td data-label="Actions">
                       <div className="flex items-center justify-end gap-1">
                         <button
-                          onClick={() => openEdit(member)}
+                          onClick={() => openEdit(member)} disabled={!canDelete} title={deleteBlockedReason ?? undefined}
                           className="rounded-lg p-1.5 text-dark-900/40 transition-all hover:bg-dark-900/5 hover:text-brand-500"
                           aria-label="Edit staff"
                         >
                           <Pencil className="h-4 w-4" />
-                        </button>
-                        {/* Unavailable, not invisible: same convention as the
-                            Payments console's confirm button. Hiding the control
-                            made a failed permission read indistinguishable from
-                            "this screen has no delete" — so it stays in place,
-                            disabled, and the tooltip says which of the two it is. */}
-                        <button
-                          onClick={() => setDeleteStaff(member)}
-                          disabled={!canDelete}
-                          title={deleteBlockedReason ?? undefined}
-                          className={cn(
-                            "rounded-lg p-1.5 transition-all",
-                            canDelete
-                              ? "text-dark-900/40 hover:bg-rose-50 hover:text-rose-600"
-                              : "cursor-not-allowed text-dark-900/20"
-                          )}
-                          aria-label="Delete staff"
-                        >
-                          <Trash2 className="h-4 w-4" />
                         </button>
                       </div>
                     </td>
@@ -586,6 +586,7 @@ export default function StaffPage() {
               </tbody>
             </table>
           </div>
+          <RowWindowBar win={rowWindow} noun="staff members" />
         </div>
       </TableShell>
 
@@ -739,9 +740,9 @@ export default function StaffPage() {
       {/* Delete Dialog */}
       <ConfirmDialog
         open={!!deleteStaff}
-        title="Remove staff member"
-        message={`Are you sure you want to remove the ${deleteStaff?.role.replace(/_/g, " ") || ""} from staff? This cannot be undone.`}
-        confirmText="Delete"
+        title="Revoke staff access?"
+        message={`This signs out the selected ${deleteStaff?.role.replaceAll("_", " ")} and blocks admin access. You can restore access from Staff & Roles.`}
+        confirmText="Revoke access"
         onCancel={() => setDeleteStaff(null)}
         onConfirm={handleDelete}
         loading={deleting}

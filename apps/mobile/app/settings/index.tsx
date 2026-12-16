@@ -1,3 +1,5 @@
+import { Image } from "expo-image";
+import { ScreenHeader } from "@/components/ui/ScreenHeader";
 import React, { useCallback, useEffect, useState } from "react";
 import {
   View,
@@ -13,9 +15,7 @@ import {
   RefreshControl,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useRouter } from "expo-router";
 import {
-  ArrowLeft,
   User,
   Mail,
   MapPin,
@@ -30,6 +30,7 @@ import * as Haptics from "expo-haptics";
 import { COLORS, SPACING, RADIUS, FONTS } from "@/lib/theme";
 import { useI18n } from "@/lib/i18n";
 import { useAuthStore } from "@/store/auth";
+import { readShippingPref, writeShippingPref } from "@/lib/prefs";
 
 // Lazy import to avoid crash if db module has issues
 let isBackendOnline: () => Promise<boolean> = async () => false;
@@ -45,6 +46,7 @@ let SHIPPING_METHODS: Array<{ id: string; label: string; days: string; desc: str
 let updateProfile: (userId: string, updates: any) => Promise<{ error: string | null }> = async () => ({
   error: "Storage unavailable",
 });
+let loadProfile: (userId: string) => Promise<any> = async () => null;
 
 try {
   const db = require("@/db/index");
@@ -53,6 +55,7 @@ try {
   // Deliberately NOT taking db.SHIPPING_METHODS — keep this screen aligned
   // with the shipping-info table until the db constant carries the same days.
   if (db.updateProfile) updateProfile = db.updateProfile;
+  if (db.getProfile) loadProfile = db.getProfile;
 } catch (e) {
   console.warn("[settings] db module unavailable, using fallbacks", e);
 }
@@ -61,7 +64,6 @@ type ShippingMethodId = "air" | "sea";
 
 export default function SettingsScreen() {
   const { t, locale, setLocale } = useI18n();
-  const router = useRouter();
   const user = useAuthStore((s) => s.user);
 
   const [fullName, setFullName] = useState(user?.full_name || "");
@@ -89,6 +91,42 @@ export default function SettingsScreen() {
   useEffect(() => {
     checkBackend();
   }, [checkBackend]);
+
+  // Show the stored freight choice, not a hardcoded "air".
+  useEffect(() => {
+    let active = true;
+    readShippingPref().then((pref) => {
+      if (active && pref) setSelectedShipping(pref);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  /**
+   * Re-read the profile row before letting the customer edit it.
+   *
+   * The form used to be seeded ONCE from whatever the session store held at
+   * mount, and Save then wrote those values back — so a profile updated
+   * elsewhere (admin, another phone) was silently overwritten with stale text
+   * the moment the customer touched this screen.
+   */
+  useEffect(() => {
+    if (!user?.id) return;
+    let active = true;
+    loadProfile(user.id)
+      .then((profile) => {
+        if (!active || !profile) return;
+        // Do not stomp on edits already in progress.
+        setFullName((cur) => (cur.trim() ? cur : profile.full_name || ""));
+        setPhone((cur) => (cur.trim() ? cur : profile.phone || ""));
+        setCity((cur) => (cur.trim() ? cur : profile.city || ""));
+      })
+      .catch((e) => console.warn("[settings] profile read failed", e));
+    return () => {
+      active = false;
+    };
+  }, [user?.id]);
 
   const onRefresh = async () => {
     setRefreshing(true);
@@ -137,7 +175,22 @@ export default function SettingsScreen() {
 
   const handleShippingChange = (id: string) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    const previous = selectedShipping;
     setSelectedShipping(id);
+    // This used to be component state only: the choice was gone on the next
+    // visit and checkout always started on air freight. Both screens now share
+    // one stored preference (src/lib/prefs.ts).
+    if (id === "air" || id === "sea") {
+      void writeShippingPref(id).then((stored) => {
+        if (!stored) {
+          setSelectedShipping(previous);
+          Alert.alert(
+            t("common.error"),
+            t("settings.saveFailed")
+          );
+        }
+      });
+    }
   };
 
   return (
@@ -147,17 +200,7 @@ export default function SettingsScreen() {
         behavior={Platform.OS === "ios" ? "padding" : undefined}
       >
         {/* Header */}
-        <View style={styles.header}>
-          <Pressable
-            style={styles.backButton}
-            onPress={() => router.back()}
-            android_ripple={{ color: COLORS.gray100 }}
-          >
-            <ArrowLeft size={22} color={COLORS.black} />
-          </Pressable>
-          <Text style={styles.headerTitle}>{t("profile.settings")}</Text>
-          <View style={{ width: 40 }} />
-        </View>
+        <ScreenHeader action={<Image source={require("../../assets/icons/settings.webp")} style={{ width: 35, height: 35 }} contentFit="contain" />}>{t("profile.settings")}</ScreenHeader>
 
         {/* Backend Status */}
         <View
@@ -211,7 +254,7 @@ export default function SettingsScreen() {
           }
         >
           {/* Profile Edit Section */}
-          <View style={styles.sectionCard}>
+          {user && <View style={styles.sectionCard}>
             <Text style={styles.sectionTitle}>
               <User size={16} color={COLORS.primary} /> {t("settings.profileInfo")}
             </Text>
@@ -289,7 +332,7 @@ export default function SettingsScreen() {
                 </>
               )}
             </Pressable>
-          </View>
+          </View>}
 
           {/* Shipping Preference Section */}
           <View style={styles.sectionCard}>
@@ -399,28 +442,6 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: COLORS.warmWhite,
-  },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: SPACING.lg,
-    paddingVertical: SPACING.md,
-    backgroundColor: COLORS.white,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.border,
-  },
-  backButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  headerTitle: {
-    fontSize: 17,
-    fontFamily: FONTS.semibold,
-    color: COLORS.black,
   },
   backendBadge: {
     flexDirection: "row",

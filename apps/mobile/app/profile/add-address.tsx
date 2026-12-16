@@ -1,17 +1,29 @@
+import { EmptyState } from "@/components/EmptyState";
+import { useI18n } from "@/lib/i18n";
+import { SignInPrompt } from "@/components/ui/SignInPrompt";
+import { ScreenHeader } from "@/components/ui/ScreenHeader";
 import React, { useEffect, useState } from "react";
 import { View, Text, StyleSheet, ScrollView, Pressable, TextInput, Alert, ActivityIndicator, Switch, KeyboardAvoidingView, Platform } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter, useLocalSearchParams } from "expo-router";
-import { ArrowLeft, Home, MapPin, Phone, User, Save } from "lucide-react-native";
+import { Home, MapPin, Phone, User, Save } from "lucide-react-native";
 import * as Haptics from "expo-haptics";
 import { COLORS, SPACING, RADIUS, FONTS } from "@/lib/theme";
 import { useAuthStore } from "@/store/auth";
-import { getAddresses, saveAddress } from "@/db/index";
+import { readAddresses, saveAddress } from "@/db/index";
 
 const LABELS = ["Home", "Office", "Other"];
 
 export default function AddAddressScreen() {
+  const owner = useAuthStore(s => s.user?.id);
+  const { id } = useLocalSearchParams<{ id?: string }>();
+  return <AddressForm key={JSON.stringify([owner, id])} />;
+}
+
+function AddressForm() {
   const router = useRouter();
+  const { locale } = useI18n();
+  const so = locale === "so";
   const params = useLocalSearchParams<{ id?: string }>();
   const user = useAuthStore((s) => s.user);
   const editingId = params?.id;
@@ -24,34 +36,44 @@ export default function AddAddressScreen() {
   const [addressLine1, setAddressLine1] = useState("");
   const [addressLine2, setAddressLine2] = useState("");
   const [isDefault, setIsDefault] = useState(false);
+  const [loadedId, setLoadedId] = useState<string>();
   const [saving, setSaving] = useState(false);
 
-  // Load existing address when editing
+  const [readError, setReadError] = useState<"missing" | "offline" | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [saveError, setSaveError] = useState("");
+
   useEffect(() => {
-    (async () => {
-      if (!editingId || !user?.id) return;
-      const list = await getAddresses(user.id);
-      const found = list.find((a) => a.id === editingId);
-      if (found) {
-        setLabel(found.label || "Home");
-        setFullName(found.full_name || "");
-        setPhone(found.phone || "");
-        setCity(found.city || "");
-        setDistrict(found.district || "");
-        setAddressLine1(found.address_line1 || "");
-        setAddressLine2(found.address_line2 || "");
-        setIsDefault(found.is_default || false);
-      }
-    })();
-  }, [editingId, user?.id]);
+    if (!editingId || !user?.id) return;
+    let active = true;
+    setReadError(null);
+    void readAddresses(user.id).then((result) => {
+      if (!active) return;
+      if (result.failed) return setReadError("offline");
+      const found = result.addresses.find(row => row.user_id === user.id && row.id === editingId);
+      if (!found) return setReadError("missing");
+      setLoadedId(editingId);
+      setLabel(found.label || "Home");
+      setFullName(found.full_name || "");
+      setPhone(found.phone || "");
+      setCity(found.city || "");
+      setDistrict(found.district || "");
+      setAddressLine1(found.address_line1 || "");
+      setAddressLine2(found.address_line2 || "");
+      setIsDefault(found.is_default || false);
+    }).catch(() => { if (active) setReadError("offline"); });
+    return () => { active = false; };
+  }, [editingId, user?.id, attempt]);
 
   const handleSave = async () => {
+    if (saving || (editingId && loadedId !== editingId)) return;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     if (!user?.id) { Alert.alert("Sign in required", "Please sign in to save an address."); return; }
     if (!fullName.trim() || !city.trim() || !addressLine1.trim()) {
-      Alert.alert("Missing fields", "Full name, city and address line are required.");
+      setSaveError(so ? "Geli magacaaga, magaalada iyo cinwaanka." : "Enter your name, city and street address.");
       return;
     }
+    setSaveError("");
     setSaving(true);
     try {
       const result = await saveAddress({
@@ -66,19 +88,17 @@ export default function AddAddressScreen() {
         address_line2: addressLine2.trim() || undefined,
         is_default: isDefault,
       });
-      // The result is the sync verdict, not a formality: saveAddress used to
-      // swallow its own remote error and return nothing, so the catch below
-      // could never fire and every attempt — saved on the device or not — was
-      // announced as "Saved". A refused write now keeps the customer on the
-      // form with the reason instead of a list that will not match the account.
+      if (useAuthStore.getState().user?.id !== user.id) return;
       if (result.ok) {
-        Alert.alert("Saved", editingId ? "Address updated." : "Address added.", [{ text: "OK", onPress: () => router.back() }]);
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        if (router.canGoBack()) router.back();
+        else router.replace("/profile/addresses");
       } else {
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
-        Alert.alert("Could not save", result.error || "Could not save address. Please try again.");
+        setSaveError(so ? "Cinwaanka lama kaydin. Mar kale isku day." : result.error || "Could not save this address. Try again.");
       }
     } catch {
-      Alert.alert("Error", "Could not save address. Please try again.");
+      setSaveError(so ? "Cinwaanka lama kaydin. Mar kale isku day." : "Could not save this address. Try again.");
     } finally {
       setSaving(false);
     }
@@ -88,18 +108,18 @@ export default function AddAddressScreen() {
     <SafeAreaView style={styles.container} edges={["top"]}>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
         {/* Header */}
-        <View style={styles.header}>
-          <Pressable style={styles.backButton} onPress={() => router.back()} android_ripple={{ color: COLORS.gray100 }}>
-            <ArrowLeft size={22} color={COLORS.black} />
-          </Pressable>
-          <Text style={styles.headerTitle}>{editingId ? "Edit Address" : "Add Address"}</Text>
-          <View style={{ width: 40 }} />
-        </View>
+        <ScreenHeader fallback="/profile/addresses">{editingId ? (so ? "Beddel cinwaanka" : "Edit address") : (so ? "Ku dar cinwaan" : "Add address")}</ScreenHeader>
 
+        {!user ? <SignInPrompt image={require("../../assets/icons/address.webp")} title={so ? "Soo gal si aad u sii waddo" : "Sign in to continue"}
+          detail={so ? "Xogtaada ku kaydi akoonkaaga." : "Save your details to your account for faster checkout."} /> :
+        readError ? <EmptyState compact image={require("../../assets/icons/address.webp")}
+          title={readError === "missing" ? (so ? "Cinwaanka lama helin" : "Address not found") : (so ? "Cinwaanka lama soo dejin" : "Couldn’t load this address")}
+          actionLabel={so ? "Mar kale isku day" : "Try again"} onAction={() => setAttempt(n => n + 1)} /> :
+        editingId && editingId !== loadedId ? <ActivityIndicator style={{ flex: 1 }} color={COLORS.primary} /> :
         <ScrollView style={styles.scroll} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
           <View style={styles.card}>
             {/* Label picker */}
-            <Text style={styles.fieldLabel}>Label</Text>
+            <Text style={styles.fieldLabel}>{so ? "Nooca cinwaanka" : "Label"}</Text>
             <View style={styles.labelRow}>
               {LABELS.map((l) => (
                 <Pressable
@@ -107,32 +127,33 @@ export default function AddAddressScreen() {
                   style={[styles.labelChip, label === l && styles.labelChipActive]}
                   onPress={() => { setLabel(l); Haptics.selectionAsync(); }}
                 >
-                  <Text style={[styles.labelChipText, label === l && styles.labelChipTextActive]}>{l}</Text>
+                  <Text style={[styles.labelChipText, label === l && styles.labelChipTextActive]}>{so ? ({Home:"Guri", Office:"Xafiis", Other:"Kale"} as Record<string,string>)[l] : l}</Text>
                 </Pressable>
               ))}
             </View>
 
-            <Field label="Full Name" icon={<User size={18} color={COLORS.gray400} />} value={fullName} onChange={setFullName} placeholder="Recipient name" />
-            <Field label="Phone" icon={<Phone size={18} color={COLORS.gray400} />} value={phone} onChange={setPhone} placeholder="+252 ..." keyboardType="phone-pad" />
-            <Field label="City" icon={<MapPin size={18} color={COLORS.gray400} />} value={city} onChange={setCity} placeholder="e.g. Mogadishu" />
-            <Field label="District / Area" icon={<MapPin size={18} color={COLORS.gray400} />} value={district} onChange={setDistrict} placeholder="e.g. Hamar Weyne" />
-            <Field label="Address Line 1" icon={<Home size={18} color={COLORS.gray400} />} value={addressLine1} onChange={setAddressLine1} placeholder="Street, building, landmark" />
-            <Field label="Address Line 2 (optional)" icon={<Home size={18} color={COLORS.gray400} />} value={addressLine2} onChange={setAddressLine2} placeholder="Apartment, floor" />
+            <Field label={so ? "Magaca oo dhan" : "Full Name"} icon={<User size={18} color={COLORS.gray400} />} value={fullName} onChange={setFullName} placeholder={so ? "Magaca qofka qaadanaya" : "Recipient name"} />
+            <Field label={so ? "Telefoonka" : "Phone"} icon={<Phone size={18} color={COLORS.gray400} />} value={phone} onChange={setPhone} placeholder="+252 ..." keyboardType="phone-pad" />
+            <Field label={so ? "Magaalada" : "City"} icon={<MapPin size={18} color={COLORS.gray400} />} value={city} onChange={setCity} placeholder={so ? "Tusaale Muqdisho" : "e.g. Mogadishu"} />
+            <Field label={so ? "Degmada" : "District / Area"} icon={<MapPin size={18} color={COLORS.gray400} />} value={district} onChange={setDistrict} placeholder="e.g. Hamar Weyne" />
+            <Field label={so ? "Cinwaanka" : "Address Line 1"} icon={<Home size={18} color={COLORS.gray400} />} value={addressLine1} onChange={setAddressLine1} placeholder={so ? "Waddada, dhismaha, calaamadda" : "Street, building, landmark"} />
+            <Field label={so ? "Faahfaahin dheeraad ah" : "Address Line 2 (optional)"} icon={<Home size={18} color={COLORS.gray400} />} value={addressLine2} onChange={setAddressLine2} placeholder={so ? "Guriga, dabaqa" : "Apartment, floor"} />
 
             <View style={styles.defaultRow}>
               <View style={{ flex: 1 }}>
-                <Text style={styles.defaultTitle}>Set as default</Text>
-                <Text style={styles.defaultSub}>Use this address for new orders by default</Text>
+                <Text style={styles.defaultTitle}>{so ? "Ka dhig cinwaanka koowaad" : "Set as default"}</Text>
+                <Text style={styles.defaultSub}>{so ? "U isticmaal cinwaankan dalabyada cusub" : "Use this address for new orders"}</Text>
               </View>
               <Switch value={isDefault} onValueChange={setIsDefault} trackColor={{ false: COLORS.gray300, true: COLORS.primary }} thumbColor={COLORS.white} />
             </View>
 
-            <Pressable style={[styles.saveButton, saving && styles.saveButtonDisabled]} onPress={handleSave} disabled={saving} android_ripple={{ color: "rgba(255,255,255,0.2)" }}>
-              {saving ? <ActivityIndicator size="small" color={COLORS.white} /> : <><Save size={18} color={COLORS.white} /><Text style={styles.saveButtonText}>Save Address</Text></>}
+            {!!saveError && <Text accessibilityRole="alert" style={{ color: COLORS.error, marginTop: 10 }}>{saveError}</Text>}
+            <Pressable style={[styles.saveButton, saving && styles.saveButtonDisabled]} onPress={handleSave} disabled={saving || (!!editingId && loadedId !== editingId)} android_ripple={{ color: "rgba(255,255,255,0.2)" }}>
+              {saving ? <ActivityIndicator size="small" color={COLORS.white} /> : <><Save size={18} color={COLORS.white} /><Text style={styles.saveButtonText}>{so ? "Kaydi cinwaanka" : "Save address"}</Text></>}
             </Pressable>
           </View>
           <View style={{ height: 60 }} />
-        </ScrollView>
+        </ScrollView>}
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
@@ -152,9 +173,6 @@ function Field({ label, icon, value, onChange, placeholder, keyboardType }: { la
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.warmWhite },
-  header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: SPACING.lg, paddingVertical: SPACING.md, backgroundColor: COLORS.white, borderBottomWidth: 1, borderBottomColor: COLORS.border },
-  backButton: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center" },
-  headerTitle: { fontSize: 17, fontFamily: FONTS.semibold, color: COLORS.black },
   scroll: { flex: 1 },
   card: { backgroundColor: COLORS.white, borderRadius: RADIUS.lg, marginHorizontal: SPACING.lg, marginTop: SPACING.lg, padding: SPACING.lg, borderWidth: 1, borderColor: COLORS.border },
   fieldLabel: { fontSize: 12, fontFamily: FONTS.medium, color: COLORS.gray600, marginBottom: 4, textTransform: "uppercase", letterSpacing: 0.5 },

@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 export const metadata: Metadata = {
   title: "How It Works",
   description:
-    "Pick a marketplace, send us the link, we buy and consolidate in Guangzhou, and ship to your door in Somalia — air or sea.",
+    "Choose your products, pay locally and track delivery to Somalia by air or sea. We buy, inspect and pack your order in China.",
   alternates: { canonical: "/how-it-works/" },
 };
 

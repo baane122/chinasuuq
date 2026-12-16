@@ -3,7 +3,7 @@
  *
  * WHY THIS FILE EXISTS
  * Before 2026-10-16 the website had no shop: the home page rendered one trending
- * RPC (`TrendingProducts.tsx`), categories were never read at all, product
+ * RPC through a single home component, categories were never read at all, product
  * searches were forwarded to WhatsApp, and the admin wrote a free-text category
  * while the database's real relationship is `category_id -> categories.id`. Three
  * different spellings of "category" and nobody joining them. This module is the
@@ -759,11 +759,16 @@ export async function writeTrendingCuration(
   if (cleaned.featured) base[CURATION_ATTRIBUTE_KEY] = cleaned;
   else delete base[CURATION_ATTRIBUTE_KEY];
 
-  const { error } = await supabase
+  const { data: saved, error } = await supabase
     .from("source_products")
     .update({ attributes: base, updated_at: new Date().toISOString() })
-    .eq("id", productId);
+    .eq("id", productId)
+    .select("id");
   if (error) return { ok: false, reason: `could not save the pick: ${error.message}` };
+  // RLS denial answers 204 with zero rows and no error.
+  if (!saved || saved.length === 0) {
+    return { ok: false, reason: "the pick was not saved — your role cannot change this product, or it was deleted." };
+  }
   return { ok: true, data: cleaned };
 }
 
@@ -793,6 +798,12 @@ export interface CategorySyncResult {
   linked: number;
   alreadyLinked: number;
   unmatched: { product: string; text: string }[];
+  /**
+   * Matched a category but the server changed zero rows (RLS refusal or the
+   * product vanished mid-run). Counted apart from `unmatched` because the fix
+   * is different: a permission problem, not a missing category.
+   */
+  writeFailures: { product: string; text: string }[];
   dryRun: boolean;
 }
 
@@ -833,6 +844,7 @@ export async function syncProductCategoryIds(opts: { dryRun?: boolean } = {}): P
   let linked = 0;
   let alreadyLinked = 0;
   const unmatched: CategorySyncResult["unmatched"] = [];
+  const writeFailures: CategorySyncResult["writeFailures"] = [];
 
   for (const row of rows<Pick<ProductRow, "id" | "category" | "category_id" | "title_english" | "title_somali">>(productRows)) {
     if (row.category_id) {
@@ -848,12 +860,18 @@ export async function syncProductCategoryIds(opts: { dryRun?: boolean } = {}): P
       continue;
     }
     if (!dryRun) {
-      const { error: writeError } = await supabase
+      const { data: linkedRow, error: writeError } = await supabase
         .from("source_products")
         .update({ category_id: matchId })
-        .eq("id", row.id);
-      if (writeError) {
-        unmatched.push({ product: row.id, text: `${asText(row.category)} (write failed)` });
+        .eq("id", row.id)
+        .select("id");
+      // Zero rows with no error is PostgREST answering an RLS-denied UPDATE.
+      // It is NOT an unmatched category, and it must not count as linked.
+      if (writeError || !linkedRow || linkedRow.length === 0) {
+        writeFailures.push({
+          product: asText(row.title_english) ?? asText(row.title_somali) ?? row.id,
+          text: asText(row.category) ?? "(empty)",
+        });
         continue;
       }
     }
@@ -862,7 +880,7 @@ export async function syncProductCategoryIds(opts: { dryRun?: boolean } = {}): P
 
   return {
     ok: true,
-    data: { categories: cats.length, products: rows<Pick<ProductRow, "id">>(productRows).length, linked, alreadyLinked, unmatched, dryRun },
+    data: { categories: cats.length, products: rows<Pick<ProductRow, "id">>(productRows).length, linked, alreadyLinked, unmatched, writeFailures, dryRun },
   };
 }
 

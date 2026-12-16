@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useEffect, useMemo } from "react";
+import React, { useState, useCallback, useMemo } from "react";
 import {
   View,
   Text,
@@ -10,7 +10,7 @@ import {
   Linking,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useRouter } from "expo-router";
+import { useRouter, useFocusEffect } from "expo-router";
 import { Image } from "expo-image";
 import {
   ShoppingCart,
@@ -24,7 +24,7 @@ import {
 import * as Haptics from "expo-haptics";
 import { COLORS, SPACING, RADIUS, FONTS, whatsappOrderLink } from "@/lib/theme";
 import { useI18n } from "@/lib/i18n";
-import { getOrders, getOrdersByUser } from "@/db/index";
+import { getOrdersByUser } from "@/db/index";
 import type { LocalOrder } from "@/db/index";
 import { useAuthStore } from "@/store/auth";
 import { OrderCardSkeleton } from "@/components/ui/SkeletonLoader";
@@ -32,7 +32,9 @@ import { ErrorState } from "@/components/ui/ErrorState";
 import { ErrorBoundary } from "@/components/ui/ErrorBoundary";
 import { useCartStore } from "@/store/cart";
 import { formatUSD } from "@/lib/utils";
-import { FloatingCartButton } from "@/components/cart/FloatingCartButton";
+import { SignInPrompt } from "@/components/ui/SignInPrompt";
+import { EmptyState } from "@/components/EmptyState";
+import { FadeIn } from "@/components/animations/FadeIn";
 import { ActiveOrderCard } from "@/components/orders/ActiveOrderCard";
 import { MARKETPLACES } from "@/lib/marketplaces";
 
@@ -73,6 +75,11 @@ const MARKET_ICON: Record<string, any> = {};
 MARKETPLACES.forEach((m) => { MARKET_ICON[m.id] = m.icon; });
 
 export default function OrdersScreen() {
+  const owner = useAuthStore((s) => s.user?.id);
+  return <OrdersScreenContent key={owner ?? "guest"} />;
+}
+
+function OrdersScreenContent() {
   const { t, locale } = useI18n();
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<TabId>("orders");
@@ -96,7 +103,7 @@ export default function OrdersScreen() {
     try {
       const data = authUser?.id
         ? await getOrdersByUser(authUser.id)
-        : await getOrders();
+        : [];
       const sorted = [...data].sort(
         (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
       );
@@ -110,7 +117,7 @@ export default function OrdersScreen() {
     }
   }, [authUser?.id]);
 
-  useEffect(() => { loadOrders(); }, [loadOrders]);
+  useFocusEffect(useCallback(() => { void loadOrders(); }, [loadOrders]));
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -140,7 +147,7 @@ export default function OrdersScreen() {
   const l = (en: string, so: string) => (locale === "en" ? en : so);
 
   const tabs: { id: TabId; label: string; count?: number }[] = [
-    { id: "cart", label: l("Cart", "Gaariga"), count: cartItems.length || undefined },
+    { id: "cart", label: l("Cart", "Dambiisha"), count: cartItems.length || undefined },
     { id: "orders", label: l("Orders", "Dalabka"), count: orders.length || undefined },
     { id: "tracking", label: l("Tracking", "Raadinta"), count: activeOrders.length || undefined },
   ];
@@ -160,6 +167,8 @@ export default function OrdersScreen() {
             return (
               <TouchableOpacity
                 key={tab.id}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: isActive }}
                 style={[styles.tab, isActive && styles.tabActive]}
                 activeOpacity={0.7}
                 onPress={() => {
@@ -182,7 +191,7 @@ export default function OrdersScreen() {
           })}
         </View>
 
-        {/* ── Content ── */}
+        <FadeIn key={activeTab} duration={210} fromY={6} style={{ flex: 1 }}>
         {activeTab === "cart" && (
           <ScrollView
             style={styles.scroll}
@@ -190,22 +199,8 @@ export default function OrdersScreen() {
             contentContainerStyle={styles.scrollContent}
           >
             {cartItems.length === 0 ? (
-              <View style={styles.emptyState}>
-                <View style={styles.emptyIconWrap}>
-                  <ShoppingCart size={32} color={COLORS.gray300} />
-                </View>
-                <Text style={styles.emptyTitle}>{l("Cart is empty", "Gaariga waa madhan yahay")}</Text>
-                <Text style={styles.emptySub}>
-                  {l("Browse products and add them to your cart", "Eeg alaabta ku dar gaarigaaga")}
-                </Text>
-                <TouchableOpacity
-                  style={styles.emptyBtn}
-                  onPress={() => router.push("/(tabs)/markets")}
-                  activeOpacity={0.8}
-                >
-                  <Text style={styles.emptyBtnText}>{l("Start Shopping", "Bilow Iibsiga")}</Text>
-                </TouchableOpacity>
-              </View>
+              <EmptyState compact image={require("../../assets/icons/cart.webp")} title={t("cart.emptyTitle")}
+                subtitle={t("cart.emptySubtitle")} actionLabel={t("cart.startShopping")} onAction={() => router.push("/(tabs)/markets")} />
             ) : (
               <>
                 {/* Total */}
@@ -234,7 +229,7 @@ export default function OrdersScreen() {
                       {/* Info */}
                       <View style={styles.cardInfo}>
                         <Text style={styles.cardName} numberOfLines={1}>
-                          {item.product.title_english || item.product.title_original}
+                          {(locale === "so" && item.product.title_somali) || item.product.title_english || item.product.title_original}
                         </Text>
                         <View style={styles.cardMetaRow}>
                           <Text style={styles.cardMeta}>{mName}</Text>
@@ -269,7 +264,7 @@ export default function OrdersScreen() {
                       router.push("/cart/checkout");
                     }}
                   >
-                    <Text style={styles.checkoutBtnText}>{l("Buy Now · Bixi Hadda", "Buy Now · Bixi Hadda")}</Text>
+                    <Text style={styles.checkoutBtnText}>{t("cart.checkout")}</Text>
                   </TouchableOpacity>
                   <TouchableOpacity
                     style={styles.whatsappBtn}
@@ -315,19 +310,12 @@ export default function OrdersScreen() {
                 )}
                 onRetry={loadOrders}
               />
+            ) : !authUser ? (
+              <SignInPrompt image={require("../../assets/icons/orders.webp")} title={t("orders.signInTitle")} detail={t("orders.signInSub")} />
             ) : orders.length === 0 ? (
-              <View style={styles.emptyState}>
-                <View style={styles.emptyIconWrap}>
-                  <Package size={32} color={COLORS.gray300} />
-                </View>
-                <Text style={styles.emptyTitle}>{l("No orders yet", "Weli dalab ma jiro")}</Text>
-                <Text style={styles.emptySub}>
-                  {l("Place an order to see it here", "Samee dalab si aad u aragto")}
-                </Text>
-                <TouchableOpacity style={styles.emptyBtn} onPress={() => router.push("/(tabs)/markets")} activeOpacity={0.8}>
-                  <Text style={styles.emptyBtnText}>{l("Start Shopping", "Bilow Iibsiga")}</Text>
-                </TouchableOpacity>
-              </View>
+              <EmptyState compact image={require("../../assets/icons/orders.webp")} title={l("No orders yet", "Weli dalab ma jiro")}
+                subtitle={l("Your first order will appear here.", "Dalabkaaga koowaad halkan ayuu ka muuqan doonaa.")}
+                actionLabel={t("cart.startShopping")} onAction={() => router.push("/(tabs)/markets")} />
             ) : (
               <>
                 {/* Stats strip */}
@@ -411,7 +399,7 @@ export default function OrdersScreen() {
                         </Text>
                         <View style={styles.orderBottom}>
                           <Text style={styles.orderDate}>
-                            {date} · {order.shipping_method === "air" ? `✈️ ${l("Air", "Hawada")}` : `🚢 ${l("Sea", "Badda")}`} · {itemCount}{" "}
+                            {date} · {order.shipping_method === "air" ? `${l("Air", "Hawada")}` : `${l("Sea", "Badda")}`} · {itemCount}{" "}
                             {l("items", "alab")}
                           </Text>
                           <Text style={styles.orderTotal}>${order.total_usd.toFixed(2)}</Text>
@@ -440,16 +428,22 @@ export default function OrdersScreen() {
                 <OrderCardSkeleton />
                 <OrderCardSkeleton />
               </>
+            ) : loadError && activeOrders.length === 0 ? (
+              <ErrorState
+                error={loadError}
+                body={l(
+                  "We could not read your orders, so nothing in transit can be listed right now.",
+                  "Ma aanu akhrin karin dalabyadaada, sidaas darteed wax socda lama tusi karo."
+                )}
+                onRetry={loadOrders}
+              />
+            ) : !authUser ? (
+              <SignInPrompt image={require("../../assets/icons/tracking.webp")} title={l("Sign in to track deliveries", "Soo gal si aad ula socoto rarka")}
+                detail={l("Follow your shipments from purchase to delivery.", "La soco halka uu marayo dalabkaagu.")} />
             ) : activeOrders.length === 0 ? (
-              <View style={styles.emptyState}>
-                <View style={styles.emptyIconWrap}>
-                  <Truck size={32} color={COLORS.gray300} />
-                </View>
-                <Text style={styles.emptyTitle}>{l("Nothing in transit", "Wax socda ma jiro")}</Text>
-                <Text style={styles.emptySub}>
-                  {l("Active orders will appear here with live tracking", "Dalabka socda waxay halkan u soo muuqan doonaan")}
-                </Text>
-              </View>
+              <EmptyState compact image={require("../../assets/icons/tracking.webp")} title={l("Nothing in transit", "Wax socda ma jiro")}
+                subtitle={l("Track active orders here as they ship.", "Dalabyada socda halkan kala soco.")}
+                actionLabel={l("View orders", "Eeg dalabyada")} onAction={() => setActiveTab("orders")} />
             ) : (
               activeOrders.map((order, i) => (
                 <ActiveOrderCard key={order.id} order={order} index={i} />
@@ -459,7 +453,7 @@ export default function OrdersScreen() {
           </ScrollView>
         )}
 
-        <FloatingCartButton />
+        </FadeIn>
       </SafeAreaView>
     </ErrorBoundary>
   );
@@ -491,6 +485,7 @@ const styles = StyleSheet.create({
     marginBottom: SPACING.lg,
   },
   tab: {
+    minHeight: 46,
     flex: 1,
     flexDirection: "row",
     alignItems: "center",
@@ -500,15 +495,15 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.md,
   },
   tabActive: {
-    backgroundColor: COLORS.white,
+    backgroundColor: COLORS.darkSurface,
     shadowColor: COLORS.black,
     shadowOpacity: 0.06,
     shadowRadius: 4,
     shadowOffset: { width: 0, height: 2 },
     elevation: 2,
   },
-  tabText: { fontSize: 13, fontFamily: FONTS.semibold, color: COLORS.gray500 },
-  tabTextActive: { color: COLORS.black, fontFamily: FONTS.bold },
+  tabText: { flexShrink: 1, textAlign: "center", fontSize: 13, fontFamily: FONTS.semibold, color: COLORS.gray500 },
+  tabTextActive: { color: COLORS.white, fontFamily: FONTS.bold },
   tabBadge: {
     minWidth: 18, height: 18, borderRadius: 9,
     backgroundColor: COLORS.gray200,
