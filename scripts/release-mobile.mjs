@@ -1,4 +1,4 @@
-// Build both platforms without store submission. Resume via the Expo build history
+// Build both platforms without store submission or direct production pushes. Resume via the Expo build history
 // for the same Git commit, so a dropped connection never forces a duplicate job.
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from "node:fs";
@@ -7,6 +7,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as sleep } from "node:timers/promises";
 import assert from "node:assert/strict";
+import { syncRelease } from "./release-branch.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const mobile = join(root, "apps/mobile");
@@ -58,19 +59,18 @@ function clean() {
   assert.equal(git("rev-parse", "--abbrev-ref", "HEAD"), branch, "Use the release branch.");
 }
 
-function push(ref) {
-  const dest = "HEAD:refs/heads/" + ref;
-  for (const [url, opts] of [[ssh, []], [https, ["-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential"]]]) {
-    try {
-      run("git", [...opts, "push", url, dest], root, true);
-      assert.equal(git(...opts, "ls-remote", url, "refs/heads/" + ref).split(/\s/)[0], git("rev-parse", "HEAD"));
-      console.log("Verified https://github.com/" + repo + "/tree/" + ref);
-      return true;
-    } catch {
-      console.warn("GitHub could not confirm the update via " + (url === ssh ? "SSH" : "HTTPS"));
-    }
+function publishRelease(allowMerge) {
+  clean();
+  try {
+    syncRelease(git, ssh, branch, allowMerge);
+  } catch (error) {
+    if (error.code === "ERR_ASSERTION") throw error;
+    clean();
+    const withGh = (...args) => git("-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential", ...args);
+    syncRelease(withGh, https, branch, allowMerge);
   }
-  return false;
+  clean();
+  console.log("Verified https://github.com/" + repo + "/tree/" + branch);
 }
 
 function latestBuild(platform, profile, source) {
@@ -163,19 +163,15 @@ async function main() {
   clean();
   process.env.EAS_CLI_PATH = cli;
   mkdirSync(dist, { recursive: true });
-  const head = git("rev-parse", "HEAD");
   const stamped = git("log", "-1", "--format=%s") === "Publish ChinaSuuq " + version + " signed APK build " + oldCode;
-  const source = stamped ? current.gitCommit : head;
   if (stamped) {
-    assert.equal(git("rev-parse", "HEAD^"), source);
+    assert.equal(git("rev-parse", "HEAD^"), current.gitCommit);
     run("node", ["scripts/verify-apk-freshness.mjs"], web, true);
   }
   const issues = [];
-  if (!push(branch)) {
-    console.warn("Continuing with EAS upload from the local checkout.");
-    if (stamped) issues.push("Could not update the release branch.");
-  }
-  if (stamped && !push("main")) issues.push("Check GitHub access and rerun. No force push attempted.");
+  publishRelease(!stamped);
+  const head = git("rev-parse", "HEAD");
+  const source = stamped ? current.gitCommit : head;
   run(cli, ["whoami"], mobile, true);
   let android, ios, iosSource = head;
   if (!stamped) {
@@ -195,8 +191,7 @@ async function main() {
   if (android) {
     try {
       await publishApk(android, source, oldCode);
-      if (!push(branch)) issues.push("Could not update the release branch.");
-      if (!push("main")) issues.push("GitHub main unchanged. Check access and any newer commits.");
+      publishRelease(false);
     } catch (error) { issues.push("APK " + error.message); }
   }
   if (ios) {
@@ -213,6 +208,6 @@ async function main() {
     } catch (error) { issues.push("iOS " + error.message); }
   }
   if (issues.length) throw Error(issues.join("\n"));
-  console.log("Builds complete. No store submission was requested.");
+  console.log("Builds complete. Review the release branch before merging. No store submission was requested.");
 }
 main().catch(error => { console.error(error.message); process.exitCode = 1; });

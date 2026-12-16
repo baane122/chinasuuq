@@ -161,7 +161,7 @@ eas build --profile development --platform ios
 
 On a clean `release/chinasuuq-<version>` branch, run `./Release-ChinaSuuq.command --check` at the repository root to check the existing signed APK and version settings offline. The launcher expects Node 22+, EAS CLI, GitHub SSH or a signed-in GitHub CLI, Java and Android SDK Build Tools.
 
-Double-click `Release-ChinaSuuq.command` to push the release branch, start or resume both EAS builds and download the artifacts to `.build/<version>/`. Complete any Apple signing prompts in Terminal. The launcher checks the Android package, ARM support, certificate, increasing version code and source commit before it replaces the website APK and pushes to `main` without forcing. The Android update can publish while iOS is still building. Rerun after a connection failure to resume. Neither app is submitted to a store.
+Double-click `Release-ChinaSuuq.command` to push the release branch, start or resume both EAS builds and download the artifacts to `.build/<version>/`. Complete any Apple signing prompts in Terminal. The launcher checks the Android package, ARM support, certificate, increasing version code and source commit before it updates the website APK on the release branch. The launcher reconciles separate Git histories only when the files match exactly. It stops if GitHub has different changes. Review the signed APK commit before merging to `main` for deployment. Rerun after a connection failure to resume. Neither app is submitted to a store.
 
 ### Android APK and iOS release
 
