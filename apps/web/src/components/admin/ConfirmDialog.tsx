@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useId, useRef } from "react";
 import { AlertTriangle, Loader2 } from "lucide-react";
 
 interface ConfirmDialogProps {
@@ -25,12 +26,22 @@ export default function ConfirmDialog({
   loading,
   danger = true,
 }: ConfirmDialogProps) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const id = useId();
+  useEffect(() => {
+    const node = dialog.current;
+    if (!node || !open) return;
+    node.showModal();
+    return () => node.close();
+  }, [open]);
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={onCancel} />
-      <div className="relative w-full max-w-sm rounded-2xl bg-white p-6 shadow-2xl" role="dialog" aria-modal="true">
+    <dialog ref={dialog} aria-labelledby={id}
+      onCancel={(event) => { event.preventDefault(); if (!loading) onCancel(); }}
+      onClick={(event) => { if (!loading && event.target === event.currentTarget) onCancel(); }}
+      className="m-auto w-[calc(100%-2rem)] max-w-sm rounded-2xl bg-[var(--admin-surface)] text-[var(--admin-text)] shadow-e4 backdrop:bg-black/50 backdrop:backdrop-blur-sm">
+      <div className="p-6">
         <div className="flex items-start gap-4">
           <div
             className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full ${
@@ -40,11 +51,11 @@ export default function ConfirmDialog({
             <AlertTriangle className={`h-5 w-5 ${danger ? "text-red-500" : "text-amber-500"}`} />
           </div>
           <div className="flex-1">
-            <h3 className="text-base font-bold text-dark-900">{title}</h3>
-            <p className="mt-1 text-sm text-dark-500">{message}</p>
+            <h3 id={id} className="text-base font-bold">{title}</h3>
+            <p className="mt-1 text-sm text-[var(--admin-text-muted)]">{message}</p>
           </div>
         </div>
-        <div className="mt-6 flex justify-end gap-3">
+        <div className="mt-6 flex flex-wrap justify-end gap-3">
           <button
             type="button"
             onClick={onCancel}
@@ -66,6 +77,6 @@ export default function ConfirmDialog({
           </button>
         </div>
       </div>
-    </div>
+    </dialog>
   );
 }

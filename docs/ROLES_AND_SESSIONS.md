@@ -69,7 +69,8 @@ new staff member open an empty admin shell.
 ### Logout scope
 `supabase.auth.signOut()` defaults to **global**, which revokes every session of
 the account including the web app. Both the customer logout and the staff
-logout now pass `{ scope: "local" }`. `scripts/verify-auth-session.mjs` fails
+logout now pass `{ scope: "local" }`. `scripts/verify-auth-session.mjs` (mobile)
+and `apps/web/scripts/verify-admin-guardrails.mjs` (Mission Control) both fail
 the build if that regresses.
 
 ### Deactivation

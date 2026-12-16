@@ -3,16 +3,23 @@
 import { useState, useRef, useEffect } from "react";
 import { Sparkles, Send, Trash2, Loader2, Bot, User, FileText, Languages, PackageSearch, MessageSquareText } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import { supabase, edgeFetch } from "@/lib/supabase";
+import { supabase, edgeFetch, EdgeTimeoutError } from "@/lib/supabase";
+
+type CopilotReply = { ok: true; content: string } | { ok: false; error: string };
 
 // Copilot chat goes through the ai-proxy edge function: staff-gated, and the
 // provider (base URL / key / model) is resolved server-side from Mission
 // Control's AI Provider settings — per-task `copilot` override, falling back
 // to the global provider. The API key never reaches the browser.
+//
+// The failure is RETURNED, not flattened to null: "not signed in as staff",
+// "no provider configured", "the provider refused" and "we gave up waiting"
+// need different words in front of the user, and null made them all read as
+// "AI did not respond — check your connection".
 async function copilotChat(
   messages: AiMessage[],
   opts?: { temperature?: number; maxTokens?: number }
-): Promise<string | null> {
+): Promise<CopilotReply> {
   try {
     const data = await edgeFetch<{ ok: boolean; content?: string; error?: string }>(
       "ai-proxy",
@@ -25,10 +32,34 @@ async function copilotChat(
         },
       }
     );
-    return data.ok && data.content ? data.content : null;
-  } catch {
-    return null;
+    if (data.ok && data.content) return { ok: true, content: data.content };
+    return {
+      ok: false,
+      error: data.error
+        ? `The AI service refused the request: ${data.error}`
+        : "The AI service answered without any content.",
+    };
+  } catch (err) {
+    return { ok: false, error: describeEdgeError(err) };
   }
+}
+
+/** Turn an edgeFetch throw into something a staff member can act on. */
+function describeEdgeError(err: unknown): string {
+  const message = err instanceof Error ? err.message : String(err);
+  if (err instanceof EdgeTimeoutError) {
+    return "The AI took too long and the request was abandoned. Try again, or ask for a shorter answer.";
+  }
+  if (/non-JSON response \((401|403)\)/.test(message)) {
+    return "The AI proxy refused this session (401/403). Sign in again as staff, then retry.";
+  }
+  if (/non-JSON response \(404\)/.test(message)) {
+    return "The ai-proxy function is not deployed on this project (404).";
+  }
+  if (/Failed to fetch|NetworkError|ECONNRESET|Load failed/i.test(message)) {
+    return "Could not reach the AI service — check your connection and try again.";
+  }
+  return `AI request failed: ${message}`;
 }
 import { cn } from "@/lib/utils";
 
@@ -89,7 +120,7 @@ export default function AdminAiPage() {
   const push = (role: ChatEntry["role"], content: string) =>
     setChat((c) => [...c, { role, content, ts: Date.now() }]);
 
-  const ask = async (userText: string) => {
+  const ask = async (userText: string, promptText?: string) => {
     if (!userText.trim() || busy) return;
     setError(null);
     setBusy(true);
@@ -97,20 +128,26 @@ export default function AdminAiPage() {
     const history: AiMessage[] = [
       { role: "system", content: SYSTEM_PROMPT },
       ...chat.slice(-8).map((c) => ({ role: c.role, content: c.content }) as AiMessage),
-      { role: "user", content: userText },
+      { role: "user", content: promptText ?? userText },
     ];
-    const answer = await copilotChat(history, { temperature: 0.4, maxTokens: 1200 });
-    if (answer) push("assistant", answer);
-    else setError("AI did not respond. Check your connection and try again.");
+    const reply = await copilotChat(history, { temperature: 0.4, maxTokens: 1200 });
+    if (reply.ok) push("assistant", reply.content);
+    else setError(reply.error);
     setBusy(false);
   };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const text = input;
+    if (!text.trim()) return;
     setInput("");
+    // A quick-action task wraps the operator's text in its own instruction:
+    // the button used to do nothing but change the placeholder, so "Translate
+    // to Somali" sent the raw text and the model answered whatever it liked.
+    const task = TASKS.find((t) => t.key === activeTask) ?? null;
+    const display = task ? `[${task.label}] ${text}` : text;
     setActiveTask(null);
-    ask(text);
+    ask(display, task ? task.build(text) : text);
   };
 
   /* One-click: summarize last 20 orders from live data */
@@ -126,7 +163,7 @@ export default function AdminAiPage() {
         .order("created_at", { ascending: false })
         .limit(20);
       if (dbErr || !data) throw new Error("db");
-      const answer = await copilotChat(
+      const reply = await copilotChat(
         [
           { role: "system", content: SYSTEM_PROMPT },
           {
@@ -138,10 +175,10 @@ export default function AdminAiPage() {
         ],
         { temperature: 0.3, maxTokens: 900 }
       );
-      if (answer) push("assistant", answer);
-      else setError("AI did not respond. Try again.");
+      if (reply.ok) push("assistant", reply.content);
+      else setError(reply.error);
     } catch {
-      setError("Could not load orders for summarization.");
+      setError("Could not load orders for summarization — the orders table could not be read.");
     }
     setBusy(false);
   };
@@ -261,6 +298,7 @@ export default function AdminAiPage() {
         <input
           value={input}
           onChange={(e) => setInput(e.target.value)}
+          aria-label="Message the copilot"
           placeholder={activeTaskDef ? activeTaskDef.placeholder : "Ask the copilot anything…"}
           className="h-11 flex-1 rounded-xl border border-dark-900/10 bg-white px-4 text-sm text-dark-900 outline-none transition placeholder:text-dark-900/40 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 dark:border-white/10 dark:bg-dark-900 dark:text-neutral-100 dark:placeholder:text-neutral-500"
         />

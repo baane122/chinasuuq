@@ -1,13 +1,14 @@
 "use client";
 
 /**
- * Publish preview — what the customer home trending shelf will render, right now.
+ * Publish preview — how the home trending shelf WOULD render with the current pins.
  *
- * It calls the SAME `fetchTrendingFeed()` the live `TrendingProducts.tsx` section
- * calls, so this is not a mock: the order you see is the order the customer gets.
- * The home pins days=7 and limit=12, and the controls here expose exactly those
- * two knobs (plus locale) so staff can see how the shelf reads at other sizes
- * before trusting the defaults.
+ * The customer home shelf was removed on 2026-11-13, so nothing on the storefront
+ * renders this feed today. The preview is kept as the only place the owner can see
+ * what the stored pins and the behaviour ranking would produce, and it calls the
+ * SAME `fetchTrendingFeed()` a shelf would call, so it is not a mock.
+ * The historical home settings were days=7 and limit=12; the controls expose those
+ * two knobs (plus locale) so staff can see how the shelf reads at other sizes.
  *
  * The card is a faithful-but-static preview. It deliberately does NOT reuse the
  * customer `ProductCard`, because that component records a `view` event every time
@@ -199,15 +200,12 @@ export default function PublishPreview({
         ))}
       </div>
       <p className="text-[11px] text-dark-900/45 dark:text-neutral-500">
-        {isLiveHomeDefaults ? (
-          <span className="inline-flex items-center gap-1.5 text-success">
-            <Eye className="h-3.5 w-3.5" /> This is exactly what the live customer home shows — 7-day window, 12 cards.
-          </span>
-        ) : (
-          <span>
-            Preview at your chosen settings. The live home currently uses {LIVE_DEFAULTS.days}-day / {LIVE_DEFAULTS.limit}-card defaults.
-          </span>
-        )}
+        <span className="inline-flex items-center gap-1.5 text-warning">
+          <Eye className="h-3.5 w-3.5" /> The customer home no longer renders this shelf (removed 2026-11-13).
+          {isLiveHomeDefaults
+            ? " These are the historical 7-day / 12-card defaults, kept so the stored pins stay inspectable."
+            : " Previewing at custom settings; the historical shelf defaults were 7 days / 12 cards."}
+        </span>
       </p>
 
       {feed && feed.servedFrom === "cache" && (
@@ -236,10 +234,10 @@ export default function PublishPreview({
       {!loading && !error && items.length === 0 ? (
         <div className="rounded-2xl border border-dark-900/[0.06] bg-white dark:border-white/[0.08] dark:bg-dark-900">
           <EmptyState
-            image="/admin/empty_products.webp"
+            image="/admin/icons/packaging.webp"
             compact
             title="The shelf would render empty"
-            subtitle="Nothing is pinned, no customer activity is recorded yet, and there are no active products to fall back to best sellers. Until a pin exists or events accumulate, the home trending section shows its own empty state."
+            subtitle="Nothing is pinned, no customer activity is recorded yet, and there are no active products to fall back to best sellers. A shelf rendered from this state would be empty."
           />
         </div>
       ) : (

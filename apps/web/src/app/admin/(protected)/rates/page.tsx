@@ -4,6 +4,7 @@ import { useLoaderEffect } from "@/lib/useLoaderEffect";
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
+import { adminErrorMessage } from "@/lib/admin/supabase-data";
 import { cn, formatDateTime } from "@/lib/utils";
 import { ArrowLeftRight, Clock, Globe, Info, Lock, Settings2 } from "lucide-react";
 import {
@@ -16,6 +17,8 @@ import {
   EMPTY_IMAGES,
 } from "@/components/admin/ui";
 import { RowCapNotice } from "@/components/admin/RowCapNotice";
+import { RowWindowBar } from "@/components/admin/RowWindowBar";
+import { useRowWindow } from "@/lib/admin/useRowWindow";
 import {
   CNY_PER_USD_MAX,
   CNY_PER_USD_MIN,
@@ -159,9 +162,12 @@ export default function RatesPage() {
   const fetchRates = async () => {
     try {
       setIsLoading(true);
+      /* Named projection instead of `*`. `exchange_rates` carries `changed_by`,
+       * `buffer_percent` and `effective_until` that this screen never renders;
+       * the interface above already declares exactly what it reads. */
       const { data, error: fetchError } = await supabase
         .from("exchange_rates")
-        .select("*")
+        .select("id, from_currency, to_currency, rate, reason, is_active, effective_from, effective_until, created_at")
         .order("created_at", { ascending: false })
         .limit(1000);
 
@@ -170,7 +176,7 @@ export default function RatesPage() {
       setRates(rows);
       setRowCapHit(rows.length >= 1000);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load exchange rates");
+      setError(adminErrorMessage(err, "Failed to load exchange rates"));
     } finally {
       setIsLoading(false);
     }
@@ -201,6 +207,10 @@ export default function RatesPage() {
     () => (rates.length > 0 ? formatDateTime(rates[0].created_at) : "—"),
     [rates]
   );
+  /* Renders one window of rows; KPIs and the CSV export keep reading the
+   * full `filteredRates` list, so nothing they report changes. */
+  const rowWindow = useRowWindow(filteredRates);
+
   const flagged = useMemo(() => rates.filter((r) => rowReading(r).warning).length, [rates]);
 
   const liveCardValue = (live: { display: number | null; stored: number | null }) =>
@@ -293,7 +303,7 @@ export default function RatesPage() {
       >
         <SectionCard bodyClassName="p-0">
           <div className="overflow-x-auto">
-            <table className="admin-table w-full">
+            <table data-mobile-rows className="admin-table w-full">
               <thead>
                 <tr>
                   <th>Pair</th>
@@ -305,7 +315,7 @@ export default function RatesPage() {
                 </tr>
               </thead>
               <tbody>
-                {filteredRates.map((rate) => {
+                {rowWindow.visible.map((rate) => {
                   const { reading, warning, display } = rowReading(rate);
                   const stored = rateValue(rate.rate);
                   // History stays auditable: the cell shows what the app reads and
@@ -314,12 +324,12 @@ export default function RatesPage() {
                     display !== null && stored !== null && display !== stored;
                   return (
                     <tr key={rate.id}>
-                      <td>
+                      <td data-label="Pair">
                         <span className="text-sm font-semibold text-dark-900">
                           {rate.from_currency} → {rate.to_currency}
                         </span>
                       </td>
-                      <td>
+                      <td data-label="Rate">
                         <span className="text-sm font-bold text-brand-500">
                           {display === null ? formatRate(rate.rate) : String(display)}
                         </span>
@@ -338,7 +348,7 @@ export default function RatesPage() {
                           </span>
                         )}
                       </td>
-                      <td>
+                      <td data-label="Reads as">
                         <span
                           className={cn(
                             "inline-block max-w-[320px] text-sm tabular-nums",
@@ -349,10 +359,10 @@ export default function RatesPage() {
                           {reading}
                         </span>
                       </td>
-                      <td>
+                      <td data-label="Effective">
                         <span className="text-sm text-dark-900/50">{formatDateTime(rate.effective_from)}</span>
                       </td>
-                      <td>
+                      <td data-label="Status">
                         <span
                           className={cn(
                             "inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium",
@@ -362,7 +372,7 @@ export default function RatesPage() {
                           {rate.is_active ? "Active" : "Retired"}
                         </span>
                       </td>
-                      <td>
+                      <td data-label="Reason">
                         <span className="inline-block max-w-[240px] truncate text-sm text-dark-900/55">
                           {rate.reason || "-"}
                         </span>
@@ -373,8 +383,9 @@ export default function RatesPage() {
               </tbody>
             </table>
           </div>
+          <RowWindowBar win={rowWindow} noun="rates" />
           <div className="border-t border-dark-900/[0.06] px-5 py-2.5 text-xs text-dark-900/45">
-            Showing {filteredRates.length} of {rates.length} rates · last recorded {lastUpdated}
+            {filteredRates.length} of {rates.length} rates match · last recorded {lastUpdated}
           </div>
         </SectionCard>
       </TableShell>

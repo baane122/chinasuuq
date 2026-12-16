@@ -3,7 +3,7 @@
 /**
  * The one product card every customer surface renders.
  *
- * Before this file existed, `TrendingProducts.tsx` hand-rolled its own card: it
+ * Before this file existed, the home shelf hand-rolled its own card: it
  * printed `price_usd.toFixed(2)` straight from the row (ignoring `lib/fx.ts`, the
  * project's single source of exchange-rate truth), showed a single hotlink with no
  * load/error handling (broken-image icons on every expired 1688 URL), never said

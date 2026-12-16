@@ -18,7 +18,7 @@
  * always a deliberate difference.
  */
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useMemo, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
 /** key -> default value. Pass a module-scope constant, or at least a stable one. */
@@ -138,13 +138,13 @@ export function useDebouncedFilterValue(
     setDraft(urlValue);
   }
 
+  // Merge the search into the latest filters if a status or date changed
+  // while this keystroke was waiting. Other renders do not restart the timer.
+  const commitLatest = useEffectEvent(commit);
   useEffect(() => {
     if (draft === urlValue) return;
-    const timer = setTimeout(() => commit(draft), delay);
+    const timer = setTimeout(() => commitLatest(draft), delay);
     return () => clearTimeout(timer);
-    // commit is intentionally excluded: pages pass a useCallback-writer and
-    // re-arming the timer on an unrelated re-render would delay the write.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draft, urlValue, delay]);
 
   return [draft, setDraft];

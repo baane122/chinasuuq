@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect } from "react";
+import { usePanelFocus } from "@/components/admin/usePanelFocus";
+
 import { X, Loader2 } from "lucide-react";
 
 interface ModalProps {
@@ -25,15 +26,7 @@ export default function Modal({
   confirmLoading,
 }: ModalProps) {
 
-  // Close on Escape
-  useEffect(() => {
-    if (!open) return;
-    const handler = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", handler);
-    return () => window.removeEventListener("keydown", handler);
-  }, [open, onClose]);
+  const panelRef = usePanelFocus<HTMLDivElement>(open, onClose);
 
   /* The old version kept a `mounted` flag and flipped it in an effect so the
    * exit animation could play. That cost an extra render pass on every open and
@@ -52,14 +45,14 @@ export default function Modal({
       {/* Panel */}
       <div
         className={`relative w-full ${maxWidth} max-h-[90vh] overflow-y-auto rounded-2xl bg-white shadow-2xl`}
-        role="dialog"
+        ref={panelRef} aria-label={title} role="dialog"
         aria-modal="true"
       >
         {/* Header */}
         <div className="flex items-center justify-between border-b border-dark-100 px-6 py-4">
           <h3 className="text-lg font-bold text-dark-900">{title}</h3>
           <button
-            onClick={onClose}
+            aria-label="Close dialog" onClick={onClose}
             className="rounded-lg p-1.5 text-dark-400 hover:bg-dark-50 hover:text-dark-600 transition-colors"
           >
             <X className="h-5 w-5" />

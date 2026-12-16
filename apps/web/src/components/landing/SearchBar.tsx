@@ -1,86 +1,37 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useState } from "react";
+import dynamic from "next/dynamic";
+import { ArrowRight, Link2, Loader2 } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
-import { Search, Link2 } from "lucide-react";
-import { openWhatsApp } from "@/lib/whatsapp";
-import QuoteRequestModal from "@/components/quote/QuoteRequestModal";
+import { quoteInput } from "@/lib/quoteInput";
 
-/** Is this mostly likely a product URL rather than a search phrase? */
-function looksLikeUrl(v: string) {
-  return /https?:\/\/|\b1688\.com\b|\btaobao\.com\b|\byiwugo\.com\b|\bchinagoods\.com\b/i.test(
-    v
-  );
-}
+// Keep the database client and assistant out of the initial landing page bundle.
+const QuoteRequestModal = dynamic(() => import("@/components/quote/QuoteRequestModal"), {
+  ssr: false,
+  loading: () => <Loader2 role="status" aria-label="Loading" className="mt-2 size-5 animate-spin text-brand-600" />,
+});
 
 export default function SearchBar() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [query, setQuery] = useState("");
-  const [quoteOpen, setQuoteOpen] = useState(false);
-
-  const handleSubmit = (e: FormEvent) => {
-    e.preventDefault();
-    const q = query.trim();
-    if (!q) return;
-    if (looksLikeUrl(q)) {
-      // A pasted product link → the quote request flow (writes a sourcing
-      // request the admin team works from), with WhatsApp as backup.
-      setQuoteOpen(true);
-      return;
-    }
-    // Route product searches to our WhatsApp ordering flow so a real
-    // ChinaSuuq sourcing agent can find and quote the product.
-    openWhatsApp(`Hello ChinaSuuq, I am looking for: ${q}`);
-  };
-
+  const [open, setOpen] = useState(false);
+  const placeholder = locale === "so" ? "Geli xiriiriye ama magaca alaabta" : "Paste a link or describe a product";
+  const { url, description } = quoteInput(query);
   return (
     <>
-      <form onSubmit={handleSubmit} className="w-full max-w-[720px] mx-auto">
-        <div className="relative flex items-center bg-white rounded-2xl shadow-lg shadow-dark-900/8 border border-dark-900/5 overflow-hidden transition-shadow focus-within:shadow-xl focus-within:shadow-brand-500/10 focus-within:border-brand-500/30">
-          {/* Search icon */}
-          <div className="pl-4 sm:pl-5 text-dark-900/30">
-            <Search className="w-5 h-5" />
-          </div>
-
-          {/* Input */}
-          <input
-            type="text"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder={t("hero.searchPlaceholder")}
-            className="flex-1 px-3 py-4 sm:py-[18px] text-sm sm:text-[15px] text-dark-900 placeholder:text-dark-900/35 outline-none bg-transparent"
-          />
-
-          {/* Action buttons */}
-          <div className="flex items-center gap-1 pr-2">
-            <button
-              type="button"
-              onClick={() => setQuoteOpen(true)}
-              className="p-2 rounded-lg text-dark-900/30 hover:text-brand-600 hover:bg-brand-500/5 transition-colors"
-              title={t("quote.urlLabel")}
-              aria-label={t("quote.urlLabel")}
-            >
-              <Link2 className="w-4.5 h-4.5 sm:w-5 sm:h-5" />
-            </button>
-            <button
-              type="submit"
-              className="ml-1 bg-brand-500 hover:bg-brand-600 text-white font-semibold text-sm px-5 py-2.5 rounded-xl transition-all duration-200 active:scale-[0.97] shadow-sm"
-            >
-              <span className="hidden sm:inline">Search</span>
-              <Search className="w-4 h-4 sm:hidden" />
-            </button>
-          </div>
-        </div>
-        <p className="mt-3 text-center text-xs text-dark-900/45">
-          {t("quote.subtitleShort")}
-        </p>
+      <form onSubmit={(event) => { event.preventDefault(); setOpen(true); }}
+        className="flex w-full flex-col gap-2 rounded-2xl border border-dark-900/10 bg-white p-2 shadow-e2 transition-shadow focus-within:border-brand-400 focus-within:ring-4 focus-within:ring-brand-500/10 sm:flex-row">
+        <label className="flex min-w-0 flex-1 items-center gap-2 pl-2.5">
+          <Link2 className="size-5 shrink-0 text-brand-600" />
+          <input value={query} onChange={(event) => setQuery(event.target.value)} aria-label={placeholder}
+            placeholder={placeholder} className="min-w-0 flex-1 bg-transparent py-2 text-base text-dark-900 outline-none placeholder:text-dark-500 sm:text-sm" />
+        </label>
+        <button type="submit" className="inline-flex min-h-12 shrink-0 items-center justify-center gap-2 rounded-xl bg-brand-500 px-5 text-sm font-bold text-dark-950 transition-colors hover:bg-brand-400">
+          {t("nav.getQuote")} <ArrowRight className="size-4" />
+        </button>
       </form>
-
-      <QuoteRequestModal
-        open={quoteOpen}
-        onClose={() => setQuoteOpen(false)}
-        defaultUrl={looksLikeUrl(query) ? query.trim() : undefined}
-      />
+      {open && <QuoteRequestModal open onClose={() => setOpen(false)} defaultUrl={url} defaultDescription={description} />}
     </>
   );
 }

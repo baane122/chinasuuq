@@ -1,10 +1,15 @@
 "use client";
 
+import { RecordPicker } from "@/components/admin/RecordPicker";
+
+import { mutate } from "@/lib/admin/mutations";
+
 import { useLoaderEffect } from "@/lib/useLoaderEffect";
 import { useState } from "react";
 import { supabase } from "@/lib/supabase";
+import { adminErrorMessage } from "@/lib/admin/supabase-data";
 import { cn, formatCNY, formatUSD, formatDate } from "@/lib/utils";
-import { BadgeDollarSign, Loader2, Plus, Pencil, Trash2, Send } from "lucide-react";
+import { BadgeDollarSign, Loader2, Plus, Pencil, Trash2, Copy, Send } from "lucide-react";
 import {
   PageHeader,
   PageGrid,
@@ -17,6 +22,8 @@ import {
 import { useToast } from "@/components/admin/Toast";
 import ConfirmDialog from "@/components/admin/ConfirmDialog";
 import { RowCapNotice } from "@/components/admin/RowCapNotice";
+import { RowWindowBar } from "@/components/admin/RowWindowBar";
+import { useRowWindow } from "@/lib/admin/useRowWindow";
 import FormInput from "@/components/admin/FormInput";
 import { fxRatesUnavailableMessage, normalizeCnyPerUsd, roundCents, usdFromCny, useFx } from "@/lib/fx";
 
@@ -133,9 +140,23 @@ export default function QuotesPage() {
   const fetchQuotes = async () => {
     try {
       setIsLoading(true);
+      setError(null);
+      /* Explicit projection, not `select("*")`.
+       *
+       * WHY: `quotes` carries 19 columns including a `customer_notes` free-text
+       * body and internal margin/approval bookkeeping this screen never renders.
+       * At the 1000-row read cap those unused columns are pure transfer weight on
+       * every load, and they are the ones most likely to be long. Every field
+       * listed here is one the table, the KPIs, the CSV export or the edit form
+       * actually reads (interface QuoteRow above is the contract), so narrowing
+       * cannot blank a column.
+       *
+       * `.*` drift note: a view's output columns are atomic, but this is a base
+       * table, so naming them is also what makes a schema change fail loudly here
+       * instead of silently shipping `undefined` into a cell. */
       const { data, error: fetchError } = await supabase
         .from("quotes")
-        .select("*")
+        .select("id, request_id, user_id, reference, total_cny, total_usd, exchange_rate, service_fee, freight_estimate, discount, deposit_percent, valid_until, status, created_at")
         .order("created_at", { ascending: false })
         .limit(1000);
 
@@ -144,7 +165,7 @@ export default function QuotesPage() {
       setQuotes(rows);
       setRowCapHit(rows.length >= 1000);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load quotes");
+      setError(adminErrorMessage(err, "Failed to load quotes"));
     } finally {
       setIsLoading(false);
     }
@@ -192,7 +213,7 @@ export default function QuotesPage() {
    * before the round trip, so the operator gets a sentence instead of a code. */
   const validateQuoteForm = (f: typeof EMPTY_FORM, opts: { requireUser: boolean }) => {
     if (opts.requireUser && !isUuid(f.user_id)) {
-      return "A valid customer account UUID is required (Customers → copy the account ID).";
+      return "Select a customer to receive this quote.";
     }
     if (f.user_id.trim() !== "" && !isUuid(f.user_id)) {
       return "Customer account ID must be a UUID.";
@@ -205,6 +226,9 @@ export default function QuotesPage() {
     if (!Number.isFinite(cny) || cny <= 0) {
       return "Total CNY must be a number greater than zero.";
     }
+    if ([f.service_fee, f.freight_estimate, f.discount].some(value => !Number.isFinite(Number(value)) || Number(value) < 0)) {
+      return "Fees, freight and discounts must be non-negative numbers.";
+    }
     const deposit = Number(f.deposit_percent);
     if (!Number.isFinite(deposit) || deposit < 0 || deposit > 100) {
       return "Deposit % must be between 0 and 100.";
@@ -212,7 +236,7 @@ export default function QuotesPage() {
     if (!f.valid_until.trim()) {
       return "Valid Until is required — a quote with no expiry can never expire.";
     }
-    if (Number.isNaN(new Date(toIsoEndOfDay(f.valid_until)).getTime())) {
+    if (Number.isNaN(Date.parse(f.valid_until))) {
       return "Valid Until must be a real date (YYYY-MM-DD).";
     }
     return null;
@@ -260,7 +284,7 @@ export default function QuotesPage() {
       setForm({ ...EMPTY_FORM });
       fetchQuotes();
     } catch (err) {
-      toast("error", err instanceof Error ? err.message : "Failed to create quote");
+      toast("error", adminErrorMessage(err, "Failed to create quote"));
     } finally {
       setCreating(false);
     }
@@ -309,7 +333,7 @@ export default function QuotesPage() {
     try {
       setSavingEdit(true);
       const row = quoteRowFromForm(editForm, saveRate);
-      const { error: updateError } = await supabase
+      const { data: updated, error: updateError } = await supabase
         .from("quotes")
         .update(
           isUuid(editForm.user_id) && editForm.user_id.trim() !== editQuote.user_id
@@ -317,13 +341,19 @@ export default function QuotesPage() {
             : row
         )
         .eq("id", editQuote.id)
+        .eq("status", "draft")
         .select("id");
       if (updateError) throw updateError;
+      // RLS denial returns 204 / 0 rows with NO error — an unchecked update would
+      // report a saved quote that was never written.
+      if (!updated || updated.length === 0) {
+        throw new Error("The server changed no rows — this quote was not updated. It may have been deleted, or your role cannot edit it.");
+      }
       toast("success", "Quote updated successfully");
       setEditOpen(false);
       fetchQuotes();
     } catch (err) {
-      toast("error", err instanceof Error ? err.message : "Failed to update quote");
+      toast("error", adminErrorMessage(err, "Failed to update quote"));
     } finally {
       setSavingEdit(false);
     }
@@ -333,17 +363,13 @@ export default function QuotesPage() {
     if (quote.status === status) return;
     try {
       setUpdatingStatus(quote.id);
-      const { error: updateError } = await supabase
-        .from("quotes")
-        .update({ status })
-        .eq("id", quote.id);
-      if (updateError) throw updateError;
+      await mutate("quotes", { op: "update", id: quote.id, payload: { status } });
       toast("success", `Status updated to ${status}`);
       setQuotes((prev) =>
         prev.map((q) => (q.id === quote.id ? { ...q, status } : q))
       );
     } catch (err) {
-      toast("error", err instanceof Error ? err.message : "Failed to update status");
+      toast("error", adminErrorMessage(err, "Failed to update status"));
     } finally {
       setUpdatingStatus(null);
     }
@@ -353,22 +379,12 @@ export default function QuotesPage() {
     if (!deleteQuote) return;
     try {
       setDeleting(true);
-      const { data, error: deleteError } = await supabase
-        .from("quotes")
-        .delete()
-        .eq("id", deleteQuote.id)
-        .select("id");
-      if (deleteError) throw deleteError;
-      // RLS denial returns 204 / 0 rows with NO error.
-      if (!data || data.length === 0) {
-        toast("error", "Blocked by permissions — nothing was deleted");
-        return;
-      }
+      await mutate("quotes", { op: "delete", id: deleteQuote.id });
       toast("success", "Quote deleted");
       setDeleteQuote(null);
       setQuotes((prev) => prev.filter((q) => q.id !== deleteQuote.id));
     } catch (err) {
-      toast("error", err instanceof Error ? err.message : "Failed to delete quote");
+      toast("error", adminErrorMessage(err, "Failed to delete quote"));
     } finally {
       setDeleting(false);
     }
@@ -390,6 +406,10 @@ export default function QuotesPage() {
       </p>
     </div>
   );
+  /* Renders one window of rows; KPIs and the CSV export keep reading the
+   * full `filteredQuotes` list, so nothing they report changes. */
+  const rowWindow = useRowWindow(filteredQuotes);
+
 
   const rateHint = (
     <>
@@ -475,7 +495,7 @@ export default function QuotesPage() {
         >
           <div className="overflow-hidden rounded-2xl border border-dark-900/[0.06] bg-white shadow-sm">
             <div className="overflow-x-auto">
-              <table className="admin-table w-full">
+              <table data-mobile-rows className="admin-table w-full">
                 <thead>
                   <tr>
                     <th>Reference</th>
@@ -491,9 +511,9 @@ export default function QuotesPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredQuotes.map((quote) => (
+                  {rowWindow.visible.map((quote) => (
                     <tr key={quote.id}>
-                      <td>
+                      <td data-label="Reference">
                         <span className="font-mono text-[13px] font-semibold text-brand-600">
                           {quote.reference ?? "—"}
                         </span>
@@ -503,20 +523,20 @@ export default function QuotesPage() {
                           </p>
                         )}
                       </td>
-                      <td>
+                      <td data-label="Customer">
                         <span className="font-mono text-[11px] text-dark-500">
                           {quote.user_id ? quote.user_id.slice(0, 8) : "—"}
                         </span>
                       </td>
-                      <td>
+                      <td data-label="Total CNY">
                         <span className="text-dark-600">{formatCNY(Number(quote.total_cny) || 0)}</span>
                       </td>
-                      <td>
+                      <td data-label="Total USD">
                         <span className="font-semibold text-dark-900">
                           {formatUSD(Number(quote.total_usd) || 0)}
                         </span>
                       </td>
-                      <td>
+                      <td data-label="Rate">
                         {(() => {
                           const rate = storedRate(quote.exchange_rate);
                           return rate === null ? (
@@ -536,21 +556,21 @@ export default function QuotesPage() {
                           );
                         })()}
                       </td>
-                      <td>
+                      <td data-label="Fees">
                         <span className="text-dark-600">{formatUSD(Number(quote.service_fee) || 0)}</span>
                       </td>
-                      <td>
+                      <td data-label="Freight">
                         <span className="text-dark-600">
                           {formatUSD(Number(quote.freight_estimate) || 0)}
                         </span>
                       </td>
-                      <td>
+                      <td data-label="Valid Until">
                         <span className="text-dark-900/45">
                           {quote.valid_until ? formatDate(quote.valid_until) : "—"}
                         </span>
                       </td>
-                      <td>
-                        <select
+                      <td data-label="Status">
+                        <select aria-label={`Quote status ${quote.reference || quote.id}`}
                           value={quote.status}
                           disabled={updatingStatus === quote.id}
                           onChange={(e) =>
@@ -568,9 +588,23 @@ export default function QuotesPage() {
                           ))}
                         </select>
                       </td>
-                      <td className="text-right">
+                      <td data-label="Actions" className="text-right">
                         <div className="flex items-center justify-end gap-1">
+                          <button aria-label="Duplicate quote" title="Copy to new draft at the current rate"
+                            className="admin-icon-btn" onClick={() => {
+                              setForm({
+                                ...EMPTY_FORM, user_id: quote.user_id ?? "", request_id: quote.request_id ?? "",
+                                total_cny: String(quote.total_cny ?? ""), service_fee: String(quote.service_fee ?? ""),
+                                freight_estimate: String(quote.freight_estimate ?? ""), discount: String(quote.discount ?? ""),
+                                deposit_percent: String(quote.deposit_percent ?? 50), valid_until: defaultValidUntil(),
+                              });
+                              setCreateOpen(true);
+                            }}>
+                            <Copy size={16} />
+                          </button>
                           <button
+                            disabled={quote.status !== "draft"}
+                            title={quote.status === "draft" ? "Edit draft" : "Duplicate to reprice this quote"}
                             onClick={() => openEdit(quote)}
                             className="rounded-lg p-1.5 text-dark-900/40 transition-all hover:bg-dark-900/5 hover:text-brand-600"
                             aria-label="Edit quote"
@@ -591,9 +625,10 @@ export default function QuotesPage() {
                 </tbody>
               </table>
             </div>
+            <RowWindowBar win={rowWindow} noun="quotes" />
             {filteredQuotes.length > 0 && (
               <div className="border-t border-dark-900/[0.06] px-4 py-2.5 text-xs text-dark-900/40">
-                Showing {filteredQuotes.length} of {quotes.length} quotes
+                {filteredQuotes.length} of {quotes.length} quotes match
               </div>
             )}
           </div>
@@ -619,17 +654,7 @@ export default function QuotesPage() {
         }
       >
         <div className="space-y-4">
-          <FormInput
-            label="Customer Account ID"
-            name="user_id"
-            value={form.user_id}
-            onChange={(v) => setForm((f) => ({ ...f, user_id: v }))}
-            placeholder="Paste the customer's account UUID"
-            required
-          />
-          <p className="-mt-2 text-[11px] text-dark-900/45">
-            Copy it from Customers → row → Account ID. Every quote must belong to a customer profile.
-          </p>
+          <RecordPicker kind="customer" required value={form.user_id} onChange={v => setForm(f => ({ ...f, user_id: v }))} />
           <FormInput
             label="Request ID (optional)"
             name="request_id"

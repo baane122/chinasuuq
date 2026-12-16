@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * The staff-picked shelf — the exact ordered list the customer home shows first.
+ * The staff-picked shelf — the ordered list of pins, in the order they would render.
  *
  * Reorder happens locally (arrows + native drag) so a staff member can arrange
  * the whole shelf before one write. "Save order" then persists every rank through
@@ -143,9 +143,9 @@ export default function TrendingShelf({
     return (
       <div className="rounded-2xl border border-dark-900/[0.06] bg-white dark:border-white/[0.08] dark:bg-dark-900">
         <EmptyState
-          image="/admin/empty_products.webp"
+          image="/admin/icons/packaging.webp"
           title="No staff picks on the shelf yet"
-          subtitle="The customer home will fall back to marketplace best sellers (1688/Taobao sales counts) — your own engagement data and human picks do not appear until a pin exists here."
+          subtitle="Pins are empty. The stored ranking would fall back to marketplace best sellers (1688/Taobao sales counts) — your own engagement data and human picks do not appear until a pin exists here. The customer home shelf that displayed this list was removed on 2026-11-13."
           action={
             <button onClick={onAddPicks} className="admin-btn-primary">
               <Plus className="h-4 w-4" /> Pick products to feature

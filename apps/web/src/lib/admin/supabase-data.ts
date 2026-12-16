@@ -5,6 +5,7 @@
 // these instead of the legacy `useAdminData` store so the admin truly mirrors
 // the production database.
 
+import { mutate } from "./mutations";
 import { supabase } from "../supabase";
 import { partialJoinNotice, runInBatches } from "./batched-join";
 
@@ -21,26 +22,11 @@ function asRows<T>(data: unknown): T[] {
   return Array.isArray(data) ? (data as T[]) : [];
 }
 
-// ─── Status mappers (mirror the mobile adapter) ───────────────────
-const MOBILE_TO_DB: Record<string, string> = {
-  pending: "pending",
-  confirmed: "confirmed",
-  purchasing: "purchasing",
-  purchased: "purchased",
-  in_transit_china: "in_warehouse",
-  warehouse: "in_warehouse",
-  inspection: "inspection_passed",
-  consolidated: "consolidated",
-  shipped: "shipped",
-  in_transit: "in_transit",
-  arrived_somalia: "in_transit",
-  customs: "customs_hold",
-  ready_for_pickup: "out_for_delivery",
-  out_for_delivery: "out_for_delivery",
-  delivered: "delivered",
-  cancelled: "cancelled",
-};
-
+// ─── Status mapper ──────────────────────────────────────────────
+// DB → mobile vocabulary only. The reverse map and the reverse function
+// were deleted with the mobile write path they existed for: nothing in the
+// admin web app writes a mobile status upward, and an exported-but-unused
+// translation table is how the two vocabularies silently drift apart.
 const DB_TO_MOBILE: Record<string, string> = {
   pending: "pending",
   confirmed: "confirmed",
@@ -65,10 +51,6 @@ const DB_TO_MOBILE: Record<string, string> = {
   awaiting_payment: "pending",
   out_for_delivery: "out_for_delivery",
 };
-
-export function mapMobileStatusToDb(s: string): string {
-  return MOBILE_TO_DB[s] || s || "pending";
-}
 
 export function mapDbStatusToMobile(s: string): string {
   return DB_TO_MOBILE[s] || s || "pending";
@@ -403,6 +385,7 @@ interface OrdersBaseRow {
   shipping_method: string | null;
   subtotal_usd: number | null;
   service_fee_usd: number | null;
+  shipping_estimate_usd: number | null;
   total_usd: number | null;
   balance_due_usd: number | null;
   currency: string | null;
@@ -427,7 +410,7 @@ interface ProfileNameRow {
  * (the live view is security_invoker and its alias set can't be probed with the
  * anon key, so every column read below is guarded on the page too).
  * Base-table columns verified live: reference, user_id, status, payment_status,
- * shipping_method, subtotal_usd, service_fee_usd, total_usd, balance_due_usd,
+ * shipping_method, subtotal_usd, service_fee_usd, shipping_estimate_usd, total_usd, balance_due_usd,
  * currency, delivery_address, destination_city, notes, created_at, updated_at.
  *
  * WINDOWING: this used to pull a single 50-row page and report the whole table
@@ -442,30 +425,42 @@ export async function listOrders({
   search,
   page = 0,
   pageSize = 250,
+  id, from, to,
 }: {
   status?: string;
   payment_status?: string;
   search?: string;
   page?: number;
   pageSize?: number;
+  id?: string;
+  from?: string;
+  to?: string;
 } = {}) {
   // Decorated joins that only partly resolved, described in staff-facing words.
   const notices: string[] = [];
   try {
+    // Apply the reporting window before pagination. The upper bound includes
+    // timestamps with sub-millisecond precision on the final UTC day.
+    const start = from && Number.isFinite(Date.parse(from)) ? new Date(from).toISOString() : null;
+    const until = to && /^\d{4}-\d{2}-\d{2}$/.test(to) && Number.isFinite(Date.parse(to))
+      ? new Date(Date.parse(to) + 86_400_000).toISOString() : null;
     let q = supabase
       .from("admin_orders_view")
       .select(
-        "id, order_number, reference, profile_id, customer_name, customer_email, customer_phone, status, payment_status, payment_method, shipping_method, subtotal, shipping_cost, service_fee, total, currency, recipient_name, phone, city, address, target_marketplace, created_at, confirmed_at, shipped_at, delivered_at, cancelled_at",
+        "id, order_number, reference, profile_id, customer_name, customer_email, customer_phone, status, payment_status, payment_method, shipping_method, subtotal, shipping_cost, service_fee, total, amount_paid, balance_due, notes, currency, recipient_name, phone, city, address, target_marketplace, created_at, confirmed_at, shipped_at, delivered_at, cancelled_at",
         { count: "exact" }
       )
       .order("created_at", { ascending: false })
       .range(page * pageSize, page * pageSize + pageSize - 1);
     if (status) q = q.eq("status", status);
     if (payment_status) q = q.eq("payment_status", payment_status);
+    if (id) q = q.eq("id", id);
+    if (start) q = q.gte("created_at", start);
+    if (until) q = q.lt("created_at", until);
     if (search) {
       const like = orLike(search);
       q = q.or(
-        `order_number.ilike.${like},reference.ilike.${like},recipient_name.ilike.${like},phone.ilike.${like}`
+        `order_number.ilike.${like},reference.ilike.${like},recipient_name.ilike.${like},customer_name.ilike.${like},customer_phone.ilike.${like},phone.ilike.${like}`
       );
     }
     const { data, error, count } = await q;
@@ -479,13 +474,16 @@ export async function listOrders({
       let fb = supabase
         .from("orders")
         .select(
-          "id, reference, user_id, status, payment_status, shipping_method, subtotal_usd, service_fee_usd, total_usd, balance_due_usd, currency, delivery_address, destination_city, notes, created_at, updated_at",
+          "id, reference, user_id, status, payment_status, shipping_method, subtotal_usd, service_fee_usd, shipping_estimate_usd, total_usd, balance_due_usd, currency, delivery_address, destination_city, notes, created_at, updated_at",
           { count: "exact" }
         )
         .order("created_at", { ascending: false })
         .range(page * pageSize, page * pageSize + pageSize - 1);
       if (status) fb = fb.eq("status", status);
       if (payment_status) fb = fb.eq("payment_status", payment_status);
+      if (id) fb = fb.eq("id", id);
+      if (start) fb = fb.gte("created_at", start);
+      if (until) fb = fb.lt("created_at", until);
       if (search) {
         const like = orLike(search);
         fb = fb.or(
@@ -512,7 +510,8 @@ export async function listOrders({
         profile_id: o.user_id,
         total: o.total_usd,
         subtotal: o.subtotal_usd,
-        shipping_cost: o.balance_due_usd,
+        shipping_cost: o.shipping_estimate_usd,
+        balance_due: o.balance_due_usd,
         service_fee: o.service_fee_usd,
         city: o.destination_city,
         address: o.delivery_address,
@@ -579,15 +578,21 @@ export async function listOrders({
   }
 }
 
-export async function updateOrder(id: string, patch: Record<string, unknown>) {
+/**
+ * Update one order and REPORT whether a row actually changed.
+ *
+ * PostgREST answers an RLS-denied UPDATE with 204 and zero rows — no error at
+ * all. Without `.select()` every caller in this app told the operator
+ * "confirmed" for a write the database refused. `.select("id")` makes the
+ * refusal visible, so callers can surface it instead of updating local state
+ * to match a server that never moved.
+ */
+export async function updateOrder(id: string, patch: Record<string, string | null>) {
   try {
-    const { error } = await supabase
-      .from("orders")
-      .update({ ...patch, updated_at: new Date().toISOString() })
-      .eq("id", id);
-    return { ok: !error, error: error?.message };
+    await mutate("orders", { op: "update", id, payload: patch });
+    return { ok: true };
   } catch (e) {
-    return { ok: false, error: String(e) };
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
   }
 }
 
@@ -602,6 +607,7 @@ export async function updateOrder(id: string, patch: Record<string, unknown>) {
  */
 export interface AdminCustomerRow {
   id: string;
+  is_active?: boolean;
   full_name: string | null;
   email?: string | null;
   phone: string | null;
@@ -650,11 +656,18 @@ export async function listCustomers({ search }: { search?: string } = {}) {
       data = retry.data;
       error = retry.error;
     }
-    return {
-      ok: !error,
-      customers: asRows<AdminCustomerRow>(data),
-      error: error ? adminErrorMessage(error, "Failed to load customers") : undefined,
-    };
+    if (error) return { ok: false, customers: [], error: adminErrorMessage(error, "Failed to load customers") };
+    // The customer view includes all profiles, even staff. Resolve roles in
+    // bounded batches before exposing directory rows and account controls.
+    const customers = asRows<AdminCustomerRow>(data);
+    if (!customers.length) return { ok: true, customers };
+    const result = await selectInBatches<{ id: string; role: string; is_active: boolean }>({
+      table: "profiles", columns: "id, role, is_active", column: "id",
+      values: customers.map(c => c.id), label: "customer roles",
+    });
+    if (result.failedBatches) return { ok: false, customers: [], error: "Could not verify customer roles. Retry to reload." };
+    const accounts = new Map(result.rows.filter(r => r.role === "customer").map(r => [r.id, r.is_active]));
+    return { ok: true, customers: customers.filter(c => accounts.has(c.id)).map(c => ({ ...c, is_active: accounts.get(c.id) })) };
   } catch (e) {
     return { ok: false, error: String(e), customers: [] };
   }
@@ -677,6 +690,27 @@ export const SESSION_DEAD_MESSAGE =
   "Your admin session has expired. Sign out, sign in again, then reopen this page.";
 
 /**
+ * Pull `{code, message}` out of whatever a `catch` bound.
+ *
+ * Every caller writes `catch (err)` and err is `unknown`, which is what a
+ * thrown PostgREST error, a thrown `Error`, and a thrown string all arrive as.
+ * Requiring the call sites to narrow first would mean nine copies of the same
+ * four lines, and the two helpers below exist to DELETE that duplication.
+ */
+function asPostgrestError(
+  error: unknown
+): { code?: string; message?: string } | null {
+  if (!error) return null;
+  if (typeof error === "string") return { message: error };
+  if (typeof error !== "object") return null;
+  const e = error as { code?: unknown; message?: unknown };
+  return {
+    code: typeof e.code === "string" ? e.code : undefined,
+    message: typeof e.message === "string" ? e.message : undefined,
+  };
+}
+
+/**
  * Did this request fail because the browser's JWT is gone or stale?
  *
  * The admin views (admin_customers_view, admin_staff_view, admin_orders_view)
@@ -694,23 +728,27 @@ export const SESSION_DEAD_MESSAGE =
  * violation here means the JWT lapsed, not the schema. (Live-verified 2026-10-25:
  * anon POST → 401/42501 RLS violation; fresh admin JWT POST → 201.)
  */
-export function isSessionDeadError(
-  error: { code?: string; message?: string } | null | undefined
-): boolean {
-  if (!error) return false;
-  if (error.code === "42501" || error.code === "401" || error.code === "PGRST301") return true;
+export function isSessionDeadError(error: unknown): boolean {
+  const e = asPostgrestError(error);
+  if (!e) return false;
+  if (e.code === "42501" || e.code === "401" || e.code === "PGRST301") return true;
   return /permission denied for (view|table)|row-level security policy|JWSError|invalid JWT|JWT expired|token has already been used|no api key/i.test(
-    error.message ?? ""
+    e.message ?? ""
   );
 }
 
-/** Map a PostgREST error to something an operator can act on. */
-export function adminErrorMessage(
-  error: { code?: string; message?: string } | null | undefined,
-  fallback: string
-): string {
+/**
+ * Map a caught error to something an operator can act on.
+ *
+ * A dead session gets the actionable sentence instead of
+ * "permission denied for view admin_customers_view", which is the single most
+ * misleading message this console could print. Everything else keeps its own
+ * text, because a constraint name or a 23505 IS useful to staff.
+ */
+export function adminErrorMessage(error: unknown, fallback: string): string {
   if (isSessionDeadError(error)) return SESSION_DEAD_MESSAGE;
-  return error?.message || fallback;
+  const e = asPostgrestError(error);
+  return e?.message || fallback;
 }
 
 /**
@@ -775,41 +813,23 @@ function curatedTitlePredicate(search: string): string {
  */
 export async function deleteMarketplaceAccount(id: string) {
   try {
-    const { error } = await supabase.from("marketplace_accounts").delete().eq("id", id);
-    return { ok: !error, error: error?.message };
+    const { data, error } = await supabase
+      .from("marketplace_accounts")
+      .delete()
+      .eq("id", id)
+      .select("id");
+    if (error) return { ok: false, error: error.message };
+    // RLS denial answers 204 with zero rows and no error.
+    if (!data || data.length === 0) {
+      return { ok: false, error: "The server deleted no rows — this account was not removed." };
+    }
+    return { ok: true };
   } catch (e) {
     return { ok: false, error: String(e) };
   }
 }
 
 // ─── Sourcing ─────────────────────────────────────────────────────
-export async function listSourcing({ status }: { status?: string } = {}) {
-  try {
-    let q = supabase
-      .from("admin_sourcing_view")
-      .select("*")
-      .order("created_at", { ascending: false })
-      .limit(500);
-    if (status) q = q.eq("status", status);
-    const { data, error } = await q;
-    return { ok: !error, requests: data || [], error: error ? adminErrorMessage(error, "Request failed") : undefined };
-  } catch (e) {
-    return { ok: false, error: String(e), requests: [] };
-  }
-}
-
-export async function updateSourcing(id: string, patch: Record<string, unknown>) {
-  try {
-    const { error } = await supabase
-      .from("sourcing_requests")
-      .update({ ...patch, updated_at: new Date().toISOString() })
-      .eq("id", id);
-    return { ok: !error, error: error?.message };
-  } catch (e) {
-    return { ok: false, error: String(e) };
-  }
-}
-
 /**
  * Payment payload accepted by recordPayment().
  *
@@ -830,21 +850,6 @@ export interface PaymentInput {
 }
 
 // ─── Payments ─────────────────────────────────────────────────────
-export async function listPayments({ status }: { status?: string } = {}) {
-  try {
-    let q = supabase
-      .from("admin_payments_view")
-      .select("*")
-      .order("created_at", { ascending: false })
-      .limit(500);
-    if (status) q = q.eq("status", status);
-    const { data, error } = await q;
-    return { ok: !error, payments: data || [], error: error ? adminErrorMessage(error, "Request failed") : undefined };
-  } catch (e) {
-    return { ok: false, error: String(e), payments: [] };
-  }
-}
-
 export async function recordPayment(p: PaymentInput) {
   try {
     const row = {
@@ -911,191 +916,9 @@ export interface ExchangeRateInput {
 }
 
 // ─── Quotes ──────────────────────────────────────────────────────
-export async function listQuotes() {
-  try {
-    const { data, error } = await supabase
-      .from("admin_quotes_view")
-      .select("*")
-      .order("created_at", { ascending: false })
-      .limit(200);
-    return { ok: !error, quotes: data || [], error: error ? adminErrorMessage(error, "Request failed") : undefined };
-  } catch (e) {
-    return { ok: false, error: String(e), quotes: [] };
-  }
-}
-
-/**
- * New-quote payload. `total` / `shipping_cost` / `discount_amount` /
- * `sourcing_request_id` / `profile_id` / `notes` are legacy aliases the form
- * still sends; they are accepted and mapped onto the live column names below.
- */
-export interface QuoteInput {
-  request_id?: string | null;
-  sourcing_request_id?: string | null;
-  user_id?: string | null;
-  profile_id?: string | null;
-  reference?: string;
-  total_cny?: number | string;
-  total_usd?: number | string;
-  total?: number | string;
-  exchange_rate?: number | string;
-  service_fee?: number | string;
-  freight_estimate?: number | string;
-  shipping_cost?: number | string;
-  discount?: number | string;
-  discount_amount?: number | string;
-  deposit_percent?: number | string;
-  valid_until?: string;
-  status?: string;
-  customer_notes?: string | null;
-  notes?: string | null;
-}
-
-export async function createQuote(q: QuoteInput) {
-  try {
-    // Exactly the live `quotes` columns. The old payload wrote
-    // sourcing_request_id / profile_id / subtotal / shipping_cost / total /
-    // currency, none of which exist on this table — every "New quote" insert
-    // died with PGRST204 and the admin form reported a generic failure.
-    // Live: request_id / user_id / total_cny / total_usd / exchange_rate /
-    // freight_estimate / discount / deposit_percent, all NOT NULL.
-    const rate = Number(q.exchange_rate) || 6.6;
-    const totalUsd = Number(q.total_usd) || Number(q.total) || 0;
-    const row = {
-      request_id: q.request_id || q.sourcing_request_id || null,
-      user_id: q.user_id || q.profile_id,
-      reference: q.reference || `QT-${Date.now().toString(36).toUpperCase()}`,
-      total_cny: Number(q.total_cny) || Math.round(totalUsd * rate * 100) / 100,
-      total_usd: totalUsd,
-      exchange_rate: rate,
-      service_fee: Number(q.service_fee) || 0,
-      freight_estimate: Number(q.freight_estimate ?? q.shipping_cost) || 0,
-      discount: Number(q.discount ?? q.discount_amount) || 0,
-      deposit_percent: Number(q.deposit_percent) || 50,
-      valid_until: q.valid_until || new Date(Date.now() + 14 * 864e5).toISOString(),
-      status: q.status || "draft",
-      customer_notes: q.customer_notes ?? q.notes ?? null,
-    };
-    const res = await supabase.from("quotes").insert(row).select().single();
-    return { ok: !res.error, quote: res.data, error: res.error?.message };
-  } catch (e) {
-    return { ok: false, error: String(e) };
-  }
-}
-
 // ─── Shipments ───────────────────────────────────────────────────
-export async function listShipments() {
-  try {
-    const { data, error } = await supabase
-      .from("admin_shipments_view")
-      .select("*")
-      .order("created_at", { ascending: false })
-      .limit(200);
-    return { ok: !error, shipments: data || [], error: error ? adminErrorMessage(error, "Request failed") : undefined };
-  } catch (e) {
-    return { ok: false, error: String(e), shipments: [] };
-  }
-}
-
-/** New-shipment payload (live `shipments` columns only). */
-export interface ShipmentInput {
-  reference: string;
-  method?: string;
-  status?: string;
-  origin?: string;
-  destination?: string;
-  total_packages?: number | string;
-  tracking_number?: string | null;
-  carrier?: string | null;
-  departure_date?: string | null;
-  estimated_arrival?: string | null;
-  notes?: string | null;
-}
-
-export async function createShipment(s: ShipmentInput) {
-  try {
-    // Exactly the live `shipments` columns — no order_id/origin_country/
-    // weight_grams; freight quantity lives in total_packages.
-    // `status` defaults to "preparing": the shipment_status enum is
-    // (preparing, loaded, in_transit, arrived, customs, delivered) and has NO
-    // "pending", so the old default sent every create down as 22P02.
-    const row = {
-      reference: s.reference,
-      method: s.method || "sea",
-      status: s.status || "preparing",
-      origin: s.origin || "",
-      destination: s.destination || "",
-      total_packages: Number(s.total_packages) || 0,
-      tracking_number: s.tracking_number || null,
-      carrier: s.carrier || null,
-      departure_date: s.departure_date || null,
-      estimated_arrival: s.estimated_arrival || null,
-      notes: s.notes || null,
-    };
-    const res = await supabase.from("shipments").insert(row).select().single();
-    return { ok: !res.error, shipment: res.data, error: res.error?.message };
-  } catch (e) {
-    return { ok: false, error: String(e) };
-  }
-}
-
-export async function updateShipmentStatus(id: string, status: string) {
-  try {
-    // shipments has no shipped_at/delivered_at stamps; only updated_at moves.
-    const { error } = await supabase
-      .from("shipments")
-      .update({ status, updated_at: new Date().toISOString() })
-      .eq("id", id);
-    return { ok: !error, error: error?.message };
-  } catch (e) {
-    return { ok: false, error: String(e) };
-  }
-}
-
 // ─── Warehouse packages ──────────────────────────────────────────
-export async function listWarehousePackages() {
-  try {
-    const { data, error } = await supabase
-      .from("admin_warehouse_view")
-      .select("*")
-      .order("created_at", { ascending: false })
-      .limit(200);
-    return { ok: !error, packages: data || [], error: error ? adminErrorMessage(error, "Request failed") : undefined };
-  } catch (e) {
-    return { ok: false, error: String(e), packages: [] };
-  }
-}
-
-export async function updateWarehousePackage(id: string, patch: Record<string, unknown>) {
-  try {
-    const { error } = await supabase
-      .from("warehouse_packages")
-      .update({ ...patch, updated_at: new Date().toISOString() })
-      .eq("id", id);
-    return { ok: !error, error: error?.message };
-  } catch (e) {
-    return { ok: false, error: String(e) };
-  }
-}
-
 // ─── Staff ────────────────────────────────────────────────────────
-export async function listStaff() {
-  try {
-    const { data, error } = await supabase
-      .from("admin_staff_view")
-      .select("*")
-      .order("created_at", { ascending: false })
-      .limit(200);
-    return {
-      ok: !error,
-      staff: data || [],
-      error: error ? adminErrorMessage(error, "Failed to load staff") : undefined,
-    };
-  } catch (e) {
-    return { ok: false, error: String(e), staff: [] };
-  }
-}
-
 // ─── Marketplace accounts ────────────────────────────────────────
 /** Columns every deployment of marketplace_accounts is known to have. */
 const MARKETPLACE_BASE_COLS =
@@ -1248,55 +1071,27 @@ export async function saveMarketplaceAccount(
   ];
   const write = (body: Record<string, unknown>) =>
     id
-      ? supabase.from("marketplace_accounts").update(body).eq("id", id)
+      ? supabase.from("marketplace_accounts").update(body).eq("id", id).select("id")
       : supabase.from("marketplace_accounts").insert(body);
   try {
-    let { error } = await write(payload);
-    if (error && isMissingColumnError(error)) {
+    let res = await write(payload);
+    if (res.error && isMissingColumnError(res.error)) {
       const narrowed = { ...payload };
       for (const c of optionalCols) delete narrowed[c];
-      ({ error } = await write(narrowed));
+      res = await write(narrowed);
     }
-    return { ok: !error, error: error?.message };
+    if (res.error) return { ok: false, error: res.error.message };
+    // RLS denial on an update answers 204 with zero rows and no error.
+    if (id && (!res.data || res.data.length === 0)) {
+      return { ok: false, error: "The server changed no rows — this account was not saved." };
+    }
+    return { ok: true };
   } catch (e) {
     return { ok: false, error: String(e) };
   }
 }
 
 // ─── Settings ────────────────────────────────────────────────────
-export async function getSetting(key: string, fallback: unknown = null) {
-  try {
-    const { data, error } = await supabase
-      .from("settings")
-      .select("value")
-      .eq("key", key)
-      .maybeSingle();
-    if (error) {
-      // A failed read is NOT the same as an unset key. Without this the caller
-      // silently gets `fallback` and cannot tell "no value stored" from "read
-      // denied/errored", so log the real failure.
-      console.warn("[data]", key, error.message);
-      return fallback;
-    }
-    if (!data) return fallback; // genuinely unset — not an error
-    return data.value;
-  } catch (e) {
-    console.warn("[data]", key, e instanceof Error ? e.message : String(e));
-    return fallback;
-  }
-}
-
-export async function setSetting(key: string, value: unknown) {
-  try {
-    const { error } = await supabase
-      .from("settings")
-      .upsert({ key, value, updated_at: new Date().toISOString() }, { onConflict: "key" });
-    return { ok: !error, error: error?.message };
-  } catch (e) {
-    return { ok: false, error: String(e) };
-  }
-}
-
 // ─── Customers CRUD ──────────────────────────────────────────────
 
 /**
@@ -1322,7 +1117,6 @@ export interface CustomerPayload {
   customer_type?: "business" | "individual";
   business_name?: string;
   tier?: string;
-  role?: string;
 }
 
 export interface CustomerResult {
@@ -1337,7 +1131,6 @@ function splitCustomerPayload(payload: CustomerPayload) {
   const profile: Record<string, string> = {};
   if (payload.full_name !== undefined) profile.full_name = payload.full_name;
   if (payload.phone !== undefined) profile.phone = payload.phone;
-  if (payload.role !== undefined) profile.role = payload.role;
   const details: Record<string, string> = {};
   if (payload.city !== undefined) details.city = payload.city;
   if (payload.customer_type !== undefined) details.customer_type = payload.customer_type;
@@ -1363,9 +1156,15 @@ async function writeCustomerDetails(
     return { ok: false, error: existing.error.message };
   }
   const res = existing.data?.id
-    ? await supabase.from("customer_profiles").update(details).eq("user_id", userId)
+    ? await supabase.from("customer_profiles").update(details).eq("user_id", userId).select("id")
     : await supabase.from("customer_profiles").insert({ user_id: userId, ...details });
-  return { ok: !res.error, error: res.error?.message };
+  if (res.error) return { ok: false, error: res.error.message };
+  // The row was found a moment ago, so zero rows back means the write was
+  // refused — reporting ok would tell the operator the commercial half saved.
+  if (existing.data?.id && (!res.data || (res.data as unknown[]).length === 0)) {
+    return { ok: false, error: "Blocked by permissions — the customer details were not changed." };
+  }
+  return { ok: true };
 }
 
 /**
@@ -1388,8 +1187,9 @@ export async function createCustomer(
   try {
     const { data, error } = await supabase
       .from("profiles")
-      .update({ ...profile, role: payload.role ?? "customer" })
+      .update(profile)
       .eq("id", id)
+      .eq("role", "customer")
       .select("id");
     if (error) return { ok: false, error: error.message };
     // An update matching 0 rows means the id names no account; reporting
@@ -1419,6 +1219,7 @@ export async function updateCustomer(id: string, patch: CustomerPayload): Promis
         .from("profiles")
         .update(profile)
         .eq("id", id)
+        .eq("role", "customer")
         .select("id");
       if (error) return { ok: false, error: error.message };
       if (!data || data.length === 0) {
@@ -1433,21 +1234,19 @@ export async function updateCustomer(id: string, patch: CustomerPayload): Promis
   }
 }
 
-/** Soft-delete a customer account by setting is_active (profiles has no
- *  deleted_at column). */
-export async function deleteCustomer(id: string): Promise<CustomerResult> {
+/** Change account access while retaining order, note and payment history. */
+export async function setCustomerAccess(id: string, active: boolean): Promise<CustomerResult> {
   try {
-    // Soft-delete via `is_active`. `profiles` has NO deleted_at column, so the
-    // previous update always failed with PGRST204 and the admin "Delete
-    // customer" button silently did nothing.
     const { data, error } = await supabase
       .from("profiles")
-      .update({ is_active: false })
+      .update({ is_active: active })
       .eq("id", id)
+      .eq("is_active", !active)
+      .eq("role", "customer")
       .select("id");
     if (error) return { ok: false, error: error.message };
     if (!data || data.length === 0) {
-      return { ok: false, error: "Blocked by permissions — nothing was deactivated." };
+      return { ok: false, error: "Account unchanged. Refresh to check its status and your permissions." };
     }
     return { ok: true };
   } catch (e) {

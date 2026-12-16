@@ -70,6 +70,7 @@ export default function AiQuoteAssistant({
       </p>
       <div className="mt-3 flex flex-col gap-2 sm:flex-row">
         <textarea
+          aria-label={locale === "so" ? "Liiska alaabta" : "Product list for the assistant"}
           rows={2}
           value={text}
           onChange={(e) => { setText(e.target.value); setDone(false); setFailed(false); }}
@@ -77,23 +78,24 @@ export default function AiQuoteAssistant({
           className="flex-1 resize-none rounded-xl border border-dark-900/10 bg-white px-3.5 py-2.5 text-sm outline-none transition placeholder:text-dark-900/35 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
         />
         <button
+          type="button"
           onClick={run}
           disabled={loading || text.trim().length < 8}
           className="flex h-10 shrink-0 items-center justify-center gap-2 rounded-xl bg-brand-500 px-5 text-sm font-semibold text-white shadow-sm transition hover:bg-brand-600 disabled:opacity-50"
         >
           {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <WandSparkles className="h-4 w-4" />}
-          {loading ? "Thinking…" : locale === "so" ? "Samee liiska" : "Build my list"}
+          {loading ? (locale === "so" ? "Sug…" : "Thinking…") : locale === "so" ? "Samee liiska" : "Build my list"}
         </button>
       </div>
       {done && (
         <p className="mt-2 text-xs font-medium text-emerald-600">
-          ✓ Product list added to your quote below — review and edit anything.
+          {locale === "so" ? "Liiska waa lagu daray codsigaaga. Dib u eeg." : "Product list added. Review it below."}
         </p>
       )}
       {failed && (
         <p className="mt-2 flex items-center gap-1.5 text-xs text-dark-900/60">
           <AlertTriangle className="h-3.5 w-3.5 text-amber-500" />
-          AI couldn&apos;t read that — just type the products manually below.
+          {locale === "so" ? "Fadlan alaabta ku qor hoos." : "We couldn’t build the list. Enter your products below."}
         </p>
       )}
     </div>
