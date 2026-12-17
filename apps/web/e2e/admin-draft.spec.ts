@@ -84,3 +84,46 @@ test("Trending opens the sourcing collection and the catalogue supports inventor
   await expect(page).not.toHaveURL(/action=new/);
   expect(writes).toHaveLength(0);
 });
+
+test("default Products, grid, dashboard and editor display covers for legacy listings", async ({ page }) => {
+  const { writes, pick } = await staffSession(page);
+  const name = "Wireless Earbuds Pro";
+  const listing = { id: "00000000-0000-0000-0000-000000000074", title_english: name, status: "active",
+    marketplace: "1688", stock_status: "low_stock", sales_count: 5, images: [] };
+  const alt = SOMALIA_PICKS.find(item => item.slug !== pick.slug)!;
+  const seed = [listing, { ...listing, id: "00000000-0000-0000-0000-000000000075",
+    title_english: alt.title, images: ["https://supplier.invalid/expired.jpg"] }];
+  await page.route("**/rest/v1/source_products**", route => {
+    const req = route.request();
+    if (req.method() !== "GET" && req.method() !== "HEAD") return route.fallback();
+    const url = new URL(req.url());
+    const rows = url.search.includes("_curation") ? [] : seed;
+    return route.fulfill({ json: rows, headers: { "content-range": "*/" + rows.length,
+      "access-control-expose-headers": "content-range" } });
+  });
+  await page.goto("/admin/products/");
+  const shelf = page.getByRole("region", { name: "Somalia picks" });
+  await expect(shelf.locator("img").first()).toHaveAttribute("src", pick.image);
+  const table = page.locator('table[data-mobile-rows]');
+  for (const [label, expected] of [[name, pick.image], [alt.title, alt.image]]) {
+    const photo = table.getByAltText(label, { exact: true });
+    await photo.scrollIntoViewIfNeeded();
+    await expect(photo).toHaveAttribute("src", expected);
+    await expect.poll(() => photo.evaluate(img => (img as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+  }
+  await page.getByRole("button", { name: "Grid", exact: true }).click();
+  const card = page.getByRole("button", { name: "Open " + name, exact: true });
+  await expect(card.locator("img")).toHaveAttribute("src", pick.image);
+  await expect(page.getByRole("button", { name: "Open " + alt.title, exact: true }).locator("img")).toHaveAttribute("src", alt.image);
+  await card.click();
+  const editor = page.getByRole("dialog");
+  await expect(editor.getByText("Reference illustration", { exact: true })).toBeVisible();
+  await editor.getByRole("button", { name: "Use as cover" }).click();
+  await expect(editor.getByAltText("Image 1", { exact: true })).toHaveAttribute("src", pick.image);
+  expect(writes).toHaveLength(0);
+  await page.goto("/admin/");
+  const cover = page.getByAltText(name, { exact: true }).first();
+  await cover.scrollIntoViewIfNeeded();
+  await expect(cover).toHaveAttribute("src", pick.image);
+  await expect.poll(() => cover.evaluate(img => (img as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+});

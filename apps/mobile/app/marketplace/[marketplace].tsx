@@ -1,3 +1,4 @@
+import { ListingImage } from "@/components/product/ListingImage";
 import React, { useState, useRef, useCallback, useEffect, useMemo } from "react";
 import {
   View,
@@ -1689,13 +1690,11 @@ function NativeStore({ marketplace, initialUrl }: { marketplace: MarketplaceId; 
                         router.push({ pathname: "/product/[id]", params: { id: item.id } });
                       }}
                     >
-                      {item.images?.[0] ? (
-                        <Image source={{ uri: item.images[0] }} style={styles.curatedImg} resizeMode="cover" />
-                      ) : (
+                      <ListingImage product={item} style={styles.curatedImg}>
                         <View style={[styles.curatedImg, styles.curatedImgFallback]}>
-                          <Text style={styles.curatedImgFallbackText}>{item.title_english.slice(0, 1)}</Text>
+                          <Text style={styles.curatedImgFallbackText}>{(item.title_english || item.title_somali || "").slice(0, 1)}</Text>
                         </View>
-                      )}
+                      </ListingImage>
                       <Text style={styles.curatedName} numberOfLines={2}>{item.title_english}</Text>
                       <Text style={styles.curatedPrice}>{"$" + usdFromCny(Number(item.price_cny_min) || 0, Number(item.price_usd_estimated) || 0).toFixed(2)}</Text>
                     </TouchableOpacity>

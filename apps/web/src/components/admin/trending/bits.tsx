@@ -6,12 +6,14 @@
  * No fetch logic lives here — these are pure.
  */
 
-import { PackageOpen, Info } from "lucide-react";
+import { Info } from "lucide-react";
 import type { CatalogProduct, TrendingSource } from "@/lib/catalog";
 import { cn } from "@/lib/utils";
-import { SOURCE_META, bestImage } from "./helpers";
+import { SOURCE_META } from "./helpers";
+import { ProductPhoto } from "@/components/admin/products/ProductPhoto";
+import { productPhotos } from "@/components/admin/products/recommendations";
 
-/** Product photo with an honest no-image placeholder (14/15 rows ship `images: []`). */
+/** Use the same cover as the catalogue, including offline reference art. */
 export function TrendingThumb({
   product,
   className,
@@ -23,31 +25,9 @@ export function TrendingThumb({
   rounded?: string;
   alt?: string;
 }) {
-  const src = bestImage(product);
-  const label = alt || product.title || "Product";
-  if (!src) {
-    return (
-      <div
-        className={cn(
-          "flex shrink-0 items-center justify-center bg-warm-100 ring-1 ring-dark-900/[0.06] dark:bg-dark-800",
-          rounded,
-          className
-        )}
-        aria-label={`${label} — no image stored`}
-      >
-        <PackageOpen className="h-5 w-5 text-dark-900/25 dark:text-neutral-600" />
-      </div>
-    );
-  }
   return (
-
-    <img
-      src={src}
-      alt={label}
-      loading="lazy"
-      decoding="async"
-      className={cn("shrink-0 object-cover ring-1 ring-dark-900/[0.06]", rounded, className)}
-    />
+    <ProductPhoto sources={productPhotos(product)} alt={alt || product.title || "Product"}
+      className={cn("shrink-0 object-cover ring-1 ring-dark-900/[0.06]", rounded, className)} />
   );
 }
 

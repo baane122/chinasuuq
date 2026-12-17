@@ -1,4 +1,4 @@
-import { illustrationFor } from "@/lib/somaliaPicks";
+import { useListingImage } from "@/components/product/ListingImage";
 import { useAuthStore } from "@/store/auth";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -217,25 +217,21 @@ const TrendingCard = React.memo(
     onOpen,
     onAdd,
   }: TrendingCardProps) {
-  // A product with no scraped photo, or a photo whose CDN refused the request,
-  // gets the same quiet placeholder rather than an empty grey box.
-  const [failedUrl, setFailedUrl] = useState<string | null>(null);
-  const showPhoto = Boolean(item.imageUrl) && failedUrl !== item.imageUrl;
-  const sample = showPhoto ? undefined : illustrationFor(item.product?.title_english || item.name);
+  const { uri, sample, onError } = useListingImage(item.product ?? {}, item.imageUrl, item.name);
 
   return (
     <TouchableOpacity style={styles.card} activeOpacity={0.85} onPress={onOpen}>
       <View style={styles.photoBox}>
-        {showPhoto ? (
+        {uri ? (
           <Image
-            source={{ uri: item.imageUrl! }}
+            source={{ uri }}
             style={styles.photo}
             contentFit="cover"
             transition={150}
             cachePolicy="memory-disk"
-            recyclingKey={item.imageUrl!}
+            recyclingKey={uri}
             placeholder={COLORS.gray100}
-            onError={() => setFailedUrl(item.imageUrl)}
+            onError={onError}
           />
         ) : sample ? (
           <Image source={sample} style={styles.photo} contentFit="cover" recyclingKey={item.productId} />
@@ -249,7 +245,7 @@ const TrendingCard = React.memo(
         )}
 
         {/* Scrim so the rank/price overlay stays readable on any photo. */}
-        {(showPhoto || !!sample) && (
+        {(!!uri || !!sample) && (
           <LinearGradient
             colors={["rgba(0,0,0,0.35)", "transparent", "rgba(0,0,0,0.62)"]}
             locations={[0, 0.42, 1]}

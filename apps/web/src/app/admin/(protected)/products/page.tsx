@@ -63,6 +63,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import SomaliaCollection, { PicksSwatches } from "@/components/admin/products/SomaliaCollection";
+import { SomaliaShelf } from "../SomaliaShelf";
 import type { SomaliaPick } from "@/lib/somaliaPicks";
 import styles from "@/components/admin/products/merchandise.module.css";
 import { supabase } from "@/lib/supabase";
@@ -778,6 +779,7 @@ function ProductsConsole() {
         <SomaliaCollection category={values.group} onCategory={(slug) => set("group", slug)}
           onDraft={openDraft} canEdit={canEdit} />
       ) : <>
+      {!filtersActive && page === 1 && <SomaliaShelf compact />}
       <div className={styles.metrics} role="group" aria-label="Filter by inventory status">
         {metrics.map((metric) => (
           <button key={metric.key}
@@ -1077,7 +1079,7 @@ function ProductsConsole() {
                           </button>
                         </td>
                       )}
-                      <td data-label="Product" className="px-4 py-3">
+                      <td data-label="Product" className="group/photo px-4 py-3">
                         <div className="flex items-start gap-3">
                           <div className="relative shrink-0">
                             <TrendingThumb product={p} className="h-12 w-12" rounded="rounded-lg" alt={primary} />
@@ -1089,7 +1091,7 @@ function ProductsConsole() {
                           </div>
                           <div className="min-w-0">
                             <p className="truncate font-semibold text-dark-900 dark:text-neutral-100 max-w-[240px]">{primary}</p>
-                            {!p.images.length && p.primaryImage && <span className="text-xs text-[var(--admin-text-muted)]">Illustration</span>}
+                            <span className="hidden text-xs text-[var(--admin-text-muted)] group-has-[[data-illustration]]/photo:inline">Illustration</span>
                             {secondary && <p className="truncate text-xs text-dark-900/45 dark:text-neutral-500 max-w-[240px]">{secondary}</p>}
                             <p className="mt-0.5 flex items-center gap-1.5 text-[11px] text-dark-900/40 dark:text-neutral-500">
                               <span className={cn("rounded-full border px-1.5 py-px font-semibold", MARKETPLACE_TINT[p.marketplace ?? ""] ?? "border-dark-900/10 bg-dark-50 text-dark-900/55 dark:bg-white/5 dark:text-neutral-400")}>

@@ -28,7 +28,7 @@
   background: white;
 }
 .sf-skip:focus { transform: none; }
-.sf-head-inner, .sf-tools, .sf-nav, .sf-lang, .sf-actions, .sf-route, .sf-perks, .sf-perks li, .sf-freight {
+.sf-head-inner, .sf-tools, .sf-nav, .sf-lang, .sf-actions, .sf-route, .sf-freight {
   display: flex;
   align-items: center;
 }
@@ -138,7 +138,7 @@
   right: 4%;
   top: 99%;
 }
-.storefront .sf-intro p {
+.storefront .sf-intro > p {
   max-width: 490px;
   width: 89%;
   margin-bottom: 31px;
@@ -147,15 +147,6 @@
   line-height: 1.62;
   letter-spacing: -.016em;
 }
-.sf-perks { gap: clamp(12px, 1.8vw, 30px); margin-top: 37px; }
-.sf-perks li {
-  font-size: clamp(12px, .98vw,14px);
-  font-weight: 540;
-  gap: 7px;
-  letter-spacing: -.015em;
-  color: #47433f;
-}
-.sf-perks svg { width: 18px; height: 18px; color: #ed5306; }
 .sf-scene {
   position: absolute;
   width: 54%;
@@ -286,9 +277,9 @@
 @media (prefers-reduced-motion: no-preference) {
   .sf-intro > *, .sf-shopper, .sf-sun, .sf-enter { animation: sf-in .72s var(--ease) backwards; }
   .sf-intro h1 { animation-delay: .06s; }
-  .sf-intro p { animation-delay: .12s; }
+  .sf-intro > p { animation-delay: .12s; }
   .sf-intro .sf-actions { animation-delay: .18s; }
-  .sf-intro .sf-perks { animation-delay: .24s; }
+  .sf-intro .sf-front-products { animation-delay: .24s; }
   .sf-intro h1 svg { animation: sf-draw .52s .38s ease-out backwards; }
   .sf-trace, .sf-beacon { animation: sf-trace 1.65s .24s cubic-bezier(.35,0,.35,1) backwards; }
   .sf-beacon { animation-name: sf-beacon; }
@@ -305,7 +296,6 @@
   .sf-freight strong { font-size: 16px; }
   .sf-freight span { width: 39px; height: 39px; }
   .sf-air { right: 1%; }
-  .sf-perks { gap: 14px; }
   .sf-btn { font-size: 15px; min-height: 52px; padding: 12px 20px; }
 }
 
@@ -336,13 +326,10 @@
   .sf-hero-inner { min-height: 450px; }
   .sf-intro { padding-block: 42px; }
   .sf-hero h1 { margin-block: 20px 25px; }
-  .storefront .sf-intro p { width: 95%; font-size: 15px; margin-bottom: 22px; }
+  .storefront .sf-intro > p { width: 95%; font-size: 15px; margin-bottom: 22px; }
   .sf-hero .sf-btn { padding: 10px 16px; gap: 8px; font-size: 14px; min-height: 48px; }
   .sf-hero .sf-actions { gap: 10px; }
   .sf-freight:lang(so) strong { font-size: 12px; }
-  .sf-perks { margin-top: 24px; gap: 12px; }
-  .sf-perks li { font-size: 11px; gap: 5px; }
-  .sf-perks svg { width: 15px; }
   .sf-freight { font-size: 11px; border-radius: 13px; padding: 8px 12px 8px 8px; gap: 7px; }
   .sf-freight strong { font-size: 14px; }
   .sf-freight span { width: 33px; height: 33px; }
@@ -367,15 +354,14 @@
   .sf-hero { background: linear-gradient(#fffcf8, #fff7ee 44%, #ffe1c2); }
   .sf-hero-inner { display: flex; flex-direction: column; }
   .sf-intro { text-align: center; padding-block: 36px 0; }
-  .sf-route, .sf-perks, .sf-hero .sf-actions { justify-content: center; }
+  .sf-route, .sf-hero .sf-actions { justify-content: center; }
   .sf-route { font-size: 13px; gap: 7px; }
   .sf-route > svg { width: 18px; }
   .sf-route span::before, .sf-route span::after { width: 20px; }
   .storefront .sf-hero h1 { font-size: min(11.65vw, 68px); margin: 20px 0 24px; }
   .storefront .sf-hero h1:lang(so) { font-size: min(9.85vw, 60px); }
   .sf-hero h1 span { margin-inline: auto; }
-  .storefront .sf-intro p { width: 100%; max-width: 425px; margin-inline: auto; font-size: 15px; line-height: 1.56; }
-  .sf-perks { display: none; }
+  .storefront .sf-intro > p { width: 100%; max-width: 425px; margin-inline: auto; font-size: 15px; line-height: 1.56; }
   .sf-scene { position: relative; width: min(105%, 480px); margin-top: 18px; right: auto; }
   .sf-air { right: 0; top: 34%; }
   .sf-air:lang(so) { top: 31%; }

@@ -28,7 +28,7 @@ import { COLORS, SPACING, RADIUS, FONTS } from "@/lib/theme";
 import { useAuthStore } from "@/store/auth";
 import { useStaffStore } from "@/store/staff";
 import { useI18n } from "@/lib/i18n";
-import { ProductCard } from "@/components/home/ProductCard";
+import { BrowseRow, browseRows, type BrowseItem } from "@/components/home/BrowseRow";
 import { StaffEntryBanner } from "@/components/staff/StaffEntryBanner";
 import { CategoryChips } from "@/components/home/CategoryChips";
 import { useBrowseCategories } from "@/components/home/useBrowseCategories";
@@ -46,15 +46,6 @@ import { getProducts, isBackendOnline } from "@/db";
 import { getTrendingFeed, type TrendingItem, type TrendingStatus } from "@/api/trending";
 
 import type { Product } from "@/types";
-
-/** Two ProductCards per virtualised row — the same chunked-row pattern the
- *  search screen proved out, so a 200-product catalog mounts ~visible rows,
- *  not 200 cells, inside one FlatList that keeps pull-to-refresh. */
-function chunkRows(products: Product[]): Product[][] {
-  const rows: Product[][] = [];
-  for (let i = 0; i < products.length; i += 2) rows.push(products.slice(i, i + 2));
-  return rows;
-}
 
 const HERO_BANNERS = [
   {
@@ -305,8 +296,7 @@ export default function HomeTab() {
     }
   }, [trendingOnScreen, SCREEN_H]);
 
-  // Real categories: table rows with honest counts; falls back to the texts
-  // the cached catalog actually carries if the table read has nothing.
+  // Product and quote cards share the same filters, including when offline.
   const browse = useBrowseCategories(products);
 
   // Memoized: the 200-item filter+sort must not re-run on every render
@@ -320,13 +310,16 @@ export default function HomeTab() {
     [products, browse.categories, selectedCategory]
   );
 
-  // Virtualised payload: rows of two cards, computed once per input change.
-  const gridRows = useMemo(() => chunkRows(catalogBySales), [catalogBySales]);
-
   const selectedBrowseCat =
     selectedCategory !== "all"
       ? browse.categories.find((c) => c.id === selectedCategory) ?? null
       : null;
+
+  const gridItems = useMemo(() => [
+    ...catalogBySales,
+    ...browse.picks.filter(pick => !selectedBrowseCat || browse.groups.get(pick.slug) === selectedBrowseCat.id),
+  ], [catalogBySales, browse, selectedBrowseCat]);
+  const gridRows = useMemo(() => browseRows(gridItems), [gridItems]);
 
   // Nothing to show and nothing honest to say → the section disappears rather
   // than leaving a broken spinner or an empty card.
@@ -596,7 +589,7 @@ export default function HomeTab() {
             categories={browse.categories}
             selected={selectedCategory}
             onSelect={setSelectedCategory}
-            totalCount={products.length}
+            totalCount={products.length + browse.picks.length}
           />
         </View>}
 
@@ -611,14 +604,22 @@ export default function HomeTab() {
               </Text>
               <View style={styles.countPill}>
                 <Text style={styles.countPillText}>
-                  {loading ? "…" : catalogBySales.length}
+                  {gridItems.length || (loading ? "…" : 0)}
                 </Text>
               </View>
             </View>
-            <TouchableOpacity onPress={() => router.push({pathname: "/search", params: {tab: "catalog"}})}>
+            <TouchableOpacity accessibilityRole="button" hitSlop={8}
+              accessibilityLabel={locale === "so" ? "Eeg dhammaan alaabta" : "See all products"}
+              onPress={() => router.push({pathname: "/search", params: {tab: "catalog", group: selectedCategory}})}>
               <Text style={styles.seeAll}>{t("home.seeAll")}</Text>
             </TouchableOpacity>
           </View>
+          {(error || catalogUnreachable) && gridItems.length > 0 && (
+            <TouchableOpacity accessibilityRole="button" style={styles.retryCatalog} onPress={() => loadProducts(true)}>
+              <WifiOff size={16} color={COLORS.gray600} />
+              <Text style={styles.sectionCaption}>{locale === "so" ? "Qiimaha lama helin. Isku day mar kale." : "Live inventory unavailable. Tap to retry."}</Text>
+            </TouchableOpacity>
+          )}
         </View>
       </View>
     ),
@@ -639,30 +640,15 @@ export default function HomeTab() {
       browse.categories,
       selectedCategory,
       products.length,
-      catalogBySales.length,
+      gridItems.length,
+      browse.picks.length,
+      error, catalogUnreachable, loadProducts,
       loading,
     ]
   );
 
-  const renderItem = useCallback(
-    ({ item }: { item: Product[] }) => (
-      <View style={styles.gridRow}>
-        {item.map((product) => (
-          <ProductCard
-            key={product.id}
-            product={product}
-            onPress={() => router.push(`/product/${product.id}`)}
-          />
-        ))}
-        {/* Keeps an odd trailing card left-aligned exactly where the second
-            column would have started. */}
-        {item.length === 1 ? <View style={styles.gridOddSpacer} /> : null}
-      </View>
-    ),
-    [router]
-  );
-
-  const keyExtractor = useCallback((row: Product[]) => row[0]?.id ?? "row", []);
+  const renderItem = useCallback(({ item }: { item: BrowseItem[] }) => <BrowseRow items={item} />, []);
+  const keyExtractor = useCallback((row: BrowseItem[]) => row[0].id, []);
 
   return (
     <ErrorBoundary>
@@ -864,13 +850,7 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.medium,
     color: COLORS.gray700,
   },
-  // Product grid rows (virtualised: two ProductCards per row)
-  gridRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    paddingHorizontal: SPACING.lg,
-  },
-  gridOddSpacer: { width: "48%" },
+  retryCatalog: { paddingHorizontal: SPACING.lg, flexDirection: "row", alignItems: "center", gap: 8, minHeight: 42 },
   skeletonRow: {
     flexDirection: "row",
     justifyContent: "space-between",

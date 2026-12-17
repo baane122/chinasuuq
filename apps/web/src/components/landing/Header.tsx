@@ -64,7 +64,7 @@ export default function Header() {
   }, [open]);
 
   const links = sections.map((section) => (
-    <Link key={section.id} href={section.id === "home" && path ? "/" : "/#" + section.id}
+    <Link key={section.id} href={section.id === "products" ? "/products/" : section.id === "home" && path ? "/" : "/#" + section.id}
       aria-current={(path ? path === "/" + section.id : current === section.id) ? "location" : undefined}
       onClick={close}>
       {section[locale]}

@@ -17,7 +17,7 @@ const entries = JSON.parse(readFileSync(new URL("./picksData.json", url), "utf8"
 const source = readFileSync(url, "utf8")
   .replace('import entries from "./picksData.json";', () => "const entries = " + JSON.stringify(entries) + ";")
   .replace('import { pickImages } from "./pickImages";', () => assets);
-const { SOMALIA_PICKS: picks, illustrationFor } = await import("data:text/javascript;base64," +
+const { SOMALIA_PICKS: picks, illustrationFor, listingMedia } = await import("data:text/javascript;base64," +
   Buffer.from(stripTypeScriptTypes(source)).toString("base64"));
 assert.ok(picks.length >= 56, "Missing bundled sourcing picks");
 const index = indexPicks(picks);
@@ -45,6 +45,38 @@ for (const entry of entries) {
   if (entry.alias) assert.equal(illustrationFor(entry.alias), index.byId.get(entry.id).image);
 }
 assert.equal(illustrationFor("unmapped supplier row"), undefined);
+for (const item of picks) {
+  const path = "/images/picks/" + item.id.slice(5) + ".webp";
+  for (const uri of [path, "https://chinasuuq.com" + path + "?v=2"]) {
+    const media = listingMedia({ title_english: "Edited name", images: [uri, "", "https://supplier.invalid/item.jpg"] });
+    assert.equal(media.pick.id, item.id);
+    assert.deepEqual(media.photos, ["https://supplier.invalid/item.jpg"]);
+  }
+  assert.equal(listingMedia({ title_english: "  ", title_somali: item.titleSo }).pick?.id, item.id);
+  assert.equal(listingMedia({ title_original: item.title }).pick?.id, item.id);
+  assert.equal(listingMedia({ images: ["https://supplier.invalid" + path] }).pick, undefined);
+}
+const { browseWithPicks, buildBrowseCategories } = await import("../src/api/categories.ts");
+const first = picks[0];
+const table = buildBrowseCategories([{
+  id: "db-electronics", slug: first.slug, name_en: first.category, name_so: first.categorySo,
+}], []);
+const inventory = [{ category_id: table[0].id, title_english: first.title, images: [] }];
+const extras = picks.filter(item => listingMedia(inventory[0]).pick?.id !== item.id);
+const { categories, groups } = browseWithPicks(table, inventory, extras);
+assert.equal(categories.length, index.categories.length);
+assert.equal(groups.get(first.slug), table[0].id);
+assert.equal(categories.reduce((sum, cat) => sum + cat.count, 0), picks.length);
+assert.equal(table[0].count, 0, "UI counts must not change stored inventory counts");
+const offline = browseWithPicks([], [], picks);
+assert.equal(offline.categories.length, index.categories.length);
+for (const c of index.categories) {
+  const chip = offline.categories.find(group => group.id === offline.groups.get(c.id));
+  assert.equal(chip.count, index.search("", c.id).length);
+}
+assert.equal(browseWithPicks(table, inventory, []).categories[0].count, 1);
+console.log("  ok  inventory, standalone images, saved draft URLs, offline category counts and supplier photo priority");
+
 assert.equal(index.search("  ").length, picks.length);
 assert.equal(index.search("zzzz-no-match").length, 0);
 assert.equal(new URL(quoteUrl("https://chinasuuq.com", "A & B", NaN)).searchParams.get("qty"), "1");

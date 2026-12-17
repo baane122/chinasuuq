@@ -10,8 +10,8 @@ export default function LandingPage() {
   return (
     <>
       <Hero />
-      <Marketplaces />
       <TopPicks />
+      <Marketplaces />
       <HowItWorks />
       <Shipping />
       <Help />
