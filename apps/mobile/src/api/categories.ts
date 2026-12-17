@@ -19,6 +19,7 @@
 // of punctuation collapsed to a single space — "Home & Kitchen", "home-kitchen"
 // and "Home  Kitchen" all land on the same row.
 
+import type { SomaliaPick } from "@/lib/somaliaPicks";
 import type { Category, Product } from "@/types";
 
 /** A category as the browse UI consumes it: one label per language + a count. */
@@ -32,7 +33,7 @@ export interface BrowseCategory {
   imageUrl: string | null;
   /** Normalized aliases this category answers to (name_en/name_so/slug keys). */
   keys: string[];
-  /** How many cached products match — 0 means the chip must read as empty, honestly. */
+  /** Count of matching cards on this surface. */
   count: number;
   source: "table" | "catalog-text";
 }
@@ -169,4 +170,29 @@ export function filterProductsByCategory(
     .filter((p) => productInCategory(p, cat))
     .slice()
     .sort((a, b) => b.sales_count - a.sales_count);
+}
+
+// Keep inventory rows and quote-only ideas in separate arrays. Count each
+// visible card once, including categories with ideas but no warehouse stock.
+export function browseWithPicks(base: BrowseCategory[], products: Product[], picks: SomaliaPick[]) {
+  const categories = base.map(cat => ({ ...cat, keys: [...cat.keys] }));
+  const groups = new Map<string, string>();
+  for (const pick of picks) {
+    const keys = [pick.slug, pick.category, pick.categorySo].map(categoryKey).filter(Boolean);
+    let group = categories.find(cat => cat.keys.some(k => keys.includes(k)));
+    if (!group) {
+      group = { id: "text:" + categoryKey(pick.category), nameEn: pick.category, nameSo: pick.categorySo,
+        icon: null, imageUrl: null, keys, count: 0, source: "catalog-text" };
+      categories.push(group);
+    } else {
+      group.nameSo ||= pick.categorySo;
+      group.keys = [...new Set([...group.keys, ...keys])];
+    }
+    groups.set(pick.slug, group.id);
+  }
+  for (const group of categories) {
+    group.count = products.filter(p => productInCategory(p, group)).length +
+      picks.filter(p => groups.get(p.slug) === group.id).length;
+  }
+  return { categories, groups };
 }

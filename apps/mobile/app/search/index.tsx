@@ -27,7 +27,7 @@ import { useRouter, useLocalSearchParams } from "expo-router";
 import * as Haptics from "expo-haptics";
 import { getProductsResult } from "@/db";
 import { PickCard, pickIndex, useSavedPicks } from "@/components/home/SavedPicks";
-import { ProductCard } from "@/components/home/ProductCard";
+import { BrowseRow, browseRows, type BrowseItem } from "@/components/home/BrowseRow";
 import { CategoryChips } from "@/components/home/CategoryChips";
 import { useBrowseCategories } from "@/components/home/useBrowseCategories";
 import { MarketStrip } from "@/components/home/MarketStrip";
@@ -98,7 +98,7 @@ export default function SearchScreen() {
 
 function SearchScreenContent() {
   const router = useRouter();
-  const params = useLocalSearchParams<{ marketplace?: string; q?: string; tab?: string; category?: string }>();
+  const params = useLocalSearchParams<{ marketplace?: string; q?: string; tab?: string; category?: string; group?: string }>();
   const saved = useSavedPicks();
   const initialTab = params.marketplace || params.tab === "catalog" ? "catalog" : params.tab === "picks" ? "picks" : null;
   const initialCategory = pickIndex.categories.some(c => c.id === params.category) ? params.category! : "all";
@@ -117,7 +117,7 @@ function SearchScreenContent() {
   const [marketplaceFilter, setMarketplaceFilter] = useState<string>(
     params.marketplace ?? "all"
   );
-  const [categoryFilter, setCategoryFilter] = useState("all");
+  const [categoryFilter, setCategoryFilter] = useState(params.group || "all");
   const allSelected = marketplaceFilter === "all";
   const { cnyPerUsd } = useFx();
   const [sort, setSort] = useState<SortKey>("relevance");
@@ -177,7 +177,7 @@ function SearchScreenContent() {
   // rows with bilingual names, sorted, counted; the cached catalog's own text
   // values only as fallback). Two ad-hoc chip lists — one raw-text here, one
   // hardcoded there — is exactly what this replaces.
-  const browse = useBrowseCategories(products);
+  const browse = useBrowseCategories(products, allSelected);
 
   const marketplaces = useMemo(() => {
     const set = new Set(products.map((p) => p.marketplace).filter(Boolean));
@@ -225,6 +225,12 @@ function SearchScreenContent() {
   // Device picks are available even when the inventory endpoint is offline.
   // Keep a deliberate tab choice stable as the customer refines their query.
   const picks = useMemo(() => pickIndex.search(debouncedQuery, pickCategory), [debouncedQuery, pickCategory]);
+  const catalogPicks = useMemo(() => {
+    const ids = new Set(pickIndex.search(debouncedQuery).map(item => item.id));
+    const filter = browse.categories.find(c => c.id === categoryFilter);
+    return browse.picks.filter(p => ids.has(p.id) && (!filter || browse.groups.get(p.slug) === filter.id));
+  }, [browse, debouncedQuery, categoryFilter]);
+  const resultCount = filteredProducts.length + catalogPicks.length;
   const showPicks = pickIndex.categories.length > 0 &&
     (scope === "picks" || (scope === null && (picks.length > 0 || loadFailed)));
   const chooseTab = (tab: "picks" | "catalog") => {
@@ -297,38 +303,8 @@ function SearchScreenContent() {
     );
   }, [filteredProducts, aiState, aiOrder]);
 
-  // Two cards per row, chunked explicitly: keeps the exact two-column grid
-  // look (ProductCard stays 48% wide inside its own row) and lets the FlatList
-  // virtualize whole rows independent of RN-version cell behaviour.
-  const displayRows = useMemo(() => {
-    const rows: Product[][] = [];
-    for (let i = 0; i < displayProducts.length; i += 2) {
-      rows.push(displayProducts.slice(i, i + 2));
-    }
-    return rows;
-  }, [displayProducts]);
-
-  /* Stable identity so an unrelated state change (a keystroke, the sort panel
-     opening) does not hand FlatList a new renderItem and force every mounted
-     row to re-render. */
-  const renderRow = useCallback(
-    ({ item: row }: { item: Product[] }) => (
-      <View style={styles.gridRow}>
-        {row.map((p) => (
-          <ProductCard
-            key={p.id}
-            product={p}
-            // A search result the customer opens is search_click — a
-            // different weight from a home browse, same funnel.
-            eventKind="search_click"
-            onPress={() => router.push(`/product/${p.id}`)}
-          />
-        ))}
-        {row.length === 1 ? <View style={styles.gridOddSpacer} /> : null}
-      </View>
-    ),
-    [router]
-  );
+  const displayRows = useMemo(() => browseRows([...displayProducts, ...catalogPicks]), [displayProducts, catalogPicks]);
+  const renderRow = useCallback(({ item }: { item: BrowseItem[] }) => <BrowseRow items={item} search />, []);
 
   const so = locale === "so";
   const marketChoices = (
@@ -410,7 +386,7 @@ function SearchScreenContent() {
           <TouchableOpacity accessibilityRole="tab" accessibilityState={{ selected: !showPicks }}
             style={[styles.tab, !showPicks && styles.activeTab]} onPress={() => chooseTab("catalog")}>
             <Text numberOfLines={1} style={[styles.tabText, !showPicks && styles.activeTabText]}>
-              {so ? "Kataloogga" : "Catalog"}{loading ? " …" : loadFailed ? "" : " · " + filteredProducts.length}
+              {so ? "Kataloogga" : "Catalog"}{loading ? " …" : " · " + resultCount}
             </Text>
           </TouchableOpacity>
         </View>}
@@ -480,7 +456,7 @@ function SearchScreenContent() {
                 {marketplaces.map((m) => (
                   <TouchableOpacity
                     key={m}
-                    onPress={() => setMarketplaceFilter(m)}
+                    onPress={() => { setMarketplaceFilter(m); setCategoryFilter("all"); }}
                     style={[styles.chip, marketplaceFilter === m && styles.chipActive]}
                     activeOpacity={0.7}
                     accessibilityRole="button"
@@ -493,7 +469,9 @@ function SearchScreenContent() {
                 ))}
               </ScrollView>}
               {browse.categories.length > 0 && <CategoryChips
-                categories={browse.categories}
+                categories={params.group && params.group !== "all"
+                  ? [...browse.categories.filter(c => c.id === params.group), ...browse.categories.filter(c => c.id !== params.group)]
+                  : browse.categories}
                 selected={categoryFilter}
                 onSelect={setCategoryFilter}
               />}
@@ -529,8 +507,8 @@ function SearchScreenContent() {
               <Text style={styles.resultText}>
                 {loadFailed
                   ? t("search.catalogueUnavailable")
-                  : `${filteredProducts.length} ${
-                      filteredProducts.length === 1 ? t("search.product") : t("search.products")
+                  : `${resultCount} ${
+                      resultCount === 1 ? t("search.product") : t("search.products")
                     }`}
               </Text>
               {aiState === "loading" && (
@@ -574,7 +552,13 @@ function SearchScreenContent() {
                 ? "Kala horumarintu ma shaqayn. Natiijooyinkii caadiga ahaa ayaa muuqda."
                 : "Smart sorting unavailable. Showing the regular results."}</Text>
             )}
-            {loadFailed ? (
+            {loadFailed && catalogPicks.length > 0 && (
+              <TouchableOpacity style={styles.retryCatalog} accessibilityRole="button" onPress={() => setReloadTick(tick => tick + 1)}>
+                <RefreshCw size={15} color={COLORS.gray600} />
+                <Text style={styles.resultText}>{so ? "Qiimaha lama helin. Isku day mar kale." : "Live inventory unavailable. Tap to retry."}</Text>
+              </TouchableOpacity>
+            )}
+            {!catalogPicks.length && loadFailed ? (
               <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.emptyState}>
                 <Image source={require("../../assets/icons/offline.webp")} style={styles.emptyImg} contentFit="contain" />
                 <Text style={styles.emptyTitle}>{t("search.couldNotLoad")}</Text>
@@ -584,7 +568,7 @@ function SearchScreenContent() {
                 </TouchableOpacity>
                 {marketChoices}
               </ScrollView>
-            ) : filteredProducts.length === 0 ? (
+            ) : filteredProducts.length === 0 && !catalogPicks.length ? (
               <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.emptyState}>
                 <Image source={EMPTY_SEARCH_IMG} style={styles.emptyImg} contentFit="contain" transition={150} />
                 <Text style={styles.emptyTitle}>{t("search.noProducts")}</Text>
@@ -722,14 +706,7 @@ const styles = StyleSheet.create({
   grid: {
     paddingBottom: 40,
   },
-  gridRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    paddingHorizontal: SPACING.lg,
-  },
-  // Keeps an odd trailing card left-aligned exactly where the second column
-  // would have started.
-  gridOddSpacer: { width: "48%" },
+  retryCatalog: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 42, paddingHorizontal: SPACING.lg },
   emptyState: {
     flexGrow: 1, paddingTop: 28, paddingBottom: 36,
     alignItems: "center",

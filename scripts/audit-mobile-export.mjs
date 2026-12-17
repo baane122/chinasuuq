@@ -10,7 +10,8 @@ const mobile = fileURLToPath(new URL("../apps/mobile/", import.meta.url));
 const root = resolve(process.argv[2] ?? join(mobile, "dist"));
 const shell = join(root, "index.html");
 assert.ok(statSync(shell).isFile(), "Expected an Expo web export");
-const [pick] = JSON.parse(readFileSync(join(mobile, "src/lib/picksData.json"), "utf8"));
+const picks = JSON.parse(readFileSync(join(mobile, "src/lib/picksData.json"), "utf8"));
+const [pick] = picks;
 const routes = readdirSync(join(mobile, "app"), { recursive: true })
   .filter(file => file.endsWith(".tsx") && !file.endsWith("_layout.tsx"))
   .map(file => file.split(sep).filter(part => !part.startsWith("(")).join("/")
@@ -62,6 +63,36 @@ try {
     } catch (error) {
       errors.add("/" + route + " " + error.message);
     }
+  }
+  // Check the actual filtered grids. The horizontal top picks shelf on Home
+  // renders an earlier copy of some cards and must not mask a missing grid.
+  for (const route of ["home", "search?tab=catalog"]) {
+    await page.goto(origin + "/" + route);
+    for (const category of new Set(picks.map(p => p.category))) {
+      const filter = page.getByRole("button", { name: new RegExp("^" + category + "( |$)") }).first();
+      await filter.click({ timeout: 7500 });
+      await filter.locator("img").first().evaluate(el => el.decode(), undefined, { timeout: 5000 });
+      for (const item of picks.filter(p => p.category === category)) {
+        // Wait for a matching card below the filter, even if the top shelf
+        // already had a visible image with this same title.
+        await page.waitForFunction(({ control, title }) =>
+          Array.from(document.querySelectorAll('[role="button"][aria-label]')).some(button =>
+            button.getAttribute("aria-label") === title &&
+            !!(control.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING)
+          ), { control: await filter.elementHandle(), title: item.title }, { timeout: 6000 });
+        const img = page.getByRole("button", { name: item.title, exact: true }).last().locator("img").first();
+        await img.scrollIntoViewIfNeeded({ timeout: 5000 });
+        const src = await img.evaluate(async (el, control) => {
+          if (!(control.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)) {
+            throw new Error("Found only a featured card above the product filters");
+          }
+          await el.decode();
+          return el.currentSrc.split("/").pop();
+        }, await filter.elementHandle());
+        assert.ok(src.startsWith(item.id.slice(5) + "."), route + " " + item.id + " rendered " + src);
+      }
+    }
+    console.log(route + " decoded " + picks.length + " matched product images.");
   }
 } finally {
   await browser.close();

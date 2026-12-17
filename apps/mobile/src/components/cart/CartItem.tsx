@@ -1,13 +1,14 @@
 import { useI18n } from "@/lib/i18n";
-import React, { useState } from "react";
-import { illustrationFor } from "@/lib/somaliaPicks";
+import React from "react";
+import { ListingImage } from "@/components/product/ListingImage";
+import type { ListingMedia } from "@/lib/somaliaPicks";
 import { View, Text, TouchableOpacity, StyleSheet } from "react-native";
 import { Image } from "expo-image";
 import { Minus, Plus, Trash2, AlertTriangle } from "lucide-react-native";
 import { COLORS, SPACING, RADIUS, FONTS } from "@/lib/theme";
 
 interface CartItemProps {
-  image: string;
+  product: ListingMedia;
   title: string;
   variant: string;
   quantity: number;
@@ -30,7 +31,7 @@ interface CartItemProps {
 }
 
 export default function CartItem({
-  image,
+  product,
   title,
   variant,
   quantity,
@@ -44,27 +45,14 @@ export default function CartItem({
   notes,
 }: CartItemProps) {
   const so = useI18n().locale === "so";
-  const [failedImage, setFailedImage] = useState<string>();
-  const source = image && image !== failedImage ? { uri: image } : illustrationFor(title);
   return (
     <View style={styles.card}>
       <View style={styles.row}>
-        {source ? (
-          <Image
-            source={source}
-            onError={() => setFailedImage(image)}
-            style={styles.image}
-            contentFit="cover"
-            transition={150}
-            cachePolicy="memory-disk"
-            recyclingKey={image}
-            placeholder={COLORS.gray100}
-          />
-        ) : (
+        <ListingImage product={product} style={styles.image}>
           <View style={[styles.image, styles.imageFallback]}>
             <Image source={require("../../../assets/icons/packaging.webp")} style={{width: 48, height: 48}} contentFit="contain" />
           </View>
-        )}
+        </ListingImage>
         <View style={styles.info}>
           <Text style={styles.name} numberOfLines={2}>
             {title}

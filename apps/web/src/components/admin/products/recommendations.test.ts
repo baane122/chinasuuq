@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { SOMALIA_PICKS } from "../../../lib/somaliaPicks";
 import type { CategoryRow } from "../../../lib/catalog";
-import { pickDraft, previewImage, publishedImage, searchPicks } from "./recommendations";
+import { categoryPhotos, pickDraft, previewImage, productPhotos, publishedImage, searchPicks } from "./recommendations";
 
 const pick = SOMALIA_PICKS[0];
 const cat: CategoryRow = {
@@ -42,4 +42,28 @@ it("leaves unrelated and hosted supplier images untouched", () => {
     expect(previewImage(url)).toBe(url);
     expect(publishedImage(url)).toBe(url);
   }
+});
+
+it("tries each supplier photo once, then the matching illustration, without changing stored links", () => {
+  const photos = ["https://merchant.example/cover.webp", "https://merchant.example/backup.webp"];
+  const product = { images: [...photos], primaryImage: photos[0], title_english: "  Wireless Earbuds Pro " };
+  expect(productPhotos(product)).toEqual([...photos, "/images/picks/earbuds.webp"]);
+  expect(product.images).toEqual(photos);
+  expect(productPhotos({ images: [publishedImage(pick.image)], primaryImage: pick.image })).toEqual([pick.image]);
+});
+
+it("covers matched English, original, and Somali titles while leaving unrelated products empty", () => {
+  for (const item of SOMALIA_PICKS) {
+    expect(productPhotos({ images: [], title_original: item.title })).toEqual([item.image]);
+    expect(productPhotos({ images: [], title_somali: item.titleSo })).toEqual([item.image]);
+    expect(productPhotos({ images: [], title_english: item.title })).toEqual([item.image]);
+  }
+  expect(productPhotos({ images: [], title_english: "Wireless tyre gauge" })).toEqual([]);
+});
+
+it("selects exact category artwork only for category cards and honors uploaded covers", () => {
+  const original = "https://merchant.example/category.webp";
+  expect(categoryPhotos({ image_url: original, slug: pick.slug, name: "" })).toEqual([original, pick.image]);
+  expect(categoryPhotos({ image_url: null, slug: null, name: pick.categorySo })).toEqual([pick.image]);
+  expect(categoryPhotos({ image_url: null, slug: "unknown", name: "Not listed" })).toEqual([]);
 });

@@ -1,35 +1,25 @@
-// One hook feeding both browse surfaces (home grid + search) the REAL category
-// vocabulary, so the two screens cannot drift back into separate lists.
-//
-// Loading model, honest by construction:
-//  * `loading` is the categories read only; it resolves in a few hundred ms at
-//    worst (the db layer never throws and never spins forever).
-//  * While it is pending the caller gets `categories: []` — the chips render
-//    just "All", which is true, instead of a skeleton that lies about work
-//    that may never need the network at all (fresh local cache answers
-//    instantly).
-//  * If the table returns nothing usable, the chips become the distinct
-//    category texts the cached products ACTUALLY carry. Never the old
-//    hardcoded list.
-
 import { useEffect, useMemo, useState } from "react";
 import { getCategories } from "@/db";
 import {
   buildBrowseCategories,
+  browseWithPicks,
   deriveCategoriesFromProducts,
   type BrowseCategory,
 } from "@/api/categories";
+import { listingMedia, SOMALIA_PICKS, type SomaliaPick } from "@/lib/somaliaPicks";
 import type { Category, Product } from "@/types";
 
 export interface BrowseCategoriesState {
   categories: BrowseCategory[];
+  picks: SomaliaPick[];
+  groups: Map<string, string>;
   /** "table" = real rows, "catalog-text" = fallback vocabulary, "loading". */
   source: "table" | "catalog-text" | "loading";
   /** A categories read that could not be completed (offline fresh device). Never blocks the UI. */
   failed: boolean;
 }
 
-export function useBrowseCategories(products: Product[]): BrowseCategoriesState {
+export function useBrowseCategories(products: Product[], includePicks = true): BrowseCategoriesState {
   // null = the read is still in flight; [] = it answered with nothing.
   const [rows, setRows] = useState<Category[] | null>(null);
   const [failed, setFailed] = useState(false);
@@ -56,10 +46,15 @@ export function useBrowseCategories(products: Product[]): BrowseCategoriesState 
   }, []);
 
   return useMemo<BrowseCategoriesState>(() => {
-    if (rows === null) return { categories: [], source: "loading", failed: false };
-    if (rows.length > 0) {
-      return { categories: buildBrowseCategories(rows, products), source: "table", failed: false };
-    }
-    return { categories: deriveCategoriesFromProducts(products), source: "catalog-text", failed };
-  }, [rows, products, failed]);
+    const hasTable = !!rows?.length;
+    const base = hasTable ? buildBrowseCategories(rows, products) : deriveCategoriesFromProducts(products);
+    // A published version takes precedence over its quote example. Let a
+    // customer open the original listing instead of seeing it twice.
+    const listed = new Set(products.map(p => listingMedia(p).pick?.id));
+    const picks = includePicks ? SOMALIA_PICKS.filter(item => !listed.has(item.id)) : [];
+    return {
+      ...browseWithPicks(base, products, picks),
+      picks, failed, source: rows === null ? "loading" : hasTable ? "table" : "catalog-text",
+    };
+  }, [rows, products, failed, includePicks]);
 }

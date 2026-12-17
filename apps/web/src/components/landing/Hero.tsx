@@ -2,8 +2,9 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { ArrowRight, Headset, PackageSearch, Plane, ShieldCheck, Ship, Wallet } from "lucide-react";
+import { ArrowRight, PackageSearch, Plane, Ship } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
+import { HomeProducts } from "./TopPicks";
 
 const flightPath = "M48 280C-23 182 88 86 154 128S102 214 125 130C154 14 367 76 424 130S529 183 570 128";
 
@@ -57,11 +58,7 @@ export default function Hero() {
               <PackageSearch />{so ? "Raac dalabka" : "Track order"}
             </Link>
           </div>
-          <ul className="sf-perks">
-            <li><Wallet />{so ? "Bixi gudaha" : "Local payments"}</li>
-            <li><ShieldCheck />{so ? "Tayo hubin" : "Quality checks"}</li>
-            <li><Headset />{so ? "Af Soomaali" : "Somali support"}</li>
-          </ul>
+          <HomeProducts />
         </div>
         <div className="sf-scene">
           <div className="sf-sun" />

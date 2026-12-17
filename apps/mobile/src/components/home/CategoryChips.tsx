@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Animated,
   ScrollView,
@@ -12,10 +12,21 @@ import * as Haptics from "expo-haptics";
 import { COLORS, SPACING, RADIUS, FONTS } from "@/lib/theme";
 import { usePrefersReduceMotion } from "@/lib/useReduceMotion";
 import { useI18n } from "@/lib/i18n";
-import { categoryLabel, type BrowseCategory } from "@/api/categories";
+import { categoryKey, categoryLabel, type BrowseCategory } from "@/api/categories";
+import { SOMALIA_PICKS } from "@/lib/somaliaPicks";
+
+// These are the same covers customers see in the web category row. Do not
+// depend on the inventory response for the first paint or for offline use.
+const covers = new Map<string, number>();
+for (const pick of SOMALIA_PICKS) {
+  for (const name of [pick.slug, pick.category, pick.categorySo]) {
+    const key = categoryKey(name);
+    if (!covers.has(key)) covers.set(key, pick.image);
+  }
+}
 
 interface CategoryChipsProps {
-  /** The real categories (from `useBrowseCategories`) — already sorted and counted. */
+  /** Categories for the cards on this screen, already sorted and counted. */
   categories: BrowseCategory[];
   selected?: string;
   onSelect?: (id: string) => void;
@@ -27,6 +38,7 @@ function AnimatedChip({
   isActive,
   emoji,
   iconUrl,
+  cover,
   label,
   count,
   showCount,
@@ -35,12 +47,15 @@ function AnimatedChip({
   isActive: boolean;
   emoji: string | null;
   iconUrl: string | null;
+  cover?: number;
   label: string;
   count: number;
   showCount: boolean;
   onPress: () => void;
 }) {
   const reduced = usePrefersReduceMotion();
+  const [failed, setFailed] = useState<string | null>(null);
+  const icon = iconUrl && failed !== iconUrl ? { uri: iconUrl } : cover;
   const scale = useRef(new Animated.Value(isActive ? 1 : 0.92)).current;
 
   useEffect(() => {
@@ -65,9 +80,11 @@ function AnimatedChip({
         activeOpacity={0.75}
         onPress={onPress}
       >
-        {iconUrl ? (
+        {icon ? (
           <Image
-            source={{ uri: iconUrl }}
+            source={icon}
+            onError={iconUrl && failed !== iconUrl ? () => setFailed(iconUrl) : undefined}
+            accessible={false}
             style={styles.chipIconImg}
             contentFit="cover"
             transition={120}
@@ -91,12 +108,7 @@ function AnimatedChip({
   );
 }
 
-/**
- * The category row, driven by the REAL `categories` table (name_so/name_en per
- * app locale, icon or image, sort_order) with an honest per-shelf count — a
- * category with no products reads as 0 and the grid says so, instead of the old
- * behaviour where ten hardcoded ids matched almost nothing.
- */
+/** Includes database categories and locally available product ideas. */
 export function CategoryChips({
   categories,
   selected = "all",
@@ -141,6 +153,7 @@ export function CategoryChips({
             isActive={selected === cat.id}
             emoji={iconIsUrl ? null : cat.icon}
             iconUrl={iconIsUrl ? cat.icon : cat.imageUrl}
+            cover={cat.keys.map(key => covers.get(key)).find(Boolean)}
             label={categoryLabel(cat, locale)}
             count={cat.count}
             showCount={showCounts}

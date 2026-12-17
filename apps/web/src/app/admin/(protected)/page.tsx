@@ -8,7 +8,6 @@ import { motion, AnimatePresence } from "framer-motion";
 import {
   Activity,
   AlertCircle,
-  Boxes,
   ArrowUpRight,
   Plus,
   ChevronRight,
@@ -32,7 +31,9 @@ import { StatusBadge } from "@/components/admin/StatusBadge";
 import { useToast } from "@/components/admin/Toast";
 import { supabase } from "@/lib/supabase";
 import { formatUSD } from "@/lib/utils";
-import { fetchPinnedProducts, type CatalogProduct } from "@/lib/catalog";
+import { fetchPinnedProducts, normalizeImages, type CatalogProduct } from "@/lib/catalog";
+import { ProductPhoto } from "@/components/admin/products/ProductPhoto";
+import { categoryPhotos, productPhotos } from "@/components/admin/products/recommendations";
 import { ORDERS_CSV_COLUMNS, downloadCsv, stamp, toCsv } from "@/lib/admin/csv";
 import { useLiveVersion } from "@/lib/admin/live-store";
 import {
@@ -79,23 +80,26 @@ interface OrderStatusCount {
   color: string;
 }
 
-interface TopProduct {
+interface DashboardProduct {
   id: string;
-  title: string;
-  title_english: string;
-  marketplace: string;
-  sales_count: number | null;
-  price_usd_estimated: number | null;
-  source_images?: string[] | null;
+  title_english: string | null;
+  title_somali: string | null;
+  title_original: string | null;
+  marketplace: string | null;
+  images: string[];
 }
 
-interface LowStockProduct {
-  id: string;
-  title: string;
-  title_english: string;
-  marketplace: string;
+function dashboardTitle(p: DashboardProduct) {
+  return p.title_english?.trim() || p.title_somali?.trim() || p.title_original?.trim() || "";
+}
+
+interface TopProduct extends DashboardProduct {
+  sales_count: number | null;
+  price_usd_estimated: number | null;
+}
+
+interface LowStockProduct extends DashboardProduct {
   stock_status: string;
-  source_images?: string[] | null;
 }
 
 interface TopCategory {
@@ -661,7 +665,7 @@ export default function AdminDashboard() {
           supabase
             .from("source_products")
             .select(
-              "id, title_english, marketplace, sales_count, price_usd_estimated, images"
+              "id, title_english, title_somali, title_original, marketplace, sales_count, price_usd_estimated, images"
             )
             .eq("status", "active")
             .order("sales_count", { ascending: false, nullsFirst: false })
@@ -713,26 +717,9 @@ export default function AdminDashboard() {
       /* Top products — the query already orders by sales_count and stops at
        * six, so nothing is sliced or re-sorted here. */
       if (!productsRes.error && productsRes.data) {
-        setTopProducts(
-          (
-            productsRes.data as {
-              id: string;
-              title_english: string | null;
-              marketplace: string | null;
-              sales_count: number | null;
-              price_usd_estimated: number | null;
-              images: string[] | null;
-            }[]
-          ).map((p) => ({
-            id: p.id,
-            title: p.title_english ?? "",
-            title_english: p.title_english ?? "",
-            marketplace: p.marketplace ?? "",
-            sales_count: p.sales_count,
-            price_usd_estimated: p.price_usd_estimated,
-            source_images: p.images,
-          }))
-        );
+        setTopProducts((productsRes.data as TopProduct[]).map(p => ({
+          ...p, images: normalizeImages(p.images),
+        })));
       } else if (productsRes.error) {
         failed.push(`source_products (top sellers): ${productsRes.error.message}`);
       }
@@ -827,30 +814,15 @@ export default function AdminDashboard() {
       if (lowStockCount !== null && lowStockCount > 0) {
         const lpRes = await supabase
           .from("source_products")
-          .select("id, title_english, marketplace, stock_status, images")
+          .select("id, title_english, title_somali, title_original, marketplace, stock_status, images")
           .eq("status", "active")
           .eq("stock_status", "low_stock")
           .limit(8);
         if (disposed) return;
         if (!lpRes.error && lpRes.data) {
-          setLowStockProducts(
-            (
-              lpRes.data as {
-                id: string;
-                title_english: string | null;
-                marketplace: string | null;
-                stock_status: string | null;
-                images: string[] | null;
-              }[]
-            ).map((p) => ({
-              id: p.id,
-              title: p.title_english || "",
-              title_english: p.title_english || "",
-              marketplace: p.marketplace || "",
-              stock_status: p.stock_status || "low_stock",
-              source_images: p.images as string[] | null,
-            }))
-          );
+          setLowStockProducts((lpRes.data as LowStockProduct[]).map(p => ({
+            ...p, images: normalizeImages(p.images),
+          })));
         } else {
           setLowStockProducts([]);
         }
@@ -1033,21 +1005,11 @@ export default function AdminDashboard() {
                     transition={{ delay: 0.05 * i }}
                     className="flex items-center gap-3 rounded-xl border border-amber-200/60 bg-amber-50/50 px-4 py-3 dark:border-amber-500/30 dark:bg-amber-500/10"
                   >
-                    {p.source_images?.[0] ? (
-
-                      <img
-                        src={p.source_images[0]}
-                        alt={p.title_english || p.title}
-                        className="h-10 w-10 shrink-0 rounded-lg object-cover ring-1 ring-dark-900/[0.06]"
-                      />
-                    ) : (
-                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-amber-100 ring-1 ring-amber-200">
-                        <Package className="h-5 w-5 text-amber-500" />
-                      </div>
-                    )}
+                    <ProductPhoto sources={productPhotos(p)} alt={dashboardTitle(p)}
+                      className="h-10 w-10 shrink-0 rounded-lg object-cover ring-1 ring-dark-900/[0.06]" />
                     <div className="min-w-0 flex-1">
                       <p className="text-sm font-medium text-dark-900 truncate">
-                        {p.title_english || p.title || "Untitled"}
+                        {dashboardTitle(p) || "Untitled"}
                       </p>
                       <p className="text-[11px] text-dark-900/50">
                         {p.marketplace || "Unknown marketplace"}
@@ -1055,7 +1017,7 @@ export default function AdminDashboard() {
                     </div>
                     <StatusBadge status="low_stock" />
                     <a
-                      href={"/admin/products/?stock=low_stock&status=active&q=" + encodeURIComponent(p.title_english || p.title)}
+                      href={"/admin/products/?stock=low_stock&status=active&q=" + encodeURIComponent(dashboardTitle(p))}
                       className="shrink-0 text-xs font-medium text-amber-600 hover:text-amber-700 dark:text-amber-400 dark:hover:text-amber-300"
                     >
                       Review →
@@ -1216,20 +1178,8 @@ export default function AdminDashboard() {
                   className="group w-36 shrink-0 rounded-lg"
                 >
                   <div className="relative h-24 overflow-hidden rounded-lg bg-warm-100 ring-1 ring-dark-900/[0.04]">
-                    {c.image_url ? (
-
-                      <img
-                        src={c.image_url}
-                        alt=""
-                        loading="lazy"
-                        decoding="async"
-                        className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
-                      />
-                    ) : (
-                      <div className="flex h-full w-full items-center justify-center">
-                        <Layers className="h-7 w-7 text-brand-500/40" />
-                      </div>
-                    )}
+                    <ProductPhoto sources={categoryPhotos(c)} alt={c.name}
+                      className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105" />
                     <span
                       className="absolute right-2 top-2 rounded-md bg-[var(--admin-surface)] px-2 py-1 text-xs font-semibold text-[var(--admin-text)] shadow-sm"
                       title={
@@ -1306,18 +1256,8 @@ export default function AdminDashboard() {
                     >
                       {p.curation.rank ?? i + 1}
                     </span>
-                    {p.primaryImage ? (
-
-                      <img
-                        src={p.primaryImage}
-                        alt={p.title}
-                        className="h-10 w-10 shrink-0 rounded-xl object-cover ring-1 ring-dark-900/[0.06]"
-                      />
-                    ) : (
-                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-50 ring-1 ring-dark-900/[0.06]">
-                        <Boxes className="h-4 w-4 text-brand-500/60" />
-                      </div>
-                    )}
+                    <ProductPhoto sources={productPhotos(p)} alt={p.title}
+                      className="h-10 w-10 shrink-0 rounded-xl object-cover ring-1 ring-dark-900/[0.06]" />
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-medium text-dark-900">
                         {p.title || "Untitled"}
@@ -1343,7 +1283,6 @@ export default function AdminDashboard() {
                 Sales come from source marketplaces. Pin products in Trending to curate your own list.
               </p>
               {topProducts.map((p, i) => {
-                const img = p.source_images?.[0];
                 return (
                 <motion.div
                   key={p.id}
@@ -1355,24 +1294,14 @@ export default function AdminDashboard() {
                   <span className="w-4 shrink-0 text-center text-[10px] font-bold text-dark-900/35">
                     {i + 1}
                   </span>
-                  {img ? (
-
-                    <img
-                      src={img}
-                      alt={p.title_english || p.title}
-                      className="h-10 w-10 shrink-0 rounded-xl object-cover ring-1 ring-dark-900/[0.06]"
-                    />
-                  ) : (
-                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-50 ring-1 ring-dark-900/[0.06]">
-                      <Boxes className="h-4 w-4 text-brand-500/60" />
-                    </div>
-                  )}
+                  <ProductPhoto sources={productPhotos(p)} alt={dashboardTitle(p)}
+                    className="h-10 w-10 shrink-0 rounded-xl object-cover ring-1 ring-dark-900/[0.06]" />
                   <div className="min-w-0 flex-1">
                     <p className="text-sm font-medium text-dark-900 truncate">
-                      {p.title_english || p.title || "Untitled"}
+                      {dashboardTitle(p) || "Untitled"}
                     </p>
                     <p className="text-[11px] text-dark-900/40">
-                      {p.marketplace} · {p.price_usd_estimated == null ? "Price unavailable" : formatUSD(p.price_usd_estimated)}
+                      {p.marketplace || "Unknown marketplace"} · {p.price_usd_estimated == null ? "Price unavailable" : formatUSD(p.price_usd_estimated)}
                     </p>
                   </div>
                   <div className="text-right shrink-0">

@@ -1,6 +1,39 @@
 import { expect, test } from "./export-fixture";
 import { SOMALIA_PICKS } from "../src/lib/somaliaPicks";
 
+test("home opens pictured products without scrolling and Products shows the entire gallery", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto("/");
+  const row = page.locator(".sf-front-products");
+  const photos = row.getByRole("img");
+  await expect(photos).toHaveCount(4);
+  for (const img of await photos.all()) {
+    await expect(img).toBeInViewport({ ratio: 1 });
+    await img.evaluate(async el => (el as HTMLImageElement).decode());
+  }
+  const first = SOMALIA_PICKS[0];
+  const opener = row.getByRole("button", { name: first.title });
+  await opener.click();
+  const preview = page.getByRole("dialog");
+  await expect(preview).toHaveAccessibleName(first.title);
+  await expect(preview.getByRole("img")).toHaveAttribute("src", first.image);
+  await page.keyboard.press("Escape");
+  await expect(opener).toBeFocused();
+  await row.getByRole("link", { name: "All products" }).click();
+  await expect(page).toHaveURL(/\/products\/?$/);
+  const grid = page.locator("#product-grid");
+  await expect(grid.locator("img")).toHaveCount(SOMALIA_PICKS.length);
+  await expect(grid.locator("img").first()).toBeInViewport();
+  await expect(page.getByRole("button", { name: "Show more products" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Switch language to Somali" }).click();
+  await expect(grid.locator("strong").first()).toHaveText(first.titleSo);
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.getByRole("navigation", { name: "Liiska guud" }).getByText("Hore").click();
+  await expect(photos.last()).toBeInViewport({ ratio: 1 });
+  await page.getByRole("navigation", { name: "Liiska guud" }).getByText("Alaabta").click();
+  await expect(grid.locator("img")).toHaveCount(SOMALIA_PICKS.length);
+});
+
 test("the shop browses all categories and hands the selected item to a quote", async ({ page }) => {
   const pick = SOMALIA_PICKS.at(-1)!;
   await page.setViewportSize({ width: 320, height: 720 });

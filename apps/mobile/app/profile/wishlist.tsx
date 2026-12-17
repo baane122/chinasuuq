@@ -15,7 +15,7 @@ import { useCartStore } from "@/store/cart";
 import { moqOrderRules } from "@/lib/moqIngest";
 import type { Product } from "@/types";
 import { SavedPicks, useSavedPicks } from "@/components/home/SavedPicks";
-import { illustrationFor } from "@/lib/somaliaPicks";
+import { ListingImage } from "@/components/product/ListingImage";
 import { SUPPORT_PHONE_DISPLAY, WHATSAPP_LINK } from "@/lib/constants";
 import { Linking } from "react-native";
 
@@ -188,11 +188,9 @@ function WishlistContent() {
         renderItem={({ item }) => (
           <View style={styles.itemCard}>
             <Pressable accessibilityRole="button" style={styles.itemMain} onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); router.push({ pathname: "/product/[id]", params: { id: String(item.id) } }); }}>
-              {item.images?.[0] || illustrationFor(item.title_english) ? (
-                <ExpoImage source={item.images?.[0] ? { uri: item.images[0] } : illustrationFor(item.title_english)} style={styles.itemImage} contentFit="cover" cachePolicy="memory-disk" transition={150} />
-              ) : (
+              <ListingImage product={item} style={styles.itemImage}>
                 <View style={[styles.itemImage, styles.itemImagePlaceholder]}><ShoppingCart size={24} color={COLORS.gray400} /></View>
-              )}
+              </ListingImage>
               <View style={{ flex: 1 }}>
                 <Text style={styles.itemName} numberOfLines={2}>{titleFor(item)}</Text>
                 <Text style={styles.itemPrice}>{priceLabel(item)}</Text>

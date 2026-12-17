@@ -1,6 +1,6 @@
-import { illustrationFor } from "@/lib/somaliaPicks";
+import { useListingImage } from "@/components/product/ListingImage";
 import { useAuthStore } from "@/store/auth";
-import React, { useCallback, useMemo, useRef, useState } from "react";
+import React, { useCallback, useMemo, useRef } from "react";
 import {
   View,
   Text,
@@ -47,12 +47,7 @@ export const ProductCard = React.memo(
     const addItem = useCartStore((s) => s.addItem);
     const { cnyPerUsd } = useFx();
 
-    const photos = product.images ?? [];
-    const thumb = photos[0] || null;
-    const [failedUri, setFailedUri] = useState<string | null>(null);
-    const thumbFailed = failedUri === thumb;
-    const showPhoto = thumb !== null && !thumbFailed;
-    const sample = showPhoto ? undefined : illustrationFor(product.title_english);
+    const { uri: thumb, sample, photoCount, onError } = useListingImage(product);
 
     // Title chain that finally includes Somali: in Somali mode the Somali
     // title wins, then English, then the original Chinese; in English mode
@@ -142,16 +137,16 @@ export const ProductCard = React.memo(
         onPressOut={endPress}
       >
         <View style={styles.photoBox}>
-          {showPhoto ? (
+          {thumb ? (
             <Image
               source={{ uri: thumb }}
               style={styles.image}
               contentFit="cover"
               transition={150}
               cachePolicy="memory-disk"
-              recyclingKey={thumb ?? `placeholder-${product.id}`}
+              recyclingKey={thumb}
               placeholder={COLORS.gray100}
-              onError={() => setFailedUri(thumb)}
+              onError={onError}
             />
           ) : sample ? (
             <Image source={sample} style={styles.image} contentFit="cover" recyclingKey={product.id} />
@@ -169,10 +164,10 @@ export const ProductCard = React.memo(
               <Text style={styles.stockBadgeText}>{locale === "so" ? "Sawir tusaale ah" : "Illustration"}</Text>
             </View>
           )}
-          {photos.length > 1 && (
+          {photoCount > 1 && (
             <View style={styles.imageCountPill}>
               <Images size={10} color={COLORS.white} />
-              <Text style={styles.imageCountText}>{photos.length}</Text>
+              <Text style={styles.imageCountText}>{photoCount}</Text>
             </View>
           )}
 

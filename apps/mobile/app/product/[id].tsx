@@ -1,6 +1,6 @@
 import { PickDetail } from "@/components/product/PickDetail";
 import { pickIndex } from "@/components/home/SavedPicks";
-import { illustrationFor } from "@/lib/somaliaPicks";
+import { listingMedia } from "@/lib/somaliaPicks";
 import { SITE_URL, WHATSAPP_LINK } from "@/lib/constants";
 import { quoteUrl } from "@/lib/pickCatalog";
 import { BackButton } from "@/components/ui/BackButton";
@@ -291,7 +291,7 @@ function ProductDetailScreenContent() {
     }
   };
 
-  const images = useMemo(() => product?.images ?? [], [product]);
+  const { photos: images, pick: reference } = useMemo(() => listingMedia(product ?? {}), [product]);
 
   // The yuan figure is the fact; derive USD from CNY at the live rate and keep
   // the stored snapshot only for CNY-less rows — matching ProductCard and the
@@ -454,7 +454,7 @@ function ProductDetailScreenContent() {
     );
   }
 
-  const sample = illustrationFor(product.title_english);
+  const sample = reference?.image;
   const orderable = usdPrice > 0 && product.stock_status !== "out_of_stock";
   const requestQuote = () => {
     const options = Object.entries(variantSelections).map(([key, value]) => key + ": " + value);
@@ -494,7 +494,7 @@ function ProductDetailScreenContent() {
       >
         <ScreenReveal>
           {images.length > 0 || product.video ? (
-            <ImageCarousel images={images} videoUrl={product.video ?? null} illustration={sample} />
+            <ImageCarousel key={product.id} images={images} videoUrl={product.video ?? null} illustration={sample} />
           ) : sample ? (
             <View style={styles.placeholderWrap}>
               <Image source={sample} style={styles.sample} contentFit="contain" />

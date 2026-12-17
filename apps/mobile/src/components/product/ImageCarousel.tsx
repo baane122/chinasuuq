@@ -155,7 +155,7 @@ export default function ImageCarousel({ images, videoUrl, illustration }: ImageC
                 activeOpacity={0.9}
                 onPress={() => openZoom(i)}
               >
-                {poster ? (
+                {poster && !failedPages.has(0) ? (
                   <Image
                     source={{ uri: poster }}
                     style={styles.image}
@@ -163,10 +163,11 @@ export default function ImageCarousel({ images, videoUrl, illustration }: ImageC
                     transition={150}
                     cachePolicy="memory-disk"
                     recyclingKey={poster}
+                    onError={() => markFailed(0)}
                     placeholder={COLORS.gray100}
                   />
                 ) : (
-                  <Image source={PLACEHOLDER} style={styles.image} contentFit="cover" />
+                  <Image source={illustration ?? PLACEHOLDER} style={styles.image} contentFit="cover" />
                 )}
                 <View style={styles.videoBadge}>
                   <Play size={16} color={COLORS.white} fill={COLORS.white} />

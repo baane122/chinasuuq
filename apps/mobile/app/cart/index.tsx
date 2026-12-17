@@ -204,7 +204,7 @@ export function CartScreenContent({ embedded = false }: { embedded?: boolean }) 
                 {groupLines.map(({ item, check, notes }) => (
                   <CartItem
                     key={item.id}
-                    image={item.product.images?.[0] || ""}
+                    product={item.product}
                     title={(locale === "so" && item.product.title_somali) || item.product.title_english || item.product.title_somali || t("common.item")}
                     variant={describeCartOptions(item) || ""}
                     quantity={item.quantity}
