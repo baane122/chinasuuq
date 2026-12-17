@@ -10,7 +10,7 @@ import {
   Alert,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { ArrowLeft, MessageCircle, Store } from "lucide-react-native";
+import { MessageCircle, Store } from "lucide-react-native";
 import { useRouter } from "expo-router";
 import * as Haptics from "expo-haptics";
 import { COLORS, SPACING, RADIUS, FONTS, whatsappOrderLink } from "@/lib/theme";
@@ -57,7 +57,7 @@ export default function CartScreen() {
   );
 }
 
-function CartScreenContent() {
+export function CartScreenContent({ embedded = false }: { embedded?: boolean }) {
   const router = useRouter();
   const user = useAuthStore((s) => s.user);
   const { t, locale } = useI18n();
@@ -155,17 +155,7 @@ function CartScreenContent() {
   const handleWhatsAppOrder = async () => {
     try {
       const url = whatsappOrderLink(whatsappMessage);
-      const supported = await Linking.canOpenURL(url);
-      if (supported) {
-        await Linking.openURL(url);
-      } else {
-        Alert.alert(
-          locale === "en" ? "WhatsApp not available" : "WhatsApp lama helin",
-          locale === "en"
-            ? "Please install WhatsApp to use this feature."
-            : "Fadlan rakib WhatsApp si aad u isticmaasho sifarkan."
-        );
-      }
+      await Linking.openURL(url);
     } catch {
       Alert.alert(
         locale === "en" ? "Error" : "Khalad",
@@ -175,13 +165,13 @@ function CartScreenContent() {
   };
 
   return (
-    <SafeAreaView style={styles.container} edges={["top"]}>
+    <SafeAreaView style={styles.container} edges={embedded ? [] : ["top", "bottom"]}>
       {/* Header */}
-      <ScreenHeader fallback="/(tabs)/home" action={
+      {!embedded && <ScreenHeader fallback="/(tabs)/home" action={
         <View style={styles.countBadge}>
           <Text style={styles.countText}>{items.reduce((n, line) => n + line.quantity, 0)} {t("cart.items")}</Text>
         </View>
-      }>{t("cart.title")}</ScreenHeader>
+      }>{t("cart.title")}</ScreenHeader>}
 
       {items.length === 0 ? (
         <EmptyCart />
@@ -199,7 +189,7 @@ function CartScreenContent() {
                   {marketCount}{" "}
                   {locale === "en"
                     ? "marketplaces combined · one cart, one checkout"
-                    : "suuqyo la isku daray · hal baaski, hal checkout"}
+                    : "suuqyo la isku daray · hal dambiil, hal lacag bixin"}
                 </Text>
               </View>
             )}
@@ -215,15 +205,15 @@ function CartScreenContent() {
                   <CartItem
                     key={item.id}
                     image={item.product.images?.[0] || ""}
-                    title={item.product.title_english}
-                    variant={describeCartOptions(item) || (locale === "en" ? "Default" : "Caadi")}
+                    title={(locale === "so" && item.product.title_somali) || item.product.title_english || item.product.title_somali || t("common.item")}
+                    variant={describeCartOptions(item) || ""}
                     quantity={item.quantity}
                     price={formatUSD(item.price_usd_estimated)}
                     warning={check.problems[0] ?? null}
                     fixLabel={
                       check.fixTo && check.fixTo !== item.quantity
                         ? locale === "so"
-                          ? `Waad ku qori ${check.fixTo}`
+                          ? `Ka dhig ${check.fixTo}`
                           : `Set ${check.fixTo}`
                         : null
                     }
@@ -246,7 +236,14 @@ function CartScreenContent() {
                     }}
                     onRemove={() => {
                       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-                      removeItem(item.id);
+                      Alert.alert(
+                        locale === "so" ? "Ka saar dambiisha?" : "Remove from cart?",
+                        (locale === "so" && item.product.title_somali) || item.product.title_english,
+                        [
+                          { text: t("common.cancel"), style: "cancel" },
+                          { text: t("common.delete"), style: "destructive", onPress: () => removeItem(item.id) },
+                        ]
+                      );
                     }}
                   />
                 ))}
@@ -261,8 +258,8 @@ function CartScreenContent() {
               <View style={styles.reviewStrip}>
                 <Text style={styles.reviewStripText}>
                   {locale === "en"
-                    ? `${blockedLines} ${blockedLines === 1 ? "line is" : "lines are"} below the supplier minimum — raise the quantities marked above`
-                    : `${blockedLines} ${blockedLines === 1 ? "khad" : "khadad"} ayaa ka hooseeya tirada ugu yar — kordhi tirada la calaamadeeyay`}
+                    ? `${blockedLines} ${blockedLines === 1 ? "item needs" : "items need"} a quantity change. Check the highlighted items.`
+                    : `Tirada ${blockedLines} shay ayaa u baahan in wax laga beddelo. Hubi kuwa la calaamadeeyay.`}
                 </Text>
               </View>
             )}
@@ -273,7 +270,10 @@ function CartScreenContent() {
             </View>
 
             <TouchableOpacity
-              style={styles.checkoutBtn}
+              accessibilityRole="button"
+              accessibilityState={{ disabled: blockedLines > 0 }}
+              disabled={blockedLines > 0}
+              style={[styles.checkoutBtn, blockedLines > 0 && { backgroundColor: COLORS.gray200 }]}
               onPress={() => {
                 Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
                 router.push("/cart/checkout");
@@ -284,6 +284,7 @@ function CartScreenContent() {
             </TouchableOpacity>
 
             <TouchableOpacity
+              accessibilityRole="button"
               style={styles.whatsappBtn}
               onPress={handleWhatsAppOrder}
               activeOpacity={0.8}
@@ -300,19 +301,8 @@ function CartScreenContent() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.warmWhite },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingHorizontal: SPACING.lg,
-    paddingVertical: SPACING.md,
-    backgroundColor: COLORS.white,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.border,
-  },
-  headerBtn: { width: 44, height: 44, justifyContent: "center", alignItems: "center" },
-  headerTitle: { flex: 1, fontSize: 18, fontFamily: FONTS.bold, color: COLORS.black, textAlign: "center" },
   countBadge: { backgroundColor: COLORS.softOrange, paddingHorizontal: SPACING.md, paddingVertical: 4, borderRadius: RADIUS.pill },
-  countText: { fontSize: 13, fontFamily: FONTS.semibold, color: COLORS.primary },
+  countText: { fontSize: 13, fontFamily: FONTS.semibold, color: "#A03604" },
   list: { padding: SPACING.lg },
   multiStrip: {
     flexDirection: "row",
@@ -324,7 +314,7 @@ const styles = StyleSheet.create({
     paddingVertical: SPACING.sm,
     marginBottom: SPACING.md,
   },
-  multiText: { fontSize: 12, fontFamily: FONTS.semibold, color: COLORS.primaryDark, flex: 1 },
+  multiText: { fontSize: 12, fontFamily: FONTS.semibold, color: "#A03604", flex: 1 },
   group: { marginBottom: SPACING.md },
   groupHeader: { flexDirection: "row", alignItems: "center", marginBottom: SPACING.sm, paddingHorizontal: SPACING.xs },
   groupDot: { width: 8, height: 8, borderRadius: 4, marginRight: SPACING.sm },
@@ -332,7 +322,7 @@ const styles = StyleSheet.create({
   groupCount: { fontSize: 12, fontFamily: FONTS.semibold, color: COLORS.textMuted },
   bottomSection: {
     padding: SPACING.lg,
-    paddingBottom: SPACING.xxl,
+    paddingBottom: SPACING.md,
     backgroundColor: COLORS.white,
     borderTopWidth: 1,
     borderTopColor: COLORS.border,
@@ -352,10 +342,10 @@ const styles = StyleSheet.create({
     paddingVertical: SPACING.sm,
     marginBottom: SPACING.sm,
   },
-  reviewStripText: { fontSize: 12, fontFamily: FONTS.semibold, color: COLORS.warning },
-  checkoutBtn: { height: 50, borderRadius: RADIUS.lg, backgroundColor: COLORS.primary, justifyContent: "center", alignItems: "center", marginBottom: SPACING.sm },
-  checkoutText: { fontSize: 16, fontFamily: FONTS.bold, color: COLORS.white },
-  whatsappBtn: { height: 48, borderRadius: RADIUS.lg, backgroundColor: COLORS.darkSurface, flexDirection: "row", justifyContent: "center", alignItems: "center", gap: SPACING.sm },
-  whatsappText: { fontSize: 15, fontFamily: FONTS.semibold, color: COLORS.white },
+  reviewStripText: { fontSize: 12, fontFamily: FONTS.semibold, color: "#774009" },
+  checkoutBtn: { minHeight: 50, padding: 10, borderRadius: RADIUS.lg, backgroundColor: COLORS.primary, justifyContent: "center", alignItems: "center", marginBottom: SPACING.sm },
+  checkoutText: { fontSize: 16, textAlign: "center", fontFamily: FONTS.bold, color: COLORS.black },
+  whatsappBtn: { minHeight: 48, padding: 10, borderRadius: RADIUS.lg, backgroundColor: COLORS.darkSurface, flexDirection: "row", justifyContent: "center", alignItems: "center", gap: SPACING.sm },
+  whatsappText: { textAlign: "center", flexShrink: 1, fontSize: 15, fontFamily: FONTS.semibold, color: COLORS.white },
   bottomSpacer: { height: 20 },
 });

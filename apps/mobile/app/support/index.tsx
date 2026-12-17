@@ -13,7 +13,7 @@ import {
   ActivityIndicator,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import {
   MessageCircle,
   HelpCircle,
@@ -82,7 +82,9 @@ export default function SupportScreen() {
   const router = useRouter();
   const authUser = useAuthStore((s) => s.user);
 
-  const [subject, setSubject] = useState("");
+  const { topic } = useLocalSearchParams<{ topic?: string }>();
+  const [subject, setSubject] = useState(topic === "return"
+    ? (locale === "so" ? "Codsiga soo celinta alaabta" : "Request a return") : "");
   const [message, setMessage] = useState("");
   const [submitting, setSubmitting] = useState(false);
 

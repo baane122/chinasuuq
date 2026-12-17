@@ -119,7 +119,7 @@ export default function StaffMarketplacesScreen() {
     return (
       <SafeAreaView style={styles.container} edges={["top"]}>
         <View style={styles.header}>
-          <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
+          <TouchableOpacity onPress={() => router.canGoBack() ? router.back() : router.replace("/(tabs)/home")} style={styles.backButton}>
             <ArrowLeft size={20} color="#111111" />
           </TouchableOpacity>
           <Text style={styles.title}>{tt("Staff Marketplaces", "Suuqyada Shaqaalaha")}</Text>
@@ -149,7 +149,7 @@ export default function StaffMarketplacesScreen() {
     return (
       <SafeAreaView style={styles.container} edges={["top"]}>
         <View style={styles.header}>
-          <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
+          <TouchableOpacity onPress={() => router.canGoBack() ? router.back() : router.replace("/(tabs)/home")} style={styles.backButton}>
             <ArrowLeft size={20} color="#111111" />
           </TouchableOpacity>
           <Text style={styles.title}>{tt("Staff Marketplaces", "Suuqyada Shaqaalaha")}</Text>
@@ -179,7 +179,7 @@ export default function StaffMarketplacesScreen() {
     <SafeAreaView style={styles.container} edges={["top"]}>
       {/* Header */}
       <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
+        <TouchableOpacity onPress={() => router.canGoBack() ? router.back() : router.replace("/(tabs)/home")} style={styles.backButton}>
           <ArrowLeft size={20} color="#111111" />
         </TouchableOpacity>
         <Text style={styles.title}>{tt("Staff Marketplaces", "Suuqyada Shaqaalaha")}</Text>

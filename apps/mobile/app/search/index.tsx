@@ -11,6 +11,7 @@ import {
   StyleSheet,
   KeyboardAvoidingView,
   Platform,
+  Keyboard,
   ActivityIndicator,
 } from "react-native";
 import {
@@ -25,6 +26,7 @@ import { COLORS, SPACING, RADIUS, FONTS } from "@/lib/theme";
 import { useRouter, useLocalSearchParams } from "expo-router";
 import * as Haptics from "expo-haptics";
 import { getProductsResult } from "@/db";
+import { PickCard, pickIndex, useSavedPicks } from "@/components/home/SavedPicks";
 import { ProductCard } from "@/components/home/ProductCard";
 import { CategoryChips } from "@/components/home/CategoryChips";
 import { useBrowseCategories } from "@/components/home/useBrowseCategories";
@@ -67,7 +69,7 @@ const matchTargetCache = new WeakMap<Product, string>();
 function matchTarget(p: Product): string {
   let target = matchTargetCache.get(p);
   if (target === undefined) {
-    target = `${p.title_english} ${p.title_original} ${p.title_somali}`.toLowerCase();
+    target = [p.title_english, p.title_original, p.title_somali, p.category, p.marketplace].join(" ").toLowerCase();
     matchTargetCache.set(p, target);
   }
   return target;
@@ -96,7 +98,12 @@ export default function SearchScreen() {
 
 function SearchScreenContent() {
   const router = useRouter();
-  const params = useLocalSearchParams<{ marketplace?: string; q?: string }>();
+  const params = useLocalSearchParams<{ marketplace?: string; q?: string; tab?: string; category?: string }>();
+  const saved = useSavedPicks();
+  const initialTab = params.marketplace || params.tab === "catalog" ? "catalog" : params.tab === "picks" ? "picks" : null;
+  const initialCategory = pickIndex.categories.some(c => c.id === params.category) ? params.category! : "all";
+  const [scope, setScope] = useState<"picks" | "catalog" | null>(initialTab);
+  const [pickCategory, setPickCategory] = useState(initialCategory);
   const { t, locale } = useI18n();
 
   const [focused, setFocused] = useState(false);
@@ -157,7 +164,9 @@ function SearchScreenContent() {
     if (params.q != null) {
       setQuery(params.q);
     }
-  }, [params.marketplace, params.q]);
+    setScope(initialTab);
+    setPickCategory(initialCategory);
+  }, [params.marketplace, params.q, initialTab, initialCategory]);
 
   useEffect(() => {
     const id = setTimeout(() => setDebouncedQuery(query), 250);
@@ -191,8 +200,12 @@ function SearchScreenContent() {
     );
     const price = (product: Product) => product.price_cny_min > 0 && cnyPerUsd > 0
       ? product.price_cny_min / cnyPerUsd : product.price_usd_estimated;
-    // Sort
     list.sort((a, b) => {
+      // Unquoted products have no comparable price. Keep them last on both sorts.
+      if (sort === "price-asc" || sort === "price-desc") {
+        if (!(price(a) > 0)) return price(b) > 0 ? 1 : 0;
+        if (!(price(b) > 0)) return -1;
+      }
       switch (sort) {
         case "price-asc":
           return price(a) - price(b);
@@ -209,6 +222,16 @@ function SearchScreenContent() {
     return list;
   }, [products, queryTokens, marketplaceFilter, categoryFilter, allSelected, sort, browse.categories, cnyPerUsd]);
 
+  // Device picks are available even when the inventory endpoint is offline.
+  // Keep a deliberate tab choice stable as the customer refines their query.
+  const picks = useMemo(() => pickIndex.search(debouncedQuery, pickCategory), [debouncedQuery, pickCategory]);
+  const showPicks = pickIndex.categories.length > 0 &&
+    (scope === "picks" || (scope === null && (picks.length > 0 || loadFailed)));
+  const chooseTab = (tab: "picks" | "catalog") => {
+    setScope(tab);
+    setShowSort(false);
+    Keyboard.dismiss();
+  };
   const pickSort = (key: SortKey) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     setSort(key);
@@ -217,7 +240,6 @@ function SearchScreenContent() {
 
   /* ── AI Smart Search ─────────────────────────────────────────── */
   const [aiState, setAiState] = useState<"idle" | "loading" | "done" | "failed">("idle");
-  const [aiPicks, setAiPicks] = useState<Record<string, string>>({});
   const [aiOrder, setAiOrder] = useState<string[]>([]);
   // Bumped whenever the search context changes so a slow ai-chat reply for an
   // old query can never reorder (or "fail") the results the user is looking at
@@ -241,12 +263,9 @@ function SearchScreenContent() {
     const ranked = await Promise.race([
       aiRankProducts(debouncedQuery.trim(), compact),
       new Promise<null>((resolve) => setTimeout(() => resolve(null), 8_000)),
-    ]);
+    ]).catch(() => null);
     if (gen !== aiGenRef.current) return;
-    if (ranked) {
-      const reasons: Record<string, string> = {};
-      ranked.forEach((r) => { reasons[r.id] = r.reason; });
-      setAiPicks(reasons);
+    if (ranked?.length) {
       setAiOrder(ranked.map((r) => r.id));
       setAiState("done");
     } else {
@@ -257,7 +276,6 @@ function SearchScreenContent() {
   const clearAi = () => {
     aiGenRef.current++;
     setAiState("idle");
-    setAiPicks({});
     setAiOrder([]);
   };
 
@@ -267,7 +285,6 @@ function SearchScreenContent() {
   useEffect(() => {
     aiGenRef.current++;
     setAiState("idle");
-    setAiPicks({});
     setAiOrder([]);
   }, [debouncedQuery, sort, categoryFilter, marketplaceFilter]);
 
@@ -350,7 +367,7 @@ function SearchScreenContent() {
               placeholderTextColor={COLORS.gray400}
               value={query}
               onChangeText={setQuery}
-              autoFocus={!params.q && !params.marketplace}
+              autoFocus={!params.q && !params.marketplace && !params.tab}
               returnKeyType="search"
               autoCorrect={false}
               accessibilityLabel={t("common.search")}
@@ -367,11 +384,12 @@ function SearchScreenContent() {
             )}
           </View>
 
-          <TouchableOpacity
+          {!showPicks && <TouchableOpacity
             style={[styles.filterBtn, showSort && styles.filterBtnActive]}
             activeOpacity={0.7}
             onPress={() => {
               Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+              Keyboard.dismiss();
               setShowSort((v) => !v);
             }}
             accessibilityRole="button"
@@ -379,11 +397,64 @@ function SearchScreenContent() {
             accessibilityState={{ expanded: showSort }}
           >
             <ArrowUpDown size={20} color={showSort ? COLORS.white : COLORS.black} />
-          </TouchableOpacity>
+          </TouchableOpacity>}
         </View>
 
-        {/* Loading */}
-        {loading ? (
+        {pickIndex.categories.length > 0 && <View style={styles.tabs}>
+          <TouchableOpacity accessibilityRole="tab" accessibilityState={{ selected: showPicks }}
+            style={[styles.tab, showPicks && styles.activeTab]} onPress={() => chooseTab("picks")}>
+            <Text numberOfLines={1} style={[styles.tabText, showPicks && styles.activeTabText]}>
+              {so ? "Xulashada" : "Top picks"} · {picks.length}
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity accessibilityRole="tab" accessibilityState={{ selected: !showPicks }}
+            style={[styles.tab, !showPicks && styles.activeTab]} onPress={() => chooseTab("catalog")}>
+            <Text numberOfLines={1} style={[styles.tabText, !showPicks && styles.activeTabText]}>
+              {so ? "Kataloogga" : "Catalog"}{loading ? " …" : loadFailed ? "" : " · " + filteredProducts.length}
+            </Text>
+          </TouchableOpacity>
+        </View>}
+
+        {showPicks ? <>
+          <View>
+            <ScrollView horizontal keyboardShouldPersistTaps="handled" showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.filterContent}>
+              {[{id: "all", nameEn: "All", nameSo: "Dhammaan"},
+                ...pickIndex.categories.filter(c => c.id === initialCategory),
+                ...pickIndex.categories.filter(c => c.id !== initialCategory)].map(c => (
+                <TouchableOpacity key={c.id} accessibilityRole="button"
+                  accessibilityState={{ selected: pickCategory === c.id }}
+                  style={[styles.chip, pickCategory === c.id && styles.chipActive]}
+                  onPress={() => { Keyboard.dismiss(); setPickCategory(c.id); setScope("picks"); }}>
+                  <Text style={[styles.chipText, pickCategory === c.id && styles.chipTextActive]}>
+                    {so ? c.nameSo : c.nameEn}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+          </View>
+          <FlatList
+            key={pickCategory + ":" + debouncedQuery}
+            numColumns={2} data={picks} keyExtractor={p => p.id}
+            columnWrapperStyle={styles.pickRow}
+            contentContainerStyle={styles.pickGrid}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
+            initialNumToRender={4} maxToRenderPerBatch={4} windowSize={5}
+            showsVerticalScrollIndicator={false}
+            renderItem={({item}) => <View style={styles.pick}><PickCard item={item} saved={saved} /></View>}
+            ListEmptyComponent={
+              <View style={styles.emptyState}>
+                <Text style={styles.emptyTitle}>{t("search.noProducts")}</Text>
+                <TouchableOpacity style={styles.retry} accessibilityRole="button"
+                  onPress={() => { setPickCategory("all"); setQuery(""); setDebouncedQuery(""); }}>
+                  <Text style={styles.retryLabel}>{so ? "Eeg dhammaan" : "Browse all picks"}</Text>
+                </TouchableOpacity>
+                {marketChoices}
+              </View>
+            }
+          />
+        </> : loading ? (
           <LoadingSpinner fullScreen />
         ) : (
           <>
@@ -391,6 +462,7 @@ function SearchScreenContent() {
             <View>
               {marketplaces.length > 0 && <ScrollView
                 horizontal
+                keyboardShouldPersistTaps="handled"
                 showsHorizontalScrollIndicator={false}
                 contentContainerStyle={styles.filterContent}
               >
@@ -497,6 +569,11 @@ function SearchScreenContent() {
               )}
             </View>}
 
+            {aiState === "failed" && (
+              <Text accessibilityLiveRegion="polite" style={styles.rankError}>{so
+                ? "Kala horumarintu ma shaqayn. Natiijooyinkii caadiga ahaa ayaa muuqda."
+                : "Smart sorting unavailable. Showing the regular results."}</Text>
+            )}
             {loadFailed ? (
               <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.emptyState}>
                 <Image source={require("../../assets/icons/offline.webp")} style={styles.emptyImg} contentFit="contain" />
@@ -543,11 +620,21 @@ function SearchScreenContent() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.warmWhite },
-  keyboardView: { flex: 1 },
+  keyboardView: { flex: 1, width: "100%", maxWidth: 760, alignSelf: "center" },
+  tabs: { flexDirection: "row", marginHorizontal: 16, marginBottom: 14, borderBottomWidth: 1, borderColor: COLORS.border },
+  tab: { flex: 1, minHeight: 44, borderBottomWidth: 3, borderColor: "transparent", alignItems: "center", justifyContent: "center" },
+  activeTab: { borderColor: COLORS.primary },
+  tabText: { fontSize: 14, fontFamily: FONTS.medium, color: COLORS.gray600 },
+  activeTabText: { fontFamily: FONTS.bold, color: COLORS.black },
+  pickGrid: { paddingHorizontal: 16, paddingBottom: 36 },
+  pickRow: { justifyContent: "space-between", marginTop: 12 },
+  pick: { width: "48%" },
+  rankError: { fontSize: 13, fontFamily: FONTS.medium, paddingHorizontal: 16, marginBottom: 8, color: COLORS.gray700 },
   searchRow: {
     flexDirection: "row",
     alignItems: "center",
     padding: SPACING.lg,
+    paddingBottom: SPACING.sm,
     gap: SPACING.md,
   },
   searchInput: {
@@ -583,6 +670,7 @@ const styles = StyleSheet.create({
   retryLabel: { color: COLORS.black, fontFamily: FONTS.semibold, fontSize: 14 },
   filterContent: { paddingHorizontal: SPACING.lg, gap: SPACING.sm, paddingBottom: SPACING.sm },
   chip: {
+    justifyContent: "center", minHeight: 44,
     paddingHorizontal: SPACING.lg,
     paddingVertical: SPACING.sm,
     borderRadius: RADIUS.pill,

@@ -1,5 +1,6 @@
 import Hero from "@/components/landing/Hero";
 import Marketplaces from "@/components/landing/Marketplaces";
+import TopPicks from "@/components/landing/TopPicks";
 import HowItWorks from "@/components/landing/HowItWorks";
 import Shipping from "@/components/landing/Shipping";
 import AppDownload from "@/components/landing/AppDownload";
@@ -10,6 +11,7 @@ export default function LandingPage() {
     <>
       <Hero />
       <Marketplaces />
+      <TopPicks />
       <HowItWorks />
       <Shipping />
       <Help />

@@ -24,8 +24,8 @@ export function BackButton({ fallback = "/(tabs)/home", disabled = false, onPres
 
 const styles = StyleSheet.create({
   button: {
-    width: 44, height: 44, flexShrink: 0, borderRadius: RADIUS.lg, alignItems: "center",
-    justifyContent: "center", borderColor: COLORS.border, borderWidth: 1, backgroundColor: COLORS.warmWhite,
+    width: 44, height: 44, flexShrink: 0, borderRadius: RADIUS.pill, alignItems: "center",
+    justifyContent: "center", borderColor: COLORS.border, borderWidth: 1, backgroundColor: COLORS.white,
   },
   pressed: { backgroundColor: COLORS.softOrange, borderColor: COLORS.primaryLight },
   disabled: { opacity: 0.5 },

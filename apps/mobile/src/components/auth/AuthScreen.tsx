@@ -83,7 +83,7 @@ interface AuthHeadingProps {
 export function AuthHeading({ title, subtitle }: AuthHeadingProps) {
   return (
     <View style={styles.headingWrap}>
-      <Text style={styles.headingTitle}>{title}</Text>
+      <Text accessibilityRole="header" style={styles.headingTitle}>{title}</Text>
       {subtitle ? <Text style={styles.headingSubtitle}>{subtitle}</Text> : null}
     </View>
   );
@@ -245,19 +245,19 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.xl,
     padding: SPACING.lg,
     borderWidth: 1,
-    borderColor: COLORS.gray100,
+    borderColor: COLORS.border,
     shadowColor: COLORS.black,
     shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.04,
-    shadowRadius: 24,
-    elevation: 4,
+    shadowOpacity: 0.035,
+    shadowRadius: 14,
+    elevation: 2,
   },
 
   headingWrap: {
     marginBottom: SPACING.xl,
   },
   headingTitle: {
-    fontSize: 22,
+    fontSize: 24,
     fontFamily: FONTS.bold,
     color: COLORS.black,
     marginBottom: SPACING.xs,
@@ -304,10 +304,11 @@ const styles = StyleSheet.create({
   trustText: {
     fontSize: 12,
     fontFamily: FONTS.medium,
-    color: COLORS.textMuted,
+    color: COLORS.textSecondary,
   },
 
   linkRow: {
+    flexWrap: "wrap",
     flexDirection: "row",
     justifyContent: "center",
     alignItems: "center",
@@ -322,7 +323,7 @@ const styles = StyleSheet.create({
   linkRowAction: {
     fontSize: 14,
     fontFamily: FONTS.semibold,
-    color: COLORS.primary,
+    color: "#A03604",
     marginLeft: SPACING.xs,
   },
 });

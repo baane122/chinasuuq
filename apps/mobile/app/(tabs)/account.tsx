@@ -1,3 +1,4 @@
+import { useSavedPicks } from "@/components/home/SavedPicks";
 import { expo as appConfig } from "../../app.json";
 import React, { useCallback, useState } from "react";
 import { View, Text, StyleSheet, ScrollView, Pressable, Alert, ActivityIndicator } from "react-native";
@@ -44,6 +45,7 @@ type MenuItem = {
 };
 
 export default function AccountScreen() {
+  const saved = useSavedPicks();
   const { t, locale } = useI18n();
   const router = useRouter();
   const user = useAuthStore((s) => s.user);
@@ -74,7 +76,7 @@ export default function AccountScreen() {
   // object during session hydration. Without this, a guest sees a crash when
   // account.tsx tries to read `user.id` before the real session is loaded.
   const safeUser = user ?? null;
-  const displayName = safeUser?.full_name || "Guest User";
+  const displayName = safeUser?.full_name?.trim() || user?.email?.split("@")[0] || (locale === "so" ? "Akoonkayga" : "My account");
   const displayEmail = user?.email || "";
   const displayLocation = user?.city || "Somalia";
 
@@ -128,7 +130,7 @@ export default function AccountScreen() {
       id: "payments",
       icon: <CreditCard size={20} color={COLORS.primary} />,
       label: locale === "en" ? "Payment Methods" : "Hababka Lacag Bixinta",
-      subtitle: "ZAAD, Edahab, EVC Plus & more",
+      subtitle: so ? "ZAAD, eDahab, EVC Plus iyo kuwo kale" : "ZAAD, eDahab, EVC Plus & more",
       route: "/profile/payment-methods",
     },
     {
@@ -136,7 +138,7 @@ export default function AccountScreen() {
       icon: <ShoppingBag size={20} color={COLORS.primary} />,
       label: t("profile.myOrders"),
       subtitle: user?.id && orderCount
-        ? locale === "en" ? `${orderCount} order(s)` : `${orderCount} dalab`
+        ? locale === "en" ? `${orderCount} ${orderCount === 1 ? "order" : "orders"}` : `${orderCount} dalab`
         : locale === "en" ? "Track & manage orders" : "Raadso oo maamul dalabka",
       route: "/profile/order-history",
     },
@@ -144,7 +146,9 @@ export default function AccountScreen() {
       id: "wishlist",
       icon: <Heart size={20} color={COLORS.primary} />,
       label: locale === "en" ? "Wishlist" : "Liiska Rabitaanka",
-      subtitle: locale === "en" ? "Products you've saved" : "Alaabta aad kaydsay",
+      subtitle: !user && saved.items.length
+        ? (locale === "en" ? `${saved.items.length} saved on this device` : `${saved.items.length} ku kaydsan qalabkan`)
+        : locale === "en" ? "Products you've saved" : "Alaabta aad kaydsay",
       route: "/profile/wishlist",
     },
     {
@@ -260,7 +264,7 @@ export default function AccountScreen() {
                     : "Soo gal si aad u kaydiso dalabyada iyo cinwaanada."}
                 </Text>
               </View>
-              <Pressable
+              <Pressable accessibilityRole="button"
                 style={({ pressed }) => [styles.signInBtn, pressed && { opacity: 0.8 }]}
                 onPress={() => {
                   Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
@@ -301,7 +305,7 @@ export default function AccountScreen() {
               </Pressable>
               <View style={styles.statDivider} />
               <Pressable accessibilityRole="button" onPress={() => router.push("/profile/wishlist")} style={styles.statItem}>
-                <Text style={styles.statValue}>{favoritesCount ?? "—"}</Text>
+                <Text style={styles.statValue}>{favoritesCount == null ? "—" : favoritesCount + saved.items.length}</Text>
                 <Text style={styles.statLabel}>{locale === "en" ? "Saved" : "Kaydka"}</Text>
               </Pressable>
             </View>
@@ -418,6 +422,7 @@ const styles = StyleSheet.create({
     elevation: 6,
   },
   guestRow: {
+    flexWrap: "wrap",
     flexDirection: "row",
     alignItems: "center",
     gap: 14,
@@ -430,7 +435,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  guestInfo: { flex: 1 },
+  guestInfo: { flex: 1, minWidth: 140 },
   guestTitle: {
     fontSize: 17,
     fontFamily: FONTS.bold,
@@ -476,6 +481,7 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   displayEmail: {
+    flexShrink: 1,
     fontSize: 13,
     fontFamily: FONTS.regular,
     color: "rgba(255,255,255,0.6)",

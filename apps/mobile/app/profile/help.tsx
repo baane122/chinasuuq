@@ -116,12 +116,12 @@ export default function HelpScreen() {
 
   const openPhone = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    Linking.openURL(`tel:${SUPPORT_PHONE_E164}`).catch(() => {});
+    Linking.openURL(`tel:${SUPPORT_PHONE_E164}`).catch(() => Alert.alert(locale === "so" ? "Telefoonka lama furi karo" : "Unable to open the phone app", SUPPORT_PHONE_DISPLAY));
   };
 
   const openEmail = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    Linking.openURL(`mailto:${SUPPORT_EMAIL}`).catch(() => {});
+    Linking.openURL(`mailto:${SUPPORT_EMAIL}`).catch(() => Alert.alert(locale === "so" ? "Iimaylka lama furi karo" : "Unable to open your email app", SUPPORT_EMAIL));
   };
 
   return (

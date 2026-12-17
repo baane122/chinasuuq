@@ -1,6 +1,5 @@
 "use client";
 import { useState, useMemo, useCallback, ReactNode } from "react";
-import { motion, AnimatePresence } from "framer-motion";
 import {
   Search,
   Download,
@@ -19,6 +18,7 @@ export interface Column<T> {
   render?: (row: T, index: number) => ReactNode;
   className?: string;
   sortable?: boolean;
+  sortValue?: (row: T) => string | number;
   hideOnMobile?: boolean;
   /** true = never offered for hiding (e.g. the row's identifying column). */
   fixed?: boolean;
@@ -70,6 +70,7 @@ export function DataTable<T extends { id: string }>({
     [columns, hiddenKeys]
   );
 
+  const sortValue = visibleColumns.find((col) => col.key === sortKey)?.sortValue;
   const filtered = useMemo(() => {
     let rows = data;
     if (searchValue && searchKeys?.length) {
@@ -83,14 +84,14 @@ export function DataTable<T extends { id: string }>({
     }
     if (sortKey) {
       rows = [...rows].sort((a, b) => {
-        const av = (a as Record<string, unknown>)[sortKey];
-        const bv = (b as Record<string, unknown>)[sortKey];
+        const av = sortValue ? sortValue(a) : (a as Record<string, unknown>)[sortKey];
+        const bv = sortValue ? sortValue(b) : (b as Record<string, unknown>)[sortKey];
         const cmp = typeof av === "number" && typeof bv === "number" ? av - bv : String(av ?? "").localeCompare(String(bv ?? ""));
         return sortDir === "asc" ? cmp : -cmp;
       });
     }
     return rows;
-  }, [data, searchValue, searchKeys, sortKey, sortDir]);
+  }, [data, searchValue, searchKeys, sortKey, sortDir, sortValue]);
 
   /* ─── Pagination ───────────────────────────────────────────────
    * Purely client-side: it slices `filtered` so sorting, column prefs and the
@@ -127,7 +128,7 @@ export function DataTable<T extends { id: string }>({
   const pad = density === "compact" ? "px-3 py-1.5" : "px-4 py-3";
 
   return (
-    <div className="admin-card overflow-hidden">
+    <div className="admin-card desk-table">
       {/* Toolbar */}
       <div className="flex flex-col gap-3 border-b border-[var(--admin-border)] p-3.5 sm:flex-row sm:items-center sm:justify-between">
         <div hidden={hideSearch} className="relative max-w-xs flex-1">
@@ -146,6 +147,7 @@ export function DataTable<T extends { id: string }>({
           <button
             onClick={handleExport}
             className="admin-btn-outline h-9 px-3 text-[12.5px]"
+            aria-label="Export the filtered rows to CSV"
             title="Export the filtered rows to CSV"
           >
             <Download className="h-3.5 w-3.5" />
@@ -196,13 +198,9 @@ export function DataTable<T extends { id: string }>({
             </tr>
           </thead>
           <tbody className="divide-y divide-[var(--admin-border)]">
-            <AnimatePresence initial={false}>
               {paged.map((row, i) => (
-                <motion.tr
+                <tr
                   key={row.id}
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  transition={{ delay: Math.min(i * 0.012, 0.22), duration: 0.2 }}
                   onClick={(event) => {
                     if (!(event.target as Element).closest("button, a, input, select, textarea, label")) onRowClick?.(row);
                   }}
@@ -228,9 +226,8 @@ export function DataTable<T extends { id: string }>({
                       {col.render ? col.render(row, i) : String((row as Record<string, unknown>)[col.key] ?? "")}
                     </td>
                   ))}
-                </motion.tr>
+                </tr>
               ))}
-            </AnimatePresence>
           </tbody>
         </table>
       </div>

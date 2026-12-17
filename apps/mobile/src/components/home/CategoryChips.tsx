@@ -117,6 +117,7 @@ export function CategoryChips({
   return (
     <ScrollView
       horizontal
+      keyboardShouldPersistTaps="handled"
       showsHorizontalScrollIndicator={false}
       decelerationRate="fast"
       contentContainerStyle={styles.container}

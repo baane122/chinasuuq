@@ -9,6 +9,7 @@ import { useI18n } from "@/lib/i18n";
 
 const sections = [
   { id: "home", en: "Home", so: "Hore" },
+  { id: "products", en: "Products", so: "Alaabta" },
   { id: "how-it-works", en: "How it works", so: "Sida ay u shaqayso" },
   { id: "shipping", en: "Shipping", so: "Rarka" },
   { id: "help", en: "Help", so: "Caawimaad" },
@@ -63,7 +64,7 @@ export default function Header() {
   }, [open]);
 
   const links = sections.map((section) => (
-    <Link key={section.id} href={section.id === "home" ? "/" : "/#" + section.id}
+    <Link key={section.id} href={section.id === "home" && path ? "/" : "/#" + section.id}
       aria-current={(path ? path === "/" + section.id : current === section.id) ? "location" : undefined}
       onClick={close}>
       {section[locale]}

@@ -31,13 +31,15 @@ import {
 import * as Haptics from "expo-haptics";
 import { Linking } from "react-native";
 import { COLORS, SPACING, RADIUS, FONTS, WHATSAPP_LINK, whatsappOrderLink } from "@/lib/theme";
-import { ORDER_STATUS_LABELS, PAYMENT_METHOD_LABELS } from "@/lib/constants";
+import { PAYMENT_METHOD_LABELS } from "@/lib/constants";
 import { useI18n } from "@/lib/i18n";
 import { getOrderById, updateOrderStatus } from "@/db/index";
 import type { LocalOrder, OrderLookupState } from "@/db/index";
 import { useAuthStore } from "@/store/auth";
 import { supabase } from "@/lib/supabase";
-import { Timeline, TimelineEvent } from "@/components/orders/Timeline";
+import { buildOrderProgress, paymentLabel } from "@/lib/orderProgress";
+import { Image } from "expo-image";
+import { Timeline } from "@/components/orders/Timeline";
 import { StatusBadge } from "@/components/orders/StatusBadge";
 import { RouteErrorBoundary } from "@/components/ui/ErrorBoundary";
 
@@ -45,65 +47,6 @@ import { RouteErrorBoundary } from "@/components/ui/ErrorBoundary";
  *  production row to check ownership against; anything that looks like a
  *  uuid must be verified against orders.user_id before it is rendered. */
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-/** The fulfillment ladder in the same order as the live order_status enum.
- *  A stage counts as done only when the order's real status has reached it. */
-const STAGE_ORDER = [
-  "pending",
-  "confirmed",
-  "purchasing",
-  "purchased",
-  "in_transit_china",
-  "warehouse",
-  "inspection",
-  "consolidated",
-  "shipped",
-  "in_transit",
-  "arrived_somalia",
-  "customs",
-  "ready_for_pickup",
-  "out_for_delivery",
-  "delivered",
-];
-
-/** Build timeline events from the order's status field. Completed steps derive
- *  ONLY from the real status; every future step stays pending. (The old version
- *  hardcoded "Purchase Confirmed" and "Purchased" as done, so a brand-new
- *  pending order claimed to be already purchased.) */
-function buildTimeline(order: LocalOrder): TimelineEvent[] {
-  const status = order.status.toLowerCase();
-  const statusIdx = STAGE_ORDER.indexOf(status);
-  const reached = (min: string) =>
-    statusIdx >= 0 && statusIdx >= STAGE_ORDER.indexOf(min);
-
-  const stages: { status: string; location: string; done: boolean }[] = [
-    // The order row itself is the receipt for this event — always real.
-    { status: "Purchase Confirmed", location: "Online", done: true },
-    { status: "Purchased", location: "1688 Platform", done: reached("purchased") },
-    { status: "Arrived at Warehouse", location: "Guangzhou Warehouse", done: reached("in_transit_china") },
-    { status: "Quality Inspection", location: "Guangzhou Warehouse", done: reached("warehouse") },
-    { status: "Consolidated", location: "Guangzhou, China", done: reached("consolidated") },
-    { status: "Shipped", location: "Guangzhou, China", done: reached("shipped") },
-    { status: "In Transit", location: "Hong Kong", done: reached("in_transit") },
-    { status: "Arrived at Destination", location: "Mogadishu Airport", done: reached("arrived_somalia") },
-    { status: "Customs Clearance", location: "Mogadishu Port", done: reached("customs") },
-    { status: "Ready for Pickup", location: "Mogadishu Warehouse", done: reached("ready_for_pickup") },
-    { status: "Out for Delivery", location: "Your Address", done: reached("out_for_delivery") },
-    { status: "Delivered", location: "Your Address", done: reached("delivered") },
-  ];
-
-  // Completed steps carry the order's last-update time; the first step that
-  // has not happened yet (and everything after it) stays pending.
-  let foundActive = false;
-  return stages.map((s) => {
-    if (s.done && !foundActive) return { ...s, timestamp: order.updated_at || order.created_at, done: true };
-    if (!foundActive) {
-      foundActive = true;
-      return { ...s, timestamp: "Pending", done: false };
-    }
-    return { ...s, timestamp: "Pending", done: false };
-  });
-}
 
 /** Map LocalOrder status string to StatusBadge status type */
 function toBadgeStatus(s: string): "pending" | "processing" | "warehouse" | "shipping" | "delivered" | "cancelled" {
@@ -133,7 +76,9 @@ export default function OrderDetailScreen() {
 }
 
 function OrderDetailScreenContent() {
-  const { t } = useI18n();
+  const { locale } = useI18n();
+  const so = locale === "so";
+  const tt = (en: string, sm: string) => so ? sm : en;
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
   const user = useAuthStore((s) => s.user);
@@ -265,7 +210,7 @@ function OrderDetailScreenContent() {
       `Question about order ${order.reference}`
     );
     Linking.openURL(url).catch(() => {
-      Alert.alert("Error", "Could not open WhatsApp.");
+      Alert.alert(tt("Error", "Khalad"), tt("Could not open WhatsApp.", "WhatsApp lama furi karo."));
     });
   };
 
@@ -276,12 +221,13 @@ function OrderDetailScreenContent() {
       return;
     }
     Alert.alert(
-      "Cancel order?",
-      "This will mark the order as cancelled. Our team will reach out to confirm.",
+      tt("Cancel order?", "Jooji dalabka?"),
+      order.synced ? tt("Request cancellation of this order?", "Ma rabtaa inaad joojiso dalabkan?")
+        : tt("Remove this unsent order from the queue?", "Ma joojinaysaa dalabkan aan weli la dirin?"),
       [
-        { text: "Keep order", style: "cancel" },
+        { text: tt("Keep order", "Hayso dalabka"), style: "cancel" },
         {
-          text: "Cancel order",
+          text: tt("Cancel order", "Jooji dalabka"),
           style: "destructive",
           onPress: async () => {
             Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
@@ -292,8 +238,8 @@ function OrderDetailScreenContent() {
                 Alert.alert("Could not cancel", res.error || "Please try again.");
               } else if (!res.remote) {
                 Alert.alert(
-                  "Saved on this device",
-                  "The backend could not be reached, so this cancellation is local only — our team will still see the order as active until it syncs."
+                  tt("Order cancelled", "Dalabka waa la joojiyay"),
+                  tt("This order has been removed from your sending queue.", "Dalabkan waa laga saaray liiska sugaya dirista.")
                 );
               }
               await loadOrder();
@@ -312,7 +258,7 @@ function OrderDetailScreenContent() {
   if (loading) {
     return (
       <SafeAreaView style={styles.container} edges={["top"]}>
-        <ScreenHeader fallback="/(tabs)/orders">Loading...</ScreenHeader>
+        <ScreenHeader fallback="/(tabs)/orders">{tt("Loading...", "Soo dejin…")}</ScreenHeader>
         <View style={styles.loadingContainer}>
           <ActivityIndicator size="large" color={COLORS.primary} />
         </View>
@@ -323,7 +269,7 @@ function OrderDetailScreenContent() {
   if (loadError && !order) {
     return (
       <SafeAreaView style={styles.container} edges={["top"]}>
-        <ScreenHeader fallback="/(tabs)/orders">Order</ScreenHeader>
+        <ScreenHeader fallback="/(tabs)/orders">{tt("Order", "Dalabka")}</ScreenHeader>
         <View style={styles.loadingContainer}>
           <Text style={styles.notFoundText}>
             We couldn't reach the server to load this order. Check your connection and try again.
@@ -332,7 +278,7 @@ function OrderDetailScreenContent() {
             style={({ pressed }) => [styles.primaryButtonSM, pressed && styles.primaryButtonPressed]}
             onPress={() => loadOrder()}
           >
-            <Text style={styles.primaryButtonTextSmall}>Try again</Text>
+            <Text style={styles.primaryButtonTextSmall}>{tt("Try again", "Isku day mar kale")}</Text>
           </Pressable>
         </View>
       </SafeAreaView>
@@ -344,17 +290,17 @@ function OrderDetailScreenContent() {
     // confirms whether the UUID exists.
     return (
       <SafeAreaView style={styles.container} edges={["top"]}>
-        <ScreenHeader fallback="/(tabs)/orders">Not available</ScreenHeader>
+        <ScreenHeader fallback="/(tabs)/orders">{tt("Not available", "Lama heli karo")}</ScreenHeader>
         <View style={styles.loadingContainer}>
           <Lock size={36} color={COLORS.textMuted} style={{ marginBottom: SPACING.md }} />
           <Text style={styles.notFoundText}>
-            This order isn't available on your account.
+            {tt("This order isn't available on your account.", "Dalabkan lagama heli karo akoonkaaga.")}
           </Text>
           <Pressable
             style={({ pressed }) => [styles.primaryButtonSM, pressed && styles.primaryButtonPressed]}
-            onPress={() => router.back()}
+            onPress={() => router.canGoBack() ? router.back() : router.replace("/(tabs)/orders")}
           >
-            <Text style={styles.primaryButtonTextSmall}>Go Back</Text>
+            <Text style={styles.primaryButtonTextSmall}>{tt("Go Back", "Dib u noqo")}</Text>
           </Pressable>
         </View>
       </SafeAreaView>
@@ -364,21 +310,21 @@ function OrderDetailScreenContent() {
   if (!order) {
     return (
       <SafeAreaView style={styles.container} edges={["top"]}>
-        <ScreenHeader fallback="/(tabs)/orders">Order Not Found</ScreenHeader>
+        <ScreenHeader fallback="/(tabs)/orders">{tt("Order Not Found", "Dalabka lama helin")}</ScreenHeader>
         <View style={styles.loadingContainer}>
-          <Text style={styles.notFoundText}>This order could not be found.</Text>
+          <Text style={styles.notFoundText}>{tt("This order could not be found.", "Dalabkan lama helin.")}</Text>
           <View style={{ flexDirection: "row", gap: SPACING.md }}>
             <Pressable
               style={({ pressed }) => [styles.primaryButtonSM, pressed && styles.primaryButtonPressed]}
               onPress={() => loadOrder()}
             >
-              <Text style={styles.primaryButtonTextSmall}>Try again</Text>
+              <Text style={styles.primaryButtonTextSmall}>{tt("Try again", "Isku day mar kale")}</Text>
             </Pressable>
             <Pressable
               style={({ pressed }) => [styles.secondaryButton, pressed && styles.secondaryButtonPressed]}
-              onPress={() => router.back()}
+              onPress={() => router.canGoBack() ? router.back() : router.replace("/(tabs)/orders")}
             >
-              <Text style={styles.secondaryButtonText}>Go Back</Text>
+              <Text style={styles.secondaryButtonText}>{tt("Go Back", "Dib u noqo")}</Text>
             </Pressable>
           </View>
         </View>
@@ -387,8 +333,7 @@ function OrderDetailScreenContent() {
   }
 
   const itemCount = order.items.reduce((sum, i) => sum + i.quantity, 0);
-  const timeline = buildTimeline(order);
-  const statusLabel = ORDER_STATUS_LABELS[order.status.toLowerCase()] || order.status;
+  const { events: timeline, current: statusLabel } = buildOrderProgress(order, so);
 
   return (
     <SafeAreaView style={styles.container} edges={["top"]}>
@@ -404,23 +349,23 @@ function OrderDetailScreenContent() {
       <ScrollView style={styles.content} showsVerticalScrollIndicator={false}>
         {/* Status Timeline */}
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Order Status</Text>
+          <Text style={styles.sectionTitle}>{tt("Order Status", "Xaaladda dalabka")}</Text>
           <Timeline events={timeline} currentStatus={statusLabel} />
         </View>
 
         {/* Order Items */}
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Items ({itemCount})</Text>
+          <Text style={styles.sectionTitle}>{tt("Items", "Alaabta")} ({itemCount})</Text>
           {order.items.map((item) => (
             <View key={item.id} style={styles.itemRow}>
-              <View style={styles.itemImagePlaceholder}>
-                <Package size={24} color={COLORS.primary} />
-              </View>
+              {item.image_url ? (
+                <Image source={{ uri: item.image_url }} style={styles.itemImagePlaceholder} contentFit="cover" cachePolicy="memory-disk" />
+              ) : <View style={styles.itemImagePlaceholder}><Package size={24} color={COLORS.primary} /></View>}
               <View style={styles.itemInfo}>
                 <Text style={styles.itemName} numberOfLines={2}>
                   {item.product_name}
                 </Text>
-                <Text style={styles.itemQty}>Qty: {item.quantity}</Text>
+                <Text style={styles.itemQty}>{tt("Qty", "Tirada")} {item.quantity}{item.variant ? " · " + item.variant : ""}</Text>
               </View>
               <Text style={styles.itemPrice}>${(item.price_usd * item.quantity).toFixed(2)}</Text>
             </View>
@@ -429,7 +374,7 @@ function OrderDetailScreenContent() {
 
         {/* Payment Summary */}
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Payment Summary</Text>
+          <Text style={styles.sectionTitle}>{tt("Payment Summary", "Soo koobidda lacagta")}</Text>
           <View style={styles.summaryCard}>
             {order.items.map((item) => (
               <View key={item.id} style={styles.summaryRow}>
@@ -441,18 +386,23 @@ function OrderDetailScreenContent() {
                 </Text>
               </View>
             ))}
+            {!!order.service_fee_usd && <View style={styles.summaryRow}>
+              <Text style={styles.summaryLabel}>{tt("Service fee", "Khidmadda adeegga")}</Text>
+              <Text style={styles.summaryValue}>${order.service_fee_usd.toFixed(2)}</Text>
+            </View>}
             <View style={styles.summaryDivider} />
             <View style={styles.summaryRow}>
-              <Text style={styles.summaryTotalLabel}>Total</Text>
+              <Text style={styles.summaryTotalLabel}>{tt("Total", "Wadarta")}</Text>
               <Text style={styles.summaryTotalValue}>
                 ${order.total_usd.toFixed(2)}
               </Text>
             </View>
             <View style={styles.summaryRow}>
-              <Text style={styles.summaryLabel}>Payment</Text>
-              <Text style={styles.paidValue}>
+              <Text style={styles.summaryLabel}>{tt("Payment", "Lacag bixinta")}</Text>
+              <Text style={[styles.paidValue, !["paid", "confirmed"].includes(order.payment_status) && { color: COLORS.gray700 }]}>
                 {PAYMENT_METHOD_LABELS[order.payment_method] || order.payment_method}
-                {order.payment_status === "paid" ? " — Paid" : ` — ${order.payment_status}`}
+                {order.payment_method ? " · " : ""}
+                {paymentLabel(order.payment_status, so)}
               </Text>
             </View>
           </View>
@@ -460,42 +410,42 @@ function OrderDetailScreenContent() {
 
         {/* Shipping Info */}
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Shipping Information</Text>
+          <Text style={styles.sectionTitle}>{tt("Shipping Information", "Macluumaadka rarka")}</Text>
           <View style={styles.infoCard}>
             <View style={styles.infoRow}>
               <Truck size={18} color={COLORS.primary} />
               <View style={styles.infoContent}>
-                <Text style={styles.infoLabel}>Method</Text>
+                <Text style={styles.infoLabel}>{tt("Method", "Habka")}</Text>
                 <Text style={styles.infoValue}>
-                  {order.shipping_method === "air" ? "Air Freight" : "Sea Freight"}
+                  {order.shipping_method === "air" ? tt("Air freight", "Rar diyaaradeed") : tt("Sea freight", "Rar badeed")}
                 </Text>
               </View>
             </View>
-            <View style={styles.infoRow}>
+            {!!order.recipient_name && <View style={styles.infoRow}>
               <User size={18} color={COLORS.primary} />
               <View style={styles.infoContent}>
-                <Text style={styles.infoLabel}>Recipient</Text>
+                <Text style={styles.infoLabel}>{tt("Recipient", "Qofka qaadanaya")}</Text>
                 <Text style={styles.infoValue}>{order.recipient_name}</Text>
               </View>
-            </View>
-            <View style={styles.infoRow}>
+            </View>}
+            {!!order.phone && <View style={styles.infoRow}>
               <Phone size={18} color={COLORS.primary} />
               <View style={styles.infoContent}>
-                <Text style={styles.infoLabel}>Phone</Text>
+                <Text style={styles.infoLabel}>{tt("Phone", "Telefoonka")}</Text>
                 <Text style={styles.infoValue}>{order.phone}</Text>
               </View>
-            </View>
+            </View>}
             <View style={styles.infoRow}>
               <MapPin size={18} color={COLORS.primary} />
               <View style={styles.infoContent}>
-                <Text style={styles.infoLabel}>Address</Text>
-                <Text style={styles.infoValue}>{order.city}, {order.address}</Text>
+                <Text style={styles.infoLabel}>{tt("Address", "Cinwaanka")}</Text>
+                <Text style={styles.infoValue}>{[order.city, order.address].filter(Boolean).join(", ") || "—"}</Text>
               </View>
             </View>
             <View style={styles.infoRow}>
               <Calendar size={18} color={COLORS.primary} />
               <View style={styles.infoContent}>
-                <Text style={styles.infoLabel}>Order Date</Text>
+                <Text style={styles.infoLabel}>{tt("Order Date", "Taariikhda dalabka")}</Text>
                 <Text style={styles.infoValue}>
                   {new Date(order.created_at).toLocaleDateString("en-US", {
                     year: "numeric",
@@ -520,7 +470,7 @@ function OrderDetailScreenContent() {
             onPress={handleTrack}
           >
             <Truck size={18} color={COLORS.white} />
-            <Text style={styles.primaryButtonText}>Track Shipment</Text>
+            <Text style={styles.primaryButtonText}>{tt("Track Shipment", "La soco rarka")}</Text>
           </Pressable>
 
           {/* Owner-or-staff only: reaching this render already passed the
@@ -541,7 +491,7 @@ function OrderDetailScreenContent() {
                 <XCircle size={18} color={COLORS.error} />
               )}
               <Text style={[styles.updateButtonText, { color: COLORS.error }]}>
-                {updating ? "Cancelling..." : "Cancel order"}
+                {updating ? tt("Cancelling…", "La joojinayo…") : tt("Cancel order", "Jooji dalabka")}
               </Text>
             </Pressable>
           ) : null}
@@ -555,7 +505,7 @@ function OrderDetailScreenContent() {
               onPress={handleContactSupport}
             >
               <MessageCircle size={18} color={COLORS.success} />
-              <Text style={[styles.secondaryButtonText, { color: COLORS.success }]}>Contact Support</Text>
+              <Text style={[styles.secondaryButtonText, { color: COLORS.success }]}>{tt("Contact Support", "La xiriir taageerada")}</Text>
             </Pressable>
           </View>
         </View>
@@ -580,7 +530,7 @@ const styles = StyleSheet.create({
     borderBottomColor: COLORS.border,
   },
   headerTitle: { letterSpacing: -0.35, flex: 1, fontSize: 18, fontWeight: "600", color: COLORS.black, fontFamily: FONTS.bold, marginLeft: SPACING.sm },
-  headerRight: { marginLeft: SPACING.md },
+  headerRight: { maxWidth: "43%", marginLeft: SPACING.sm },
   content: { flex: 1 },
   section: { paddingHorizontal: SPACING.lg, paddingTop: SPACING.xl },
   sectionTitle: { fontSize: 16, fontWeight: "600", color: COLORS.black, marginBottom: SPACING.md, fontFamily: FONTS.semibold },
@@ -619,7 +569,7 @@ const styles = StyleSheet.create({
   summaryDivider: { height: 1, backgroundColor: COLORS.border, marginVertical: SPACING.md },
   summaryTotalLabel: { fontSize: 15, fontWeight: "600", color: COLORS.black, fontFamily: FONTS.semibold },
   summaryTotalValue: { fontSize: 16, fontWeight: "700", color: COLORS.primary, fontFamily: FONTS.bold },
-  paidValue: { fontSize: 14, fontWeight: "600", color: COLORS.success, fontFamily: FONTS.semibold },
+  paidValue: { flexShrink: 1, fontSize: 14, fontWeight: "600", color: COLORS.success, fontFamily: FONTS.semibold },
   infoCard: {
     backgroundColor: COLORS.white,
     borderRadius: RADIUS.md,

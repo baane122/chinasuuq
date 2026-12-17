@@ -11,6 +11,7 @@ import { useI18n } from "@/lib/i18n";
 import { ErrorBoundary } from "@/components/ui/ErrorBoundary";
 import { FadeIn } from "@/components/animations/FadeIn";
 import { MARKETPLACES, getRecentlyVisited, type MarketplaceId } from "@/lib/marketplaces";
+import { ShopByCategory } from "@/components/home/ShopByCategory";
 import { useCartStore } from "@/store/cart";
 
 const specialties: Record<MarketplaceId, [string, string]> = {
@@ -78,6 +79,12 @@ export default function MarketsTab() {
               </Pressable>
             </FadeIn>
           ))}
+          <View style={styles.categories}>
+            <Text accessibilityRole="header" style={[styles.section, styles.categoryTitle]}>
+              {so ? "Qaybaha 1688" : "Shop 1688 by category"}
+            </Text>
+            <ShopByCategory />
+          </View>
           <Pressable style={styles.delivery} accessibilityRole="button" onPress={() => router.push("/profile/shipping-info")}>
             <Image source={require("../../assets/icons/delivery.webp")} style={{ width: 38, height: 38 }} contentFit="contain" />
             <Text style={[styles.searchText, styles.info]}>{so ? "Rarista iyo gaarsiinta" : "Shipping & delivery"}</Text>
@@ -110,5 +117,7 @@ const styles = StyleSheet.create({
   name: { fontSize: 16, fontFamily: FONTS.bold, letterSpacing: -0.4, color: COLORS.black },
   recent: { fontSize: 10, fontFamily: FONTS.semibold, color: COLORS.gray700, backgroundColor: COLORS.softOrange, paddingHorizontal: 7, paddingVertical: 3, borderRadius: 7 },
   desc: { fontSize: 13, lineHeight: 18, color: COLORS.gray600, fontFamily: FONTS.regular },
+  categories: { marginHorizontal: -16, marginBottom: 8 },
+  categoryTitle: { marginHorizontal: 16, marginBottom: 16 },
   delivery: { marginTop: 16, padding: 16, flexDirection: "row", gap: 8, alignItems: "center", backgroundColor: COLORS.softOrange, borderRadius: 15 },
 });

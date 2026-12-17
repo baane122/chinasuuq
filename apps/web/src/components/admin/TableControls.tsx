@@ -35,6 +35,7 @@ export function TableControls({
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -74,8 +75,23 @@ export function TableControls({
       </div>
 
       {/* columns */}
-      <div className="relative" ref={ref}>
+      <div
+        className="relative"
+        ref={ref}
+        onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+        }}
+        onKeyDown={(event) => {
+          if (open && event.key === "Escape") {
+            event.preventDefault();
+            setOpen(false);
+            trigger.current?.focus();
+          }
+        }}
+      >
         <button
+          ref={trigger}
+          type="button"
           onClick={() => setOpen((v) => !v)}
           className={cn(
             "inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-[12px] font-semibold transition-colors",
@@ -105,6 +121,7 @@ export function TableControls({
                 return (
                   <button
                     key={col.key}
+                    disabled={!hidden && visibleCount === 1}
                     onClick={() => prefs.toggleColumn(col.key)}
                     className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[12px] text-[var(--admin-text-muted)] transition-colors hover:bg-[var(--admin-hover)] hover:text-[var(--admin-text)]"
                     role="checkbox"
@@ -115,7 +132,7 @@ export function TableControls({
                         "flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors",
                         hidden
                           ? "border-[var(--admin-border-strong)] bg-transparent"
-                          : "border-brand-500 bg-brand-500 text-white"
+                          : "border-brand-500 bg-brand-500 text-dark-950"
                       )}
                     >
                       {!hidden && <Check className="h-3 w-3" />}

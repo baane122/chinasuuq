@@ -1,7 +1,7 @@
 import {
   type ComponentRef, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
-import { Link, useRouter } from "expo-router";
+import { Link, useLocalSearchParams, useRouter } from "expo-router";
 import { CheckCircle2, Lock, Mail, Phone, User } from "lucide-react-native";
 import * as Haptics from "expo-haptics";
 import { COLORS, FONTS, RADIUS, SPACING } from "@/lib/theme";
@@ -44,6 +44,7 @@ export default function SignupScreen() {
 
   const { signUp, clearError } = useAuthContract();
   const router = useRouter();
+  const { resume } = useLocalSearchParams<{ resume?: string }>();
   const emailRef = useRef<ComponentRef<typeof TextInput>>(null);
   const phoneRef = useRef<ComponentRef<typeof TextInput>>(null);
   const passwordRef = useRef<ComponentRef<typeof TextInput>>(null);
@@ -165,11 +166,10 @@ export default function SignupScreen() {
       if (result.requiresVerification || !hasLiveSession) {
         router.replace({
           pathname: "/(auth)/verify-email",
-          params: { email: email.trim() },
+          params: { email: email.trim(), resume },
         });
-      } else {
-        router.replace("/(tabs)/home");
       }
+      // The root session observer resumes checkout or the originating screen.
     } catch {
       setErrorMsg(
         t("Connection error. Please try again.", "Khalad xiriir. Fadlan isku day mar kale.")
@@ -178,7 +178,7 @@ export default function SignupScreen() {
     } finally {
       setLoading(false);
     }
-  }, [clearError, email, errors, loading, name, password, phone, router, signUp, t]);
+  }, [clearError, email, errors, loading, name, password, phone, router, resume, signUp, t]);
 
   return (
     <AuthScreen
@@ -357,7 +357,7 @@ export default function SignupScreen() {
         <Text style={styles.loginText}>
           {t("Already have an account?", "Horay akoon ma leedahay?")}
         </Text>
-        <Link href="/(auth)/login" asChild>
+        <Link replace href={{ pathname: "/(auth)/login", params: { resume } }} asChild>
           <TouchableOpacity
             hitSlop={{ top: 12, bottom: 12, left: 8, right: 8 }}
             accessibilityRole="link"
@@ -402,7 +402,7 @@ const styles = StyleSheet.create({
   },
   termsLink: {
     fontFamily: FONTS.semibold,
-    color: COLORS.primary,
+    color: "#A03604",
   },
   loginRow: {
     flexDirection: "row",
@@ -419,7 +419,7 @@ const styles = StyleSheet.create({
   loginLink: {
     fontSize: 14,
     fontFamily: FONTS.semibold,
-    color: COLORS.primary,
+    color: "#A03604",
     marginLeft: SPACING.xs,
   },
 });

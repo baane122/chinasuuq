@@ -5,7 +5,7 @@ import { View, Text, StyleSheet, FlatList, Pressable, ActivityIndicator, Alert, 
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect, useRouter } from "expo-router";
 import { Image as ExpoImage } from "expo-image";
-import { Heart, Trash2, ShoppingCart } from "lucide-react-native";
+import { AlertTriangle, Trash2, ShoppingCart } from "lucide-react-native";
 import * as Haptics from "expo-haptics";
 import { COLORS, SPACING, RADIUS, FONTS } from "@/lib/theme";
 import { useI18n } from "@/lib/i18n";
@@ -14,7 +14,9 @@ import { getFavorites, toggleFavorite } from "@/db/index";
 import { useCartStore } from "@/store/cart";
 import { moqOrderRules } from "@/lib/moqIngest";
 import type { Product } from "@/types";
-import { WHATSAPP_LINK } from "@/lib/constants";
+import { SavedPicks, useSavedPicks } from "@/components/home/SavedPicks";
+import { illustrationFor } from "@/lib/somaliaPicks";
+import { SUPPORT_PHONE_DISPLAY, WHATSAPP_LINK } from "@/lib/constants";
 import { Linking } from "react-native";
 
 const EMPTY_WISHLIST_IMG = require("../../assets/icons/wishlist.webp");
@@ -33,9 +35,16 @@ function moqEvidence(p: Product): string {
 }
 
 export default function WishlistScreen() {
+  const owner = useAuthStore((s) => s.user?.id);
+  return <WishlistContent key={owner ?? "guest"} />;
+}
+
+function WishlistContent() {
+  const saved = useSavedPicks();
   const router = useRouter();
   const { t, locale } = useI18n();
   const user = useAuthStore((s) => s.user);
+  const titleFor = (item: Product) => (locale === "so" && item.title_somali) || item.title_english || item.title_somali || t("common.item");
   const { cnyPerUsd } = useFx();
   const price = (item: Product) => item.price_cny_min > 0
     ? item.price_cny_min / cnyPerUsd : item.price_usd_estimated;
@@ -75,9 +84,9 @@ export default function WishlistScreen() {
 
   const orderOnWhatsApp = (product: Product) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    const title = product.title_english || product.title_somali || "product";
+    const title = titleFor(product);
     const text = encodeURIComponent(`Hi ChinaSuuq, I'd like to order this item:\n\n${title}\n${priceLabel(product)}\n\nPlease assist me.`);
-    Linking.openURL(`${WHATSAPP_LINK}${WHATSAPP_LINK.includes("?") ? "&" : "?"}text=${text}`).catch(() => {});
+    Linking.openURL(`${WHATSAPP_LINK}${WHATSAPP_LINK.includes("?") ? "&" : "?"}text=${text}`).catch(() => Alert.alert(locale === "so" ? "WhatsApp lama furi karo" : "Unable to open WhatsApp", SUPPORT_PHONE_DISPLAY));
   };
 
   const removeFromWishlist = async (item: Product) => {
@@ -125,90 +134,90 @@ export default function WishlistScreen() {
       {/* Header */}
       <ScreenHeader>{t("wishlist.title")}</ScreenHeader>
 
-      {loading ? (
-        <View style={styles.centerLoading}><ActivityIndicator color={COLORS.primary} /></View>
-      ) : loadFailed ? (
-        <View style={styles.empty}>
-          <Text style={{ fontSize: 40, marginBottom: SPACING.md }}>⚠️</Text>
-          <Text style={styles.emptyTitle}>{locale === "en" ? "Couldn't load your wishlist" : "Liiskaaga lama soo dejin karin"}</Text>
-          <Text style={styles.emptySub}>
-            {locale === "en" ? "Check your connection and try again." : "Hubi isku xirka internetka kadibna isku day mar kale."}
-          </Text>
-          <Pressable style={styles.shopBtn} onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); load(); }}>
-            <Text style={styles.shopBtnText}>{locale === "en" ? "Try again" : "Isku day mar kale"}</Text>
-          </Pressable>
-        </View>
-      ) : !user?.id ? (
-        <View style={styles.empty}>
-          <ExpoImage source={EMPTY_WISHLIST_IMG} style={styles.emptyImg} contentFit="contain" transition={150} />
-          <Text style={styles.emptyTitle}>{t("wishlist.signInTitle")}</Text>
-          <Text style={styles.emptySub}>{t("wishlist.signInSub")}</Text>
-          <Pressable
-            style={styles.shopBtn}
-            accessibilityRole="button"
-            onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); router.push({ pathname: "/(auth)/login", params: { resume: "1" } }); }}
-          >
-            <Text style={styles.shopBtnText}>{t("wishlist.signIn")}</Text>
-          </Pressable>
-        </View>
-      ) : items.length === 0 ? (
-        <View style={styles.empty}>
-          <ExpoImage source={EMPTY_WISHLIST_IMG} style={styles.emptyImg} contentFit="contain" transition={150} />
-          <Text style={styles.emptyTitle}>{t("wishlist.emptyTitle")}</Text>
-          <Text style={styles.emptySub}>{t("wishlist.emptySub")}</Text>
-          <Pressable style={styles.shopBtn} onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); router.replace("/(tabs)/home"); }}>
-            <Text style={styles.shopBtnText}>{t("wishlist.browse")}</Text>
-          </Pressable>
-        </View>
-      ) : (
-        <FlatList
-          style={{ flex: 1 }}
-          contentContainerStyle={{ padding: SPACING.lg, paddingBottom: 60 }}
-          showsVerticalScrollIndicator={false}
-          data={items}
-          refreshControl={
-            <RefreshControl
-              refreshing={refreshing}
-              onRefresh={onRefresh}
-              tintColor={COLORS.primary}
-              colors={[COLORS.primary]}
-            />
-          }
-          keyExtractor={(p) => String(p.id)}
-          renderItem={({ item }) => (
-            <View style={styles.itemCard}>
-              <Pressable style={styles.itemMain} onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); router.push({ pathname: "/product/[id]", params: { id: String(item.id) } }); }}>
-                {item.images?.[0] ? (
-                  <ExpoImage source={{ uri: item.images[0] }} style={styles.itemImage} contentFit="cover" cachePolicy="memory-disk" transition={150} />
-                ) : (
-                  <View style={[styles.itemImage, styles.itemImagePlaceholder]}><ShoppingCart size={24} color={COLORS.gray400} /></View>
-                )}
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.itemName} numberOfLines={2}>{item.title_english || item.title_somali}</Text>
-                  <Text style={styles.itemPrice}>{priceLabel(item)}</Text>
-                </View>
-              </Pressable>
-              <View style={styles.itemActions}>
-                <Pressable
-                  style={styles.removeBtn}
-                  onPress={() => confirmRemove(item)}
-                  hitSlop={6}
-                  accessibilityRole="button"
-                  accessibilityLabel={t("wishlist.remove")}
-                >
-                  <Trash2 size={18} color={COLORS.error} />
-                </Pressable>
-                <Pressable style={styles.cartBtn} onPress={() => addToCart(item)}>
-                  <Text style={styles.cartBtnText}>{canAdd(item) ? t("product.addToCart") : locale === "so" ? "Eeg" : "View"}</Text>
-                </Pressable>
-                <Pressable style={styles.whatsBtn} onPress={() => orderOnWhatsApp(item)}>
-                  <Text style={styles.whatsBtnText}>{t("wishlist.order")}</Text>
-                </Pressable>
+      <FlatList
+        ListHeaderComponent={<SavedPicks saved={saved} />}
+        ListEmptyComponent={loading ? (
+          <View style={styles.centerLoading}><ActivityIndicator color={COLORS.primary} /></View>
+        ) : loadFailed ? (
+          <View style={styles.empty}>
+            <AlertTriangle color={COLORS.warning} size={32} />
+            <Text style={styles.emptyTitle}>{locale === "en" ? "Couldn't load your wishlist" : "Liiskaaga lama soo dejin karin"}</Text>
+            <Text style={styles.emptySub}>
+              {locale === "en" ? "Check your connection and try again." : "Hubi isku xirka internetka kadibna isku day mar kale."}
+            </Text>
+            <Pressable accessibilityRole="button" style={styles.shopBtn} onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); load(); }}>
+              <Text style={styles.shopBtnText}>{locale === "en" ? "Try again" : "Isku day mar kale"}</Text>
+            </Pressable>
+          </View>
+        ) : !user?.id ? (
+          <View style={styles.empty}>
+            {!saved.items.length && <ExpoImage source={EMPTY_WISHLIST_IMG} style={styles.emptyImg} contentFit="contain" transition={150} />}
+            <Text style={styles.emptyTitle}>{t("wishlist.signInTitle")}</Text>
+            <Text style={styles.emptySub}>{t("wishlist.signInSub")}</Text>
+            <Pressable
+              style={styles.shopBtn}
+              accessibilityRole="button"
+              onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); router.push({ pathname: "/(auth)/login", params: { resume: "1" } }); }}
+            >
+              <Text style={styles.shopBtnText}>{t("wishlist.signIn")}</Text>
+            </Pressable>
+          </View>
+        ) : !saved.items.length ? (
+          <View style={styles.empty}>
+            <ExpoImage source={EMPTY_WISHLIST_IMG} style={styles.emptyImg} contentFit="contain" transition={150} />
+            <Text style={styles.emptyTitle}>{t("wishlist.emptyTitle")}</Text>
+            <Text style={styles.emptySub}>{t("wishlist.emptySub")}</Text>
+            <Pressable accessibilityRole="button" style={styles.shopBtn} onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); router.replace("/(tabs)/home"); }}>
+              <Text style={styles.shopBtnText}>{t("wishlist.browse")}</Text>
+            </Pressable>
+          </View>
+        ) : undefined}
+        style={{ flex: 1 }}
+        contentContainerStyle={{ flexGrow: 1, padding: SPACING.lg, paddingBottom: 60 }}
+        showsVerticalScrollIndicator={false}
+        data={items}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            tintColor={COLORS.primary}
+            colors={[COLORS.primary]}
+          />
+        }
+        keyExtractor={(p) => String(p.id)}
+        renderItem={({ item }) => (
+          <View style={styles.itemCard}>
+            <Pressable accessibilityRole="button" style={styles.itemMain} onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); router.push({ pathname: "/product/[id]", params: { id: String(item.id) } }); }}>
+              {item.images?.[0] || illustrationFor(item.title_english) ? (
+                <ExpoImage source={item.images?.[0] ? { uri: item.images[0] } : illustrationFor(item.title_english)} style={styles.itemImage} contentFit="cover" cachePolicy="memory-disk" transition={150} />
+              ) : (
+                <View style={[styles.itemImage, styles.itemImagePlaceholder]}><ShoppingCart size={24} color={COLORS.gray400} /></View>
+              )}
+              <View style={{ flex: 1 }}>
+                <Text style={styles.itemName} numberOfLines={2}>{titleFor(item)}</Text>
+                <Text style={styles.itemPrice}>{priceLabel(item)}</Text>
               </View>
+            </Pressable>
+            <View style={styles.itemActions}>
+              <Pressable
+                style={styles.removeBtn}
+                onPress={() => confirmRemove(item)}
+                hitSlop={6}
+                accessibilityRole="button"
+                accessibilityLabel={t("wishlist.remove")}
+              >
+                <Trash2 size={18} color={COLORS.error} />
+              </Pressable>
+              <Pressable accessibilityRole="button" style={styles.cartBtn} onPress={() => addToCart(item)}>
+                <Text style={styles.cartBtnText}>{canAdd(item) ? t("product.addToCart") : locale === "so" ? "Eeg" : "View"}</Text>
+              </Pressable>
+              <Pressable accessibilityRole="button" style={styles.whatsBtn} onPress={() => orderOnWhatsApp(item)}>
+                <Text style={styles.whatsBtnText}>{t("wishlist.order")}</Text>
+              </Pressable>
             </View>
-          )}
-        />
-      )}
+          </View>
+        )}
+      />
     </SafeAreaView>
   );
 }
@@ -216,22 +225,22 @@ export default function WishlistScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.warmWhite },
   centerLoading: { flex: 1, alignItems: "center", justifyContent: "center" },
-  empty: { flex: 1, alignItems: "center", justifyContent: "center", padding: SPACING.xxxl },
+  empty: { flexGrow: 1, alignItems: "center", justifyContent: "center", paddingVertical: SPACING.xxxl, paddingHorizontal: SPACING.lg },
   emptyImg: { width: 122, height: 122, marginBottom: SPACING.lg },
   emptyTitle: { fontSize: 18, fontFamily: FONTS.bold, color: COLORS.black, marginBottom: 4 },
   emptySub: { fontSize: 14, fontFamily: FONTS.regular, color: COLORS.textSecondary, textAlign: "center" },
   shopBtn: { marginTop: SPACING.lg, backgroundColor: COLORS.primary, paddingHorizontal: SPACING.xxl, paddingVertical: SPACING.md, borderRadius: RADIUS.pill },
-  shopBtnText: { color: COLORS.white, fontSize: 15, fontFamily: FONTS.semibold },
-  itemCard: { backgroundColor: COLORS.white, borderRadius: RADIUS.lg, borderWidth: 1, borderColor: COLORS.border, padding: SPACING.md, marginBottom: SPACING.md, flexDirection: "row", gap: SPACING.md },
-  itemMain: { flex: 1, flexDirection: "row", gap: SPACING.md },
-  itemImage: { width: 72, height: 72, borderRadius: RADIUS.md },
+  shopBtnText: { color: COLORS.black, fontSize: 15, fontFamily: FONTS.semibold },
+  itemCard: { backgroundColor: COLORS.white, borderRadius: RADIUS.lg, borderWidth: 1, borderColor: COLORS.border, padding: SPACING.md, marginBottom: SPACING.md, gap: SPACING.md },
+  itemMain: { alignItems: "center", flexDirection: "row", gap: SPACING.md },
+  itemImage: { width: 88, height: 88, borderRadius: RADIUS.md },
   itemImagePlaceholder: { backgroundColor: COLORS.gray50, alignItems: "center", justifyContent: "center" },
-  itemName: { fontSize: 13, fontFamily: FONTS.medium, color: COLORS.black },
-  itemPrice: { fontSize: 15, fontFamily: FONTS.bold, color: COLORS.primary, marginTop: 4 },
-  itemActions: { flexDirection: "row", gap: 8, alignItems: "center" },
-  removeBtn: { width: 36, height: 36, borderRadius: 10, borderWidth: 1, borderColor: COLORS.error, backgroundColor: COLORS.errorBg, alignItems: "center", justifyContent: "center" },
-  cartBtn: { backgroundColor: COLORS.primary, height: 36, borderRadius: 10, paddingHorizontal: 12, alignItems: "center", justifyContent: "center" },
-  cartBtnText: { color: COLORS.white, fontSize: 13, fontFamily: FONTS.semibold },
-  whatsBtn: { backgroundColor: COLORS.whatsapp, paddingHorizontal: SPACING.md, paddingVertical: 8, borderRadius: RADIUS.md },
-  whatsBtnText: { color: COLORS.white, fontSize: 13, fontFamily: FONTS.semibold },
+  itemName: { fontSize: 15, lineHeight: 21, fontFamily: FONTS.semibold, color: COLORS.black },
+  itemPrice: { fontSize: 15, fontFamily: FONTS.bold, color: "#A23A08", marginTop: 4 },
+  itemActions: { flexDirection: "row", flexWrap: "wrap", gap: 8, alignItems: "center" },
+  removeBtn: { width: 44, height: 44, borderRadius: 10, borderWidth: 1, borderColor: COLORS.error, backgroundColor: COLORS.errorBg, alignItems: "center", justifyContent: "center" },
+  cartBtn: { backgroundColor: COLORS.primary, flexGrow: 1, minHeight: 44, borderRadius: 10, paddingHorizontal: 12, alignItems: "center", justifyContent: "center" },
+  cartBtnText: { color: COLORS.black, fontSize: 13, fontFamily: FONTS.semibold },
+  whatsBtn: { flexGrow: 1, minHeight: 44, alignItems: "center", justifyContent: "center", backgroundColor: "#E3F5ED", paddingHorizontal: SPACING.md, paddingVertical: 8, borderRadius: RADIUS.md },
+  whatsBtnText: { color: "#146444", fontSize: 13, fontFamily: FONTS.semibold },
 });

@@ -1,3 +1,4 @@
+import { illustrationFor } from "@/lib/somaliaPicks";
 import { useAuthStore } from "@/store/auth";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -218,8 +219,9 @@ const TrendingCard = React.memo(
   }: TrendingCardProps) {
   // A product with no scraped photo, or a photo whose CDN refused the request,
   // gets the same quiet placeholder rather than an empty grey box.
-  const [loadFailed, setLoadFailed] = useState(false);
-  const showPhoto = Boolean(item.imageUrl) && !loadFailed;
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const showPhoto = Boolean(item.imageUrl) && failedUrl !== item.imageUrl;
+  const sample = showPhoto ? undefined : illustrationFor(item.product?.title_english || item.name);
 
   return (
     <TouchableOpacity style={styles.card} activeOpacity={0.85} onPress={onOpen}>
@@ -233,8 +235,10 @@ const TrendingCard = React.memo(
             cachePolicy="memory-disk"
             recyclingKey={item.imageUrl!}
             placeholder={COLORS.gray100}
-            onError={() => setLoadFailed(true)}
+            onError={() => setFailedUrl(item.imageUrl)}
           />
+        ) : sample ? (
+          <Image source={sample} style={styles.photo} contentFit="cover" recyclingKey={item.productId} />
         ) : (
           <View style={styles.photoFallback}>
             <Package size={26} color={COLORS.gray400} strokeWidth={1.6} />
@@ -245,7 +249,7 @@ const TrendingCard = React.memo(
         )}
 
         {/* Scrim so the rank/price overlay stays readable on any photo. */}
-        {showPhoto && (
+        {(showPhoto || !!sample) && (
           <LinearGradient
             colors={["rgba(0,0,0,0.35)", "transparent", "rgba(0,0,0,0.62)"]}
             locations={[0, 0.42, 1]}
@@ -284,7 +288,7 @@ const TrendingCard = React.memo(
         {/* Title over the photo — the card carries more picture and less text
             below, which is what makes a trending shelf feel like a shelf. */}
         <Text style={styles.photoTitle} numberOfLines={2}>
-          {item.name}
+          {locale === "so" ? item.product?.title_somali || item.name : item.name}
         </Text>
       </View>
 

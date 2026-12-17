@@ -32,7 +32,7 @@ const VARIANT_STYLES: Record<ButtonVariant, { container: ViewStyle; text: TextSt
   },
   secondary: {
     container: { backgroundColor: COLORS.softOrange },
-    text: { color: COLORS.primary },
+    text: { color: "#A03604" },
   },
   outline: {
     container: { backgroundColor: "transparent", borderWidth: 1.5, borderColor: COLORS.border },
@@ -40,7 +40,7 @@ const VARIANT_STYLES: Record<ButtonVariant, { container: ViewStyle; text: TextSt
   },
   ghost: {
     container: { backgroundColor: "transparent" },
-    text: { color: COLORS.primary },
+    text: { color: "#A03604" },
   },
   whatsapp: {
     container: { backgroundColor: COLORS.whatsapp },

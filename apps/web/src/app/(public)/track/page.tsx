@@ -213,6 +213,7 @@ export default function TrackPage() {
           <form className="sf-search" onSubmit={e => { e.preventDefault(); void runSearch(); }}>
             <Search className="ml-2 size-5 shrink-0 text-dark-500" />
             <input
+              autoCapitalize="characters" autoComplete="off" spellCheck={false}
               value={query}
               readOnly={searching}
               onChange={(e) => { setOrder(null); setQuery(e.target.value); setNotFound(false); setUnreachable(false); }}
@@ -276,7 +277,8 @@ export default function TrackPage() {
       {/* ── Result ── */}
       <div ref={resultRef} className="mx-auto max-w-3xl scroll-mt-24 px-4 not-empty:pb-20 sm:px-6">
         {searching && (
-          <div className="flex justify-center py-16">
+          <div role="status" className="flex justify-center py-16">
+            <span className="sr-only">{so ? "Raadinta dalabka" : "Checking order"}</span>
             <Loader2 className="h-8 w-8 animate-spin text-brand-500" />
           </div>
         )}
@@ -291,11 +293,11 @@ export default function TrackPage() {
             {/* Summary card */}
             <div className="overflow-hidden rounded-3xl border border-dark-900/[0.06] bg-white shadow-sm">
               <div className="flex flex-wrap items-center justify-between gap-3 p-6 pb-4">
-                <div className="flex items-center gap-3">
-                  <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-brand-500/10">
+                <div className="flex min-w-0 items-center gap-3">
+                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-brand-500/10">
                     <Package className="h-5 w-5 text-brand-500" />
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <p className="break-all font-mono text-lg font-bold tracking-tight text-dark-900">
                       {order.order_number}
                     </p>
@@ -304,7 +306,7 @@ export default function TrackPage() {
                     </p>
                   </div>
                 </div>
-                <span className="rounded-full bg-brand-500 px-3.5 py-1.5 text-xs font-bold text-white shadow-sm shadow-brand-500/25">
+                <span className="rounded-full bg-brand-500 px-3.5 py-1.5 text-xs font-bold text-dark-900 shadow-sm shadow-brand-500/25">
                   {timeline[current]?.status ?? statusLabel(order.status, so)}
                 </span>
               </div>
@@ -377,7 +379,7 @@ export default function TrackPage() {
                         </span>
                       ) : s.active ? (
                         <>
-                          <span className="absolute inline-flex h-9 w-9 animate-ping rounded-full bg-brand-500/30" />
+                          <span className="absolute inline-flex h-9 w-9 rounded-full bg-brand-500/15" />
                           <span className="flex h-9 w-9 items-center justify-center rounded-full border-2 border-brand-500 bg-white">
                             <s.icon className="h-4 w-4 text-brand-500" />
                           </span>

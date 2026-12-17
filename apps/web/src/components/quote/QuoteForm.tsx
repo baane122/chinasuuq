@@ -1,6 +1,8 @@
 "use client";
 
 import { useMemo, useState, type FormEvent } from "react";
+import Image from "next/image";
+import type { SomaliaPick } from "@/lib/somaliaPicks";
 import { motion } from "framer-motion";
 import { useI18n } from "@/lib/i18n";
 import { detectMarketplace, quoteInput } from "@/lib/quoteInput";
@@ -11,7 +13,7 @@ import { MARKETPLACE_CATALOG } from "@/lib/marketplaces";
 import { shouldShowQuoteAssistant } from "@/lib/quoteAssistantVisibility";
 import {
   PackageSearch, Loader2, CheckCircle2, MessageCircle,
-  RotateCcw, ShieldCheck,
+  RotateCcw, ShieldCheck, X,
 } from "lucide-react";
 
 /**
@@ -40,22 +42,32 @@ interface Props {
   /** Preserve product details supplied by incoming quote links. */
   defaultUrl?: string;
   defaultDescription?: string;
+  product?: SomaliaPick;
+  defaultQuantity?: string;
   /** Pre-select a marketplace id from MARKETPLACE_CATALOG. */
   defaultMarketplace?: string;
   /** Called after a successful submit when embedded in a modal. */
   onSubmitted?: () => void;
 }
 
-export default function QuoteForm({ defaultUrl = "", defaultDescription = "", defaultMarketplace, onSubmitted }: Props) {
+export default function QuoteForm({
+  defaultUrl = "", defaultDescription = "", defaultMarketplace,
+  product, defaultQuantity = "1", onSubmitted,
+}: Props) {
   const { t, locale } = useI18n();
 
   const [marketplace, setMarketplace] = useState<string>(
     MARKETPLACE_CATALOG.some((item) => item.id === defaultMarketplace) ? defaultMarketplace! : ""
   );
-  const [request, setRequest] = useState([defaultDescription, defaultUrl].filter(Boolean).join("\n"));
+  // Translate the prefill until the customer makes their own edits.
+  const [pick, setPick] = useState(product);
+  const [edited, setRequest] = useState<string | null>(null);
+  const request = edited ?? (pick
+    ? locale === "so" ? pick.titleSo + "\n" + pick.descriptionSo : pick.title + "\n" + pick.description
+    : [defaultDescription, defaultUrl].filter(Boolean).join("\n"));
   // Keep shared marketplace URLs attached to the request without a separate field.
   const { url, description } = useMemo(() => quoteInput(request), [request]);
-  const [quantity, setQuantity] = useState("1");
+  const [quantity, setQuantity] = useState(defaultQuantity);
   // AI assistant extracted list — appended into the description on accept
   const [aiItems, setAiItems] = useState<{ name: string; quantity: number }[] | null>(null);
   const [city, setCity] = useState("");
@@ -77,6 +89,7 @@ export default function QuoteForm({ defaultUrl = "", defaultDescription = "", de
       "[Web quote request]",
       `${t("quote.contactLine")}: ${name.trim()} — ${phone.trim()}`,
     ];
+    if (pick) lines.push(`[ChinaSuuq ${pick.id}]`);
     if (marketplace === "dollarstore") lines.push(`${t("quote.marketplace")}: ${mpLabel("dollarstore")}`);
     else if (marketplace) lines.push(`${t("quote.marketplace")}: ${mpLabel(marketplace)}`);
     else if (detected) lines.push(`${t("quote.marketplace")}: ${mpLabel(detected)}`);
@@ -94,6 +107,11 @@ export default function QuoteForm({ defaultUrl = "", defaultDescription = "", de
     }
     if (!name.trim() || !phone.trim()) {
       setErrorMsg(t("quote.errContact"));
+      setState("error");
+      return;
+    }
+    if (!city.trim()) {
+      setErrorMsg(locale === "so" ? "Geli magaaladaada." : "Enter your destination city.");
       setState("error");
       return;
     }
@@ -128,7 +146,7 @@ export default function QuoteForm({ defaultUrl = "", defaultDescription = "", de
   };
 
   const reset = () => {
-    setMarketplace(""); setRequest(""); setQuantity("1");
+    setMarketplace(""); setRequest(""); setQuantity("1"); setPick(undefined);
     setCity(""); setName(""); setPhone(""); setAiItems(null);
     setState("idle"); setErrorMsg(null);
   };
@@ -140,6 +158,7 @@ export default function QuoteForm({ defaultUrl = "", defaultDescription = "", de
   if (state === "success") {
     return (
       <motion.div
+        role="status"
         initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
         className="rounded-3xl border border-dark-900/[0.06] bg-white p-8 text-center shadow-sm sm:p-12"
@@ -192,6 +211,23 @@ export default function QuoteForm({ defaultUrl = "", defaultDescription = "", de
       />
 
       <div className="space-y-4">
+        {pick && (
+          <div className="sf-quote-product">
+            <Image src={pick.image} width={78} height={78} alt="" />
+            <div>
+              <small>{locale === "so" ? pick.categorySo : pick.category}</small>
+              <strong>{locale === "so" ? pick.titleSo : pick.title}</strong>
+            </div>
+            <button type="button" className="ml-auto grid size-11 shrink-0 place-items-center rounded-full hover:bg-dark-900/5"
+              aria-label={locale === "so" ? "Ka saar alaabta" : "Remove product"}
+              onClick={() => {
+                setPick(undefined);
+                if (edited === null) setRequest("");
+              }}>
+              <X size={18} />
+            </button>
+          </div>
+        )}
         {/* Description */}
         <div>
           <label htmlFor="q-desc" className={labelCls}>
@@ -217,7 +253,7 @@ export default function QuoteForm({ defaultUrl = "", defaultDescription = "", de
               onExtracted={(items) => {
                 setAiItems(items);
                 const list = items.map((it) => `• ${it.name} × ${it.quantity}`).join("\n");
-                setRequest((d) => (d.trim() ? `${d}\n\n${list}` : list));
+                setRequest((value) => [(value ?? request).trim(), list].filter(Boolean).join("\n\n"));
                 const totalQty = items.reduce((s, it) => s + (Number(it.quantity) || 1), 0);
                 if (quantity === "1" && totalQty > 1) setQuantity(String(totalQty));
               }}

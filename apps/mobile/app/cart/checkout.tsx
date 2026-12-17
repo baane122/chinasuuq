@@ -450,7 +450,7 @@ function CheckoutScreenContent() {
 
   const renderStep1 = () => (
     <View style={styles.stepContent}>
-      <Text style={styles.stepTitle}>{t("checkout.contactInfo")}</Text>
+      <Text accessibilityRole="header" style={styles.stepTitle}>{t("checkout.contactInfo")}</Text>
       {savedAddresses.length > 0 && (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled"
           contentContainerStyle={{ gap: 10, paddingBottom: 15 }}>
@@ -488,7 +488,7 @@ function CheckoutScreenContent() {
 
   const renderStep2 = () => (
     <View style={styles.stepContent}>
-      <Text style={styles.stepTitle}>{t("checkout.shippingMethod")}</Text>
+      <Text accessibilityRole="header" style={styles.stepTitle}>{t("checkout.shippingMethod")}</Text>
       <TouchableOpacity style={[styles.shippingCard, shippingMethod === "air" && styles.shippingCardActive]} accessibilityRole="radio" accessibilityState={{ checked: shippingMethod === "air" }} onPress={() => pickShipping("air")} activeOpacity={0.7}>
         <View style={styles.shippingIconBox}>
           <Plane size={28} color={shippingMethod === "air" ? COLORS.primary : COLORS.gray400} />
@@ -530,7 +530,7 @@ function CheckoutScreenContent() {
 
   const renderStep3 = () => (
     <View style={styles.stepContent}>
-      <Text style={styles.stepTitle}>{t("checkout.paymentMethod")}</Text>
+      <Text accessibilityRole="header" style={styles.stepTitle}>{t("checkout.paymentMethod")}</Text>
       <PaymentMethodCard icon={Smartphone} name="ZAAD" description={so ? "Lacag ku dir taleefanka" : "Mobile money transfer"} selected={paymentMethod === "zaad"} onSelect={() => pickPayment("zaad")} />
       <PaymentMethodCard icon={Wallet} name="eDahab" description={so ? "Ku bixi taleefanka" : "Mobile wallet payment"} selected={paymentMethod === "edahab"} onSelect={() => pickPayment("edahab")} />
       <PaymentMethodCard icon={Phone} name="EVC Plus" description={so ? "Lacag ku dir taleefanka" : "Mobile money transfer"} selected={paymentMethod === "evc"} onSelect={() => pickPayment("evc")} />
@@ -577,12 +577,12 @@ function CheckoutScreenContent() {
 
   const renderStep4 = () => (
     <View style={styles.stepContent}>
-      <Text style={styles.stepTitle}>{t("checkout.orderSummary")}</Text>
+      <Text accessibilityRole="header" style={styles.stepTitle}>{t("checkout.orderSummary")}</Text>
       <View style={styles.summaryCard}>
         {cartItems.map((item) => (
           <View key={item.id} style={styles.summaryRow}>
             <View style={{ flex: 1 }}>
-              <Text style={styles.summaryItemName}>{item.quantity} × {item.product.title_english || item.product.title_original}</Text>
+              <Text style={styles.summaryItemName}>{item.quantity} × {(so && item.product.title_somali) || item.product.title_english || item.product.title_original}</Text>
               {!!describeCartOptions(item) && <Text style={styles.addressSummary}>{describeCartOptions(item)}</Text>}
             </View>
             <Text style={styles.summaryItemPrice}>{formatUSD(item.price_usd_estimated * item.quantity)}</Text>
@@ -740,10 +740,10 @@ const styles = StyleSheet.create({
     marginBottom: SPACING.xs,
   },
   paymentIdWrap: { marginTop: SPACING.md },
-  paymentHint: { fontSize: 12, color: COLORS.textMuted, marginTop: 4 },
+  paymentHint: { fontSize: 13, lineHeight: 19, color: COLORS.textSecondary, marginTop: 4 },
   // Steps
   stepContent: {},
-  stepTitle: { fontSize: 18, fontFamily: FONTS.bold, color: COLORS.black, marginBottom: SPACING.lg },
+  stepTitle: { fontSize: 20, letterSpacing: -0.35, fontFamily: FONTS.bold, color: COLORS.black, marginBottom: SPACING.lg },
   label: { fontSize: 14, fontFamily: FONTS.semibold, color: COLORS.black, marginBottom: SPACING.xs, marginTop: SPACING.md },
   input: { width: "100%", height: 52, borderRadius: RADIUS.lg, borderWidth: 1, borderColor: COLORS.border, paddingHorizontal: SPACING.lg, fontSize: 15, marginBottom: SPACING.sm, color: COLORS.black, backgroundColor: COLORS.white },
   // Dropdown
@@ -762,9 +762,9 @@ const styles = StyleSheet.create({
   shippingIconBox: { width: 52, height: 52, borderRadius: RADIUS.md, backgroundColor: COLORS.gray50, alignItems: "center", justifyContent: "center", marginRight: SPACING.md },
   shippingInfo: { flex: 1 },
   shippingTitle: { fontSize: 15, fontFamily: FONTS.semibold, color: COLORS.black },
-  shippingTitleActive: { color: COLORS.primary },
+  shippingTitleActive: { color: "#A03604" },
   shippingDesc: { fontSize: 12, color: COLORS.textSecondary, marginTop: 2 },
-  shippingCost: { fontSize: 14, fontFamily: FONTS.bold, color: COLORS.primary, marginTop: SPACING.xs },
+  shippingCost: { fontSize: 14, fontFamily: FONTS.bold, color: "#A03604", marginTop: SPACING.xs },
   radioOuter: { width: 22, height: 22, borderRadius: 11, borderWidth: 2, borderColor: COLORS.gray300, alignItems: "center", justifyContent: "center" },
   radioOuterActive: { borderColor: COLORS.primary },
   radioDot: { width: 12, height: 12, borderRadius: 6, backgroundColor: COLORS.primary },
@@ -777,13 +777,13 @@ const styles = StyleSheet.create({
   summaryValue: { fontSize: 14, fontFamily: FONTS.semibold, color: COLORS.black },
   divider: { height: 1, backgroundColor: COLORS.border, marginVertical: SPACING.md },
   totalLabel: { flex: 1, marginRight: 8, fontSize: 16, fontFamily: FONTS.bold, color: COLORS.black },
-  totalValue: { fontSize: 18, fontFamily: FONTS.bold, color: COLORS.primary },
-  shippingNote: { flexDirection: "row", justifyContent: "flex-end", paddingTop: SPACING.xs },
-  shippingNoteText: { fontSize: 12, fontFamily: FONTS.regular, color: COLORS.textMuted, fontStyle: "italic" },
+  totalValue: { fontSize: 20, fontFamily: FONTS.bold, color: COLORS.black },
+  shippingNote: { flexDirection: "row", padding: SPACING.md, marginTop: SPACING.md, borderRadius: RADIUS.md, backgroundColor: COLORS.warmWhite },
+  shippingNoteText: { flex: 1, fontSize: 13, lineHeight: 19, fontFamily: FONTS.medium, color: COLORS.textSecondary },
   infoSummary: { backgroundColor: COLORS.white, borderRadius: RADIUS.lg, padding: SPACING.lg, marginTop: SPACING.md, borderWidth: 1, borderColor: COLORS.border },
   infoLabel: { fontSize: 13, color: COLORS.textSecondary, marginBottom: SPACING.xs },
   legalLinks: { flexDirection: "row", flexWrap: "wrap", gap: SPACING.lg, marginLeft: 32 },
-  legalLink: { color: COLORS.primaryDark, fontFamily: FONTS.semibold, paddingVertical: 12, textDecorationLine: "underline" },
+  legalLink: { color: "#A03604", fontFamily: FONTS.semibold, paddingVertical: 12, textDecorationLine: "underline" },
   termsRow: { minHeight: 44, flexDirection: "row", alignItems: "center", marginTop: SPACING.lg, gap: SPACING.sm },
   checkbox: { width: 24, height: 24, borderRadius: RADIUS.sm, borderWidth: 2, borderColor: COLORS.border, alignItems: "center", justifyContent: "center" },
   checkboxActive: { backgroundColor: COLORS.primary, borderColor: COLORS.primary },
@@ -806,7 +806,7 @@ const styles = StyleSheet.create({
   emptyCartTitle: { fontSize: 14, fontFamily: FONTS.bold, color: COLORS.black },
   emptyCartBody: { fontSize: 12, color: COLORS.gray500, marginTop: 4, lineHeight: 17 },
   nextBtnText: { textAlign: "center", fontSize: 16, fontFamily: FONTS.bold, color: COLORS.black },
-  whatsappLink: { flexDirection: "row", alignItems: "center", justifyContent: "center", marginTop: SPACING.md, gap: SPACING.xs },
-  whatsappLinkText: { fontSize: 13, color: COLORS.whatsapp, fontFamily: FONTS.semibold },
+  whatsappLink: { minHeight: 44, flexDirection: "row", alignItems: "center", justifyContent: "center", marginTop: 2, gap: SPACING.xs },
+  whatsappLinkText: { flexShrink: 1, textAlign: "center", fontSize: 13, color: "#146444", fontFamily: FONTS.semibold },
   bottomSpacer: { height: 20 },
 });

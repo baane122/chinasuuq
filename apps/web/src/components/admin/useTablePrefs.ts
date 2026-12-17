@@ -53,10 +53,15 @@ export interface TablePreferenceApi {
   headClassName: string;
 }
 
+// Keep controls functional when the browser blocks storage or the quota is full.
+const sessionPrefs = new Map<string, string>();
+
 // React compares snapshots with Object.is. Returning a freshly parsed object
 // here would make unchanged settings look like another store update on every
 // render, including immediately after an operator changes density or columns.
 function readSnapshot(tableId: string): string | null {
+  const fallback = sessionPrefs.get(tableId);
+  if (fallback !== undefined) return fallback;
   try {
     return window.localStorage.getItem(storageKey(tableId));
   } catch {
@@ -115,10 +120,12 @@ export function useTablePrefs(tableId: string): TablePreferenceApi {
 
   const persist = useCallback(
     (next: TablePrefs) => {
+      const serialized = JSON.stringify(next);
       try {
-        window.localStorage.setItem(storageKey(tableId), JSON.stringify(next));
+        window.localStorage.setItem(storageKey(tableId), serialized);
+        sessionPrefs.delete(tableId);
       } catch {
-        // Private mode / quota: the table still works, it just won't remember.
+        sessionPrefs.set(tableId, serialized);
       }
       // Notify this tab's subscribers (the `storage` event only fires for other
       // tabs).

@@ -1,3 +1,4 @@
+import { illustrationFor } from "@/lib/somaliaPicks";
 import { useAuthStore } from "@/store/auth";
 import React, { useCallback, useMemo, useRef, useState } from "react";
 import {
@@ -51,6 +52,7 @@ export const ProductCard = React.memo(
     const [failedUri, setFailedUri] = useState<string | null>(null);
     const thumbFailed = failedUri === thumb;
     const showPhoto = thumb !== null && !thumbFailed;
+    const sample = showPhoto ? undefined : illustrationFor(product.title_english);
 
     // Title chain that finally includes Somali: in Somali mode the Somali
     // title wins, then English, then the original Chinese; in English mode
@@ -115,7 +117,7 @@ export const ProductCard = React.memo(
     }, [eventKind, onPress, product]);
 
     const signedIn = useAuthStore((state) => !!state.user?.id);
-    const quickAdd = signedIn && !product.variants?.length && usdPrice > 0;
+    const quickAdd = signedIn && !product.variants?.length && usdPrice > 0 && product.stock_status !== "out_of_stock";
     const addLabel = quickAdd
       ? (locale === "so" ? "Ku dar" : "Add to cart")
       : (locale === "so" ? "Eeg alaabta" : "View product");
@@ -151,6 +153,8 @@ export const ProductCard = React.memo(
               placeholder={COLORS.gray100}
               onError={() => setFailedUri(thumb)}
             />
+          ) : sample ? (
+            <Image source={sample} style={styles.image} contentFit="cover" recyclingKey={product.id} />
           ) : (
             <View style={styles.imageFallback}>
               <Image source={require("../../../assets/icons/packaging.webp")} style={{width: 46, height: 46}} contentFit="contain" />
@@ -160,6 +164,11 @@ export const ProductCard = React.memo(
             </View>
           )}
 
+          {!!sample && !lowStock && (
+            <View style={styles.stockBadge}>
+              <Text style={styles.stockBadgeText}>{locale === "so" ? "Sawir tusaale ah" : "Illustration"}</Text>
+            </View>
+          )}
           {photos.length > 1 && (
             <View style={styles.imageCountPill}>
               <Images size={10} color={COLORS.white} />
@@ -209,6 +218,9 @@ export const ProductCard = React.memo(
         </View>
 
         <View style={styles.info}>
+          {!!product.category && (
+            <Text style={styles.categoryChip} numberOfLines={1}>{product.category}</Text>
+          )}
           <Text style={styles.title} numberOfLines={2}>
             {displayTitle}
           </Text>
@@ -268,16 +280,10 @@ export const ProductCard = React.memo(
                 {minimum.enforce ? (locale === "so" ? "Ugu yar " : "Min. ") + smartMOQ : (locale === "so" ? "Hubi tirada" : "Check minimum")}
               </Text>
             </View>
-            {Boolean(product.category) && (
-              <Text style={styles.categoryChip} numberOfLines={1}>
-                {product.category}
-              </Text>
-            )}
           </View>
         </View>
 
       </TouchableOpacity>
-      {product.stock_status !== "out_of_stock" && (
         <TouchableOpacity
           style={styles.addButton}
           activeOpacity={0.75}
@@ -288,7 +294,6 @@ export const ProductCard = React.memo(
           {quickAdd && <Plus size={16} color={COLORS.black} strokeWidth={2.5} />}
           <Text style={styles.addText}>{addLabel}</Text>
         </TouchableOpacity>
-      )}
     </Animated.View>
   );
   },
@@ -412,10 +417,11 @@ const styles = StyleSheet.create({
     gap: 5,
   },
   title: {
-    fontSize: 13,
+    fontSize: 14,
     fontFamily: FONTS.semibold,
     color: COLORS.black,
-    lineHeight: 17.5,
+    lineHeight: 18,
+    letterSpacing: -.35,
   },
   priceRow: {
     flexWrap: "wrap",
@@ -427,7 +433,7 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     fontSize: 17,
     fontFamily: FONTS.bold,
-    color: COLORS.primary,
+    color: COLORS.black,
     letterSpacing: -0.3,
   },
   stockDot: {
@@ -483,12 +489,9 @@ const styles = StyleSheet.create({
     color: COLORS.primaryDark,
   },
   categoryChip: {
-    flex: 1,
-    fontSize: 9.5,
-    fontFamily: FONTS.regular,
-    color: COLORS.textMuted,
-    textTransform: "uppercase",
-    letterSpacing: 0.4,
+    fontSize: 11,
+    fontFamily: FONTS.medium,
+    color: COLORS.gray600,
   },
   addButton: {
     flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4,

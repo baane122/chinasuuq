@@ -1,11 +1,11 @@
 import React, { useState } from "react";
 import { View, Text, StyleSheet, Pressable, LayoutAnimation, Platform, UIManager } from "react-native";
-import { ChevronDown, ChevronRight } from "lucide-react-native";
+import { ChevronDown, ChevronRight, Ship, Plane } from "lucide-react-native";
 import { useRouter } from "expo-router";
 import * as Haptics from "expo-haptics";
 import { COLORS, SPACING, RADIUS, FONTS } from "@/lib/theme";
 import type { LocalOrder } from "@/db";
-import { SmartRoute } from "./SmartRoute";
+import { useI18n } from "@/lib/i18n";
 import { OrderInsights } from "./OrderInsights";
 
 if (Platform.OS === "android" && UIManager.setLayoutAnimationEnabledExperimental) {
@@ -19,8 +19,10 @@ interface ActiveOrderCardProps {
 
 export function ActiveOrderCard({ order, index }: ActiveOrderCardProps) {
   const router = useRouter();
+  const so = useI18n().locale === "so";
   const [expanded, setExpanded] = useState(index === 0); // first order expanded by default
   const method = order.shipping_method === "sea" ? "sea" : "air";
+  const MethodIcon = method === "air" ? Plane : Ship;
   const itemCount = order.items.reduce((sum, i) => sum + i.quantity, 0);
   const date = new Date(order.created_at).toLocaleDateString("en-US", {
     month: "short",
@@ -35,58 +37,45 @@ export function ActiveOrderCard({ order, index }: ActiveOrderCardProps) {
   };
 
   return (
-    <Pressable
-      style={({ pressed }) => [styles.card, pressed && styles.cardPressed]}
-      onPress={toggle}
-    >
-      {/* Header */}
-      <View style={styles.header}>
+    <View style={styles.card}>
+      <Pressable accessibilityRole="button" accessibilityState={{ expanded }} onPress={toggle}
+        style={({ pressed }) => [styles.header, pressed && styles.cardPressed]}>
         <View style={styles.headerLeft}>
           <View style={[styles.refIcon, { backgroundColor: method === "air" ? COLORS.air + "1A" : COLORS.sea + "1A" }]}>
-            <Text style={styles.refIconText}>#{String(index + 1).padStart(2, "0")}</Text>
+            <MethodIcon color={method === "air" ? COLORS.air : COLORS.sea} size={20} />
           </View>
           <View style={styles.headerInfo}>
             <Text style={styles.reference}>{order.reference}</Text>
-            <Text style={styles.date}>{date}</Text>
+            <Text style={styles.date}>{date} · {method === "air" ? (so ? "Hawada" : "Air") : (so ? "Badda" : "Sea")}</Text>
           </View>
         </View>
-        <Pressable
-          style={styles.toggleWrap}
-          onPress={toggle}
-          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-        >
+        <View style={styles.toggleWrap}>
           {expanded ? (
             <ChevronDown size={20} color={COLORS.primary} />
           ) : (
             <ChevronRight size={20} color={COLORS.primary} />
           )}
-        </Pressable>
-      </View>
+        </View>
+      </Pressable>
 
       {/* Collapsible body */}
       {expanded && (
         <View style={styles.body}>
-          <SmartRoute
-            method={method}
-            city={order.city}
-            status={order.status}
-          />
-
           <OrderInsights order={order} />
 
           <View style={styles.summaryRow}>
             <View style={styles.summaryBlock}>
-              <Text style={styles.summaryLabel}>Items</Text>
+              <Text style={styles.summaryLabel}>{so ? "Alaab" : "Items"}</Text>
               <Text style={styles.summaryValue}>{itemCount}</Text>
             </View>
             <View style={styles.summaryDivider} />
             <View style={styles.summaryBlock}>
-              <Text style={styles.summaryLabel}>Destination</Text>
+              <Text style={styles.summaryLabel}>{so ? "Goobta" : "Destination"}</Text>
               <Text style={styles.summaryValue}>{order.city || "—"}</Text>
             </View>
             <View style={styles.summaryDivider} />
             <View style={styles.summaryBlock}>
-              <Text style={styles.summaryLabel}>Total</Text>
+              <Text style={styles.summaryLabel}>{so ? "Wadarta" : "Total"}</Text>
               <Text style={[styles.summaryValue, styles.summaryTotal]}>
                 ${order.total_usd.toFixed(2)}
               </Text>
@@ -95,19 +84,19 @@ export function ActiveOrderCard({ order, index }: ActiveOrderCardProps) {
 
           {/* Actions */}
           <View style={styles.actions}>
-            <Pressable
+            <Pressable accessibilityRole="button"
               style={({ pressed }) => [styles.detailBtn, pressed && { opacity: 0.8 }]}
               onPress={() => {
                 Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
                 router.push(`/orders/${order.id}`);
               }}
             >
-              <Text style={styles.detailBtnText}>View Details</Text>
+              <Text style={styles.detailBtnText}>{so ? "Faahfaahinta dalabka" : "View order details"}</Text>
             </Pressable>
           </View>
         </View>
       )}
-    </Pressable>
+    </View>
   );
 }
 
@@ -116,7 +105,6 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.white,
     borderRadius: RADIUS.lg,
     padding: SPACING.lg,
-    marginHorizontal: SPACING.lg,
     marginBottom: SPACING.md,
     borderWidth: 1,
     borderColor: COLORS.border,
@@ -141,11 +129,6 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     marginRight: SPACING.md,
   },
-  refIconText: {
-    fontSize: 14,
-    fontFamily: FONTS.bold,
-    color: COLORS.black,
-  },
   headerInfo: { flex: 1 },
   reference: {
     fontSize: 15,
@@ -155,7 +138,7 @@ const styles = StyleSheet.create({
   date: {
     fontSize: 12,
     fontFamily: FONTS.regular,
-    color: COLORS.textMuted,
+    color: COLORS.textSecondary,
     marginTop: 2,
   },
   toggleWrap: {
@@ -182,19 +165,20 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.border,
   },
   summaryLabel: {
-    fontSize: 10,
+    textAlign: "center",
+    fontSize: 11,
     fontFamily: FONTS.medium,
-    color: COLORS.textMuted,
-    textTransform: "uppercase",
+    color: COLORS.textSecondary,
     marginBottom: 3,
   },
   summaryValue: {
+    textAlign: "center",
     fontSize: 14,
     fontFamily: FONTS.semibold,
     color: COLORS.black,
   },
   summaryTotal: {
-    color: COLORS.primary,
+    color: COLORS.black,
     fontFamily: FONTS.bold,
   },
   actions: {
@@ -203,14 +187,14 @@ const styles = StyleSheet.create({
   },
   detailBtn: {
     flex: 1,
-    height: 44,
-    borderRadius: RADIUS.lg,
+    minHeight: 48,
+    borderRadius: RADIUS.md,
     backgroundColor: COLORS.primary,
     alignItems: "center",
     justifyContent: "center",
   },
   detailBtnText: {
-    color: COLORS.white,
+    color: COLORS.black,
     fontSize: 14,
     fontFamily: FONTS.bold,
   },

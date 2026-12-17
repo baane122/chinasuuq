@@ -380,7 +380,8 @@ export function buildProductPayload(
     payload.created_at = now;
     payload.updated_at = now;
     const visible = visibleAttributesFromForm(v);
-    return { payload, attributesVisible: Object.keys(visible).length ? visible : {} };
+    payload.attributes = visible;
+    return { payload, attributesVisible: visible };
   }
 
   // UPDATE: send only what changed. A column the form did not touch is never
@@ -431,8 +432,12 @@ function rowsAs<T>(data: unknown): T[] {
   return (data ?? []) as unknown as T[];
 }
 
-function productResult(row: ProductRow | null | undefined): CatalogProduct | null {
-  return row ? toCatalogProduct(row) : null;
+// PostgREST maybeSingle returns an object or null. Treating it as an array
+// reported success as failure and encouraged users to create duplicate rows.
+function productResult(data: unknown, expectedId?: string): CatalogProduct | null {
+  const row = data as ProductRow | null;
+  if (!row || typeof row.id !== "string" || !row.id || (expectedId && expectedId !== row.id)) return null;
+  return toCatalogProduct(row);
 }
 
 /**
@@ -467,7 +472,7 @@ export async function updateProduct(
     .select(PRODUCT_SELECT)
     .maybeSingle();
   if (error) return { ok: false, reason: error.message };
-  const saved = productResult(rowsAs<ProductRow>(data)[0]);
+  const saved = productResult(data, id);
   if (!saved) {
     return { ok: false, reason: "Nothing was updated — your role's row-level security refused the write, or the row was deleted." };
   }
@@ -481,7 +486,7 @@ export async function createProduct(payload: Record<string, unknown>): Promise<R
     .select(PRODUCT_SELECT)
     .maybeSingle();
   if (error) return { ok: false, reason: error.message };
-  const saved = productResult(rowsAs<ProductRow>(data)[0]);
+  const saved = productResult(data);
   if (!saved) return { ok: false, reason: "The insert was not accepted — nothing was written." };
   return { ok: true, data: saved };
 }
@@ -543,8 +548,8 @@ export async function quickSetStatus(id: string, status: string): Promise<Result
     .select("id")
     .maybeSingle();
   if (error) return { ok: false, reason: error.message };
-  if (!data) return { ok: false, reason: "Blocked by permissions — your role could not change this product." };
-  return { ok: true, data: rowsAs<{ id: string }>(data)[0] };
+  if (data?.id !== id) return { ok: false, reason: "Could not confirm the status change. Refresh and check this product." };
+  return { ok: true, data: { id: data.id } };
 }
 
 /* ── Bulk writes (batched `.in()` — same URL-size budget as reads) ─────── */
@@ -712,7 +717,8 @@ export async function fetchAdminProducts(q: AdminProductsQuery = {}): Promise<Re
     query = query.is("category_id", "null").or("category.is.null,category.eq.");
   } else if (category) {
     const cats = await fetchCategories({ includeInactive: true });
-    const wanted = (cats.ok ? cats.data : []).find((c: CategoryRow) => c.id === category) ?? null;
+    if (!cats.ok) return { ok: false, reason: cats.reason };
+    const wanted = cats.data.find((c: CategoryRow) => c.id === category) ?? null;
     if (!wanted) {
       return {
         ok: true,
@@ -767,7 +773,7 @@ export async function fetchCatalogKpis(): Promise<CatalogKpis> {
   };
   const apply = (res: { count: number | null; error: { message?: string } | null | undefined }, label: string, key: keyof Omit<CatalogKpis, "errors">) => {
     if (res.error) out.errors.push(`${label} count failed: ${res.error.message || "no response"}`);
-    else out[key] = res.count ?? 0;
+    else out[key] = res.count;
   };
   const [total, active, draft, archived, low, oos] = await Promise.all([
     base(),
@@ -802,7 +808,7 @@ export async function fetchCategoryCounts(categories: CategoryRow[]): Promise<Re
         .from("source_products")
         .select("id", { count: "exact", head: true })
         .or(parts.join(","));
-      out[c.id] = error ? null : count ?? 0;
+      out[c.id] = error ? null : count;
     })
   );
   const { count, error } = await supabase
@@ -810,6 +816,6 @@ export async function fetchCategoryCounts(categories: CategoryRow[]): Promise<Re
     .select("id", { count: "exact", head: true })
     .is("category_id", "null")
     .or("category.is.null,category.eq.");
-  out[UNCATEGORISED] = error ? null : count ?? 0;
+  out[UNCATEGORISED] = error ? null : count;
   return out;
 }

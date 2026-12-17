@@ -19,6 +19,7 @@ import ShelfCard from "./ShelfCard";
 
 interface TrendingShelfProps {
   items: CatalogProduct[];
+  canEdit: boolean;
   loading: boolean;
   error: string | null;
   onRetry: () => void;
@@ -38,6 +39,7 @@ function sameOrder(a: CatalogProduct[], b: CatalogProduct[]): boolean {
 
 export default function TrendingShelf({
   items,
+  canEdit,
   loading,
   error,
   onRetry,
@@ -69,11 +71,21 @@ export default function TrendingShelf({
   const [syncedItems, setSyncedItems] = useState(items);
   if (syncedItems !== items) {
     setSyncedItems(items);
-    if (!sameOrder(savedSnapshot, items) && !sameOrder(order, items)) {
+    // Notes and photos can change even when the IDs stay in order. Refresh
+    // the row objects without discarding local moves or resurrecting unpins.
+    if (sameOrder(savedSnapshot, order)) {
       setOrder(items);
-      setSavedSnapshot(items);
-      // failedIds is intentionally kept — the operator dismisses those.
+    } else {
+      const incoming = new Map(items.map(item => [item.id, item]));
+      const edits = order.flatMap(item => {
+        const updated = incoming.get(item.id);
+        if (!updated) return [];
+        incoming.delete(item.id);
+        return [updated];
+      });
+      setOrder([...edits, ...incoming.values()]);
     }
+    setSavedSnapshot(items);
   }
 
   const dirty = !sameOrder(order, savedSnapshot);
@@ -84,7 +96,7 @@ export default function TrendingShelf({
   );
 
   const move = (from: number, to: number) => {
-    if (to < 0 || to >= order.length || from === to) return;
+    if (!canEdit || saving || to < 0 || to >= order.length || from === to) return;
     setOrder((prev) => {
       const next = prev.slice();
       const [item] = next.splice(from, 1);
@@ -116,7 +128,7 @@ export default function TrendingShelf({
     try {
       const failed = await onPersist(order.map((p) => p.id));
       if (failed.length === 0) {
-        setSavedSnapshot(order); // now the truth
+        setFailedIds([]); // onPersist refreshed the authoritative rows
       } else {
         setFailedIds(failed);
       }
@@ -145,9 +157,9 @@ export default function TrendingShelf({
         <EmptyState
           image="/admin/icons/packaging.webp"
           title="No staff picks on the shelf yet"
-          subtitle="Pins are empty. The stored ranking would fall back to marketplace best sellers (1688/Taobao sales counts) — your own engagement data and human picks do not appear until a pin exists here. The customer home shelf that displayed this list was removed on 2026-11-13."
+          subtitle="Select active listings to feature first. The preview fills remaining space using recorded customer activity."
           action={
-            <button onClick={onAddPicks} className="admin-btn-primary">
+            <button onClick={onAddPicks} disabled={!canEdit} className="admin-btn-primary">
               <Plus className="h-4 w-4" /> Pick products to feature
             </button>
           }
@@ -172,7 +184,7 @@ export default function TrendingShelf({
               <RotateCcw className="h-3.5 w-3.5" /> Discard
             </button>
           )}
-          <button onClick={handleSave} disabled={!dirty || saving} className="admin-btn-primary h-8 px-3 text-xs">
+          <button onClick={handleSave} disabled={!canEdit || !dirty || saving} className="admin-btn-primary h-8 px-3 text-xs">
             {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
             {saving ? "Saving…" : "Save order"}
           </button>
@@ -215,7 +227,7 @@ export default function TrendingShelf({
               product={product}
               index={i}
               count={order.length}
-              disabled={saving}
+              disabled={!canEdit || saving}
               dragging={draggingIndex === i}
               dragOver={dragOver === i}
               onMoveUp={(idx) => move(idx, idx - 1)}

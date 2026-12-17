@@ -47,7 +47,7 @@ export function AuthSubmitButton({
       accessibilityState={{ disabled: busy, busy: !!loading }}
     >
       {loading ? (
-        <ActivityIndicator color={COLORS.white} />
+        <ActivityIndicator color={COLORS.black} />
       ) : (
         <View style={styles.content}>
           {icon}
@@ -61,6 +61,7 @@ export function AuthSubmitButton({
 const styles = StyleSheet.create({
   button: {
     minHeight: 54,
+    paddingVertical: 12, paddingHorizontal: 16,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: COLORS.primary,
@@ -68,7 +69,7 @@ const styles = StyleSheet.create({
     marginTop: SPACING.sm,
     shadowColor: COLORS.primary,
     shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.2,
+    shadowOpacity: 0.12,
     shadowRadius: 8,
     elevation: 3,
   },
@@ -82,8 +83,9 @@ const styles = StyleSheet.create({
     gap: SPACING.sm,
   },
   text: {
+    textAlign: "center", flexShrink: 1,
     fontSize: 16,
     fontFamily: FONTS.bold,
-    color: COLORS.white,
+    color: COLORS.black,
   },
 });

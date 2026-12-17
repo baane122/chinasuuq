@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useMemo } from "react";
+import React, { useState, useCallback } from "react";
 import {
   View,
   Text,
@@ -7,22 +7,14 @@ import {
   RefreshControl,
   Pressable,
   TouchableOpacity,
-  Linking,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter, useFocusEffect } from "expo-router";
-import { Image } from "expo-image";
-import {
-  ShoppingCart,
-  Package,
-  Truck,
-  Trash2,
-  Minus,
-  Plus,
-  MessageCircle,
-} from "lucide-react-native";
+import { Search } from "lucide-react-native";
+import { CartScreenContent } from "../cart/index";
+import { orderLabel, paidOrderTotal } from "@/lib/orderProgress";
 import * as Haptics from "expo-haptics";
-import { COLORS, SPACING, RADIUS, FONTS, whatsappOrderLink } from "@/lib/theme";
+import { COLORS, SPACING, RADIUS, FONTS } from "@/lib/theme";
 import { useI18n } from "@/lib/i18n";
 import { getOrdersByUser } from "@/db/index";
 import type { LocalOrder } from "@/db/index";
@@ -36,7 +28,6 @@ import { SignInPrompt } from "@/components/ui/SignInPrompt";
 import { EmptyState } from "@/components/EmptyState";
 import { FadeIn } from "@/components/animations/FadeIn";
 import { ActiveOrderCard } from "@/components/orders/ActiveOrderCard";
-import { MARKETPLACES } from "@/lib/marketplaces";
 
 type TabId = "cart" | "orders" | "tracking";
 
@@ -49,30 +40,26 @@ const ACTIVE_STATUSES = [
 const HISTORY_STATUSES = ["delivered", "cancelled"];
 
 // Status pill metadata for every order status (brand-tinted)
-const STATUS_META: Record<string, { en: string; so: string; color: string; bg: string }> = {
-  pending: { en: "Pending", so: "La sugayo", color: COLORS.warning, bg: COLORS.warningBg },
-  confirmed: { en: "Confirmed", so: "La xaqiijiyay", color: COLORS.info, bg: COLORS.infoBg },
-  purchasing: { en: "Purchasing", so: "Iibsiga", color: COLORS.primary, bg: COLORS.primaryBg },
-  purchased: { en: "Purchased", so: "La iibsaday", color: COLORS.primary, bg: COLORS.primaryBg },
-  in_transit_china: { en: "China Transit", so: "Socda China", color: COLORS.info, bg: COLORS.infoBg },
-  warehouse: { en: "Warehouse", so: "Makhaazad", color: COLORS.gray600, bg: COLORS.gray100 },
-  inspection: { en: "Inspection", so: "Baaritaan", color: COLORS.warning, bg: COLORS.warningBg },
-  consolidated: { en: "Consolidated", so: "La wadajiriyay", color: COLORS.primary, bg: COLORS.primaryBg },
-  shipped: { en: "Shipped", so: "La dirray", color: COLORS.info, bg: COLORS.infoBg },
-  in_transit: { en: "In Transit", so: "Socda", color: COLORS.info, bg: COLORS.infoBg },
-  arrived_somalia: { en: "Arrived", so: "Yimid", color: COLORS.success, bg: COLORS.successBg },
-  customs: { en: "Customs", so: "Caado", color: COLORS.warning, bg: COLORS.warningBg },
-  ready_for_pickup: { en: "Ready", so: "Diyaar", color: COLORS.success, bg: COLORS.successBg },
-  out_for_delivery: { en: "Out for Delivery", so: "La gooynayo", color: COLORS.primary, bg: COLORS.primaryBg },
-  delivered: { en: "Delivered", so: "La gaarsiisay", color: COLORS.success, bg: COLORS.successBg },
-  cancelled: { en: "Cancelled", so: "La joojiyay", color: COLORS.error, bg: COLORS.errorBg },
+const STATUS_META: Record<string, { color: string; bg: string }> = {
+  pending: { color: COLORS.warning, bg: COLORS.warningBg },
+  confirmed: { color: COLORS.info, bg: COLORS.infoBg },
+  purchasing: { color: COLORS.primary, bg: COLORS.primaryBg },
+  purchased: { color: COLORS.primary, bg: COLORS.primaryBg },
+  in_transit_china: { color: COLORS.info, bg: COLORS.infoBg },
+  warehouse: { color: COLORS.gray600, bg: COLORS.gray100 },
+  inspection: { color: COLORS.warning, bg: COLORS.warningBg },
+  consolidated: { color: COLORS.primary, bg: COLORS.primaryBg },
+  shipped: { color: COLORS.info, bg: COLORS.infoBg },
+  in_transit: { color: COLORS.info, bg: COLORS.infoBg },
+  arrived_somalia: { color: COLORS.success, bg: COLORS.successBg },
+  customs: { color: COLORS.warning, bg: COLORS.warningBg },
+  ready_for_pickup: { color: COLORS.success, bg: COLORS.successBg },
+  out_for_delivery: { color: COLORS.primary, bg: COLORS.primaryBg },
+  delivered: { color: COLORS.success, bg: COLORS.successBg },
+  cancelled: { color: COLORS.error, bg: COLORS.errorBg },
 };
 
 type OrderFilter = "all" | "active" | "history";
-
-// Marketplace lookup for icons
-const MARKET_ICON: Record<string, any> = {};
-MARKETPLACES.forEach((m) => { MARKET_ICON[m.id] = m.icon; });
 
 export default function OrdersScreen() {
   const owner = useAuthStore((s) => s.user?.id);
@@ -92,11 +79,6 @@ function OrdersScreenContent() {
   const [loadError, setLoadError] = useState<any>(null);
 
   const cartItems = useCartStore((s) => s.items);
-  const cartGetTotal = useCartStore((s) => s.getTotal);
-  const cartTotal = cartGetTotal();
-  const updateQuantity = useCartStore((s) => s.updateQuantity);
-  const removeItem = useCartStore((s) => s.removeItem);
-
   const authUser = useAuthStore((s) => s.user);
 
   const loadOrders = useCallback(async () => {
@@ -129,25 +111,14 @@ function OrdersScreenContent() {
   const activeOrders = orders.filter((o) => ACTIVE_STATUSES.includes(o.status));
   const historyOrders = orders.filter((o) => HISTORY_STATUSES.includes(o.status));
   const deliveredCount = historyOrders.filter((o) => o.status === "delivered").length;
-  const totalSpent = orders.reduce((sum, o) => sum + (o.total_usd || 0), 0);
+  const totalSpent = paidOrderTotal(orders);
   const visibleOrders =
     orderFilter === "all" ? orders : orderFilter === "active" ? activeOrders : historyOrders;
-
-  // Group cart items by marketplace
-  const cartGrouped = useMemo(() => {
-    const map = new Map<string, typeof cartItems>();
-    for (const it of cartItems) {
-      const m = it.product.marketplace;
-      if (!map.has(m)) map.set(m, []);
-      map.get(m)!.push(it);
-    }
-    return Array.from(map.entries());
-  }, [cartItems]);
 
   const l = (en: string, so: string) => (locale === "en" ? en : so);
 
   const tabs: { id: TabId; label: string; count?: number }[] = [
-    { id: "cart", label: l("Cart", "Dambiisha"), count: cartItems.length || undefined },
+    { id: "cart", label: l("Cart", "Dambiisha"), count: cartItems.reduce((sum, item) => sum + item.quantity, 0) || undefined },
     { id: "orders", label: l("Orders", "Dalabka"), count: orders.length || undefined },
     { id: "tracking", label: l("Tracking", "Raadinta"), count: activeOrders.length || undefined },
   ];
@@ -157,7 +128,12 @@ function OrdersScreenContent() {
       <SafeAreaView style={styles.container} edges={["top"]}>
         {/* ── Header ── */}
         <View style={styles.header}>
-          <Text style={styles.headerTitle}>{l("My Orders", "Dalabkayga")}</Text>
+          <Text style={styles.headerTitle} accessibilityRole="header">{l("My Orders", "Dalabkayga")}</Text>
+          <Pressable accessibilityRole="button" style={({pressed}) => [styles.findOrder, pressed && styles.cardPressed]}
+            onPress={() => router.push("/orders/tracking")}>
+            <Search color={COLORS.black} size={17} />
+            <Text style={styles.findText}>{l("Track", "Raadi")}</Text>
+          </Pressable>
         </View>
 
         {/* ── Tab Bar ── */}
@@ -192,100 +168,7 @@ function OrdersScreenContent() {
         </View>
 
         <FadeIn key={activeTab} duration={210} fromY={6} style={{ flex: 1 }}>
-        {activeTab === "cart" && (
-          <ScrollView
-            style={styles.scroll}
-            showsVerticalScrollIndicator={false}
-            contentContainerStyle={styles.scrollContent}
-          >
-            {cartItems.length === 0 ? (
-              <EmptyState compact image={require("../../assets/icons/cart.webp")} title={t("cart.emptyTitle")}
-                subtitle={t("cart.emptySubtitle")} actionLabel={t("cart.startShopping")} onAction={() => router.push("/(tabs)/markets")} />
-            ) : (
-              <>
-                {/* Total */}
-                <View style={styles.totalBar}>
-                  <Text style={styles.totalLabel}>{l("Total", "Wadarta")}</Text>
-                  <Text style={styles.totalValue}>{formatUSD(cartTotal.subtotalUSD)}</Text>
-                </View>
-
-                {/* Cart items — same card style as markets */}
-                {cartItems.map((item) => {
-                  const img = item.product.images?.[0];
-                  const mName = item.product.marketplace;
-                  return (
-                    <View key={`${item.product_id}-${item.id}`} style={styles.card}>
-                      {/* Product image */}
-                      <View style={styles.cardIconWrap}>
-                        {img ? (
-                          <Image source={{ uri: img }} style={styles.cardIcon} contentFit="cover" transition={120} />
-                        ) : (
-                          <View style={[styles.cardIcon, styles.cardIconFallback]}>
-                            <Package size={20} color={COLORS.gray300} />
-                          </View>
-                        )}
-                      </View>
-
-                      {/* Info */}
-                      <View style={styles.cardInfo}>
-                        <Text style={styles.cardName} numberOfLines={1}>
-                          {(locale === "so" && item.product.title_somali) || item.product.title_english || item.product.title_original}
-                        </Text>
-                        <View style={styles.cardMetaRow}>
-                          <Text style={styles.cardMeta}>{mName}</Text>
-                          <Text style={styles.cardPrice}>{formatUSD(item.price_usd_estimated * item.quantity)}</Text>
-                        </View>
-                        {/* Qty controls */}
-                        <View style={styles.qtyRow}>
-                          <TouchableOpacity style={styles.qtyBtn} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }} onPress={() => updateQuantity(item.id, Math.max(1, item.quantity - 1))}>
-                            <Minus size={12} color={COLORS.gray500} />
-                          </TouchableOpacity>
-                          <Text style={styles.qtyVal}>{item.quantity}</Text>
-                          <TouchableOpacity style={styles.qtyBtn} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }} onPress={() => updateQuantity(item.id, item.quantity + 1)}>
-                            <Plus size={12} color={COLORS.gray500} />
-                          </TouchableOpacity>
-                          <View style={{ flex: 1 }} />
-                          <TouchableOpacity style={styles.qtyBtnDanger} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }} onPress={() => removeItem(item.id)}>
-                            <Trash2 size={12} color={COLORS.error} />
-                          </TouchableOpacity>
-                        </View>
-                      </View>
-                    </View>
-                  );
-                })}
-
-                {/* Bottom actions */}
-                <View style={styles.bottomActions}>
-                  <TouchableOpacity
-                    style={styles.checkoutBtn}
-                    activeOpacity={0.8}
-                    onPress={() => {
-                      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-                      router.push("/cart/checkout");
-                    }}
-                  >
-                    <Text style={styles.checkoutBtnText}>{t("cart.checkout")}</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    style={styles.whatsappBtn}
-                    activeOpacity={0.8}
-                    onPress={() => {
-                      const items = cartItems.map((i) =>
-                        `• ${i.product.title_english || i.product.title_original} x${i.quantity} — ${formatUSD(i.price_usd_estimated * i.quantity)}`
-                      ).join("\n");
-                      const msg = `🛒 *ChinaSuuq Order*\n\n${items}\n\n💰 Total: ${formatUSD(cartTotal.subtotalUSD)}`;
-                      Linking.openURL(whatsappOrderLink(msg));
-                    }}
-                  >
-                    <MessageCircle size={16} color={COLORS.white} />
-                    <Text style={styles.whatsappBtnText}>{l("WhatsApp Order", "Dalab WhatsApp")}</Text>
-                  </TouchableOpacity>
-                </View>
-              </>
-            )}
-            <View style={{ height: 120 }} />
-          </ScrollView>
-        )}
+        {activeTab === "cart" && <CartScreenContent embedded />}
 
         {activeTab === "orders" && (
           <ScrollView
@@ -329,7 +212,7 @@ function OrdersScreenContent() {
                     <Text style={styles.statLabel}>{l("Delivered", "La gaarsiisay")}</Text>
                   </View>
                   <View style={[styles.statTile, styles.statTileDark]}>
-                    <Text style={[styles.statValue, styles.statValueLight]} numberOfLines={1}>
+                    <Text style={[styles.statValue, styles.statValueLight]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
                       {formatUSD(totalSpent)}
                     </Text>
                     <Text style={[styles.statLabel, styles.statLabelLight]}>{l("Total Spent", "Wadarta")}</Text>
@@ -391,7 +274,7 @@ function OrdersScreenContent() {
                           </Text>
                           <View style={[styles.statusPill, { backgroundColor: meta.bg }]}>
                             <View style={[styles.statusDot, { backgroundColor: meta.color }]} />
-                            <Text style={[styles.statusText, { color: meta.color }]}>{l(meta.en, meta.so)}</Text>
+                            <Text style={[styles.statusText, { color: meta.color }]}>{orderLabel(order, locale === "so")}</Text>
                           </View>
                         </View>
                         <Text style={styles.orderItems} numberOfLines={1}>
@@ -463,12 +346,17 @@ const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.warmWhite },
 
   /* ── Header ── */
+  findOrder: { flexDirection: "row", alignItems: "center", gap: 6, minHeight: 44, paddingHorizontal: 14,
+    backgroundColor: COLORS.white, borderRadius: RADIUS.pill, borderWidth: 1, borderColor: COLORS.border },
+  findText: { fontFamily: FONTS.semibold, fontSize: 13, color: COLORS.black },
   header: {
+    flexDirection: "row", alignItems: "center", gap: 8,
     paddingHorizontal: SPACING.xl,
     paddingTop: SPACING.sm,
     paddingBottom: SPACING.md,
   },
   headerTitle: {
+    flex: 1,
     fontSize: 28,
     fontFamily: FONTS.bold,
     color: COLORS.black,
@@ -517,51 +405,7 @@ const styles = StyleSheet.create({
   scroll: { flex: 1 },
   scrollContent: { paddingHorizontal: SPACING.xl },
 
-  /* ── Empty State ── */
-  emptyState: { alignItems: "center", paddingTop: SPACING.xxxl * 2.5 },
-  emptyIconWrap: {
-    width: 72, height: 72, borderRadius: 36,
-    backgroundColor: COLORS.gray100,
-    alignItems: "center", justifyContent: "center", marginBottom: SPACING.lg,
-  },
-  emptyTitle: { fontSize: 17, fontFamily: FONTS.bold, color: COLORS.black, marginBottom: 4 },
-  emptySub: { fontSize: 13, color: COLORS.textSecondary, textAlign: "center", marginBottom: SPACING.xl, lineHeight: 18 },
-  emptyBtn: { backgroundColor: COLORS.primary, paddingHorizontal: SPACING.xl, paddingVertical: 12, borderRadius: RADIUS.pill },
-  emptyBtnText: { color: COLORS.white, fontSize: 14, fontFamily: FONTS.semibold },
-
-  /* ═══ CARD (same as markets) ═══ */
-  card: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: COLORS.white,
-    borderRadius: RADIUS.xl,
-    padding: SPACING.md,
-    gap: SPACING.md,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    marginBottom: 8,
-  },
   cardPressed: { opacity: 0.88, transform: [{ scale: 0.98 }] },
-  cardIconWrap: {
-    width: 56, height: 56, borderRadius: RADIUS.lg,
-    alignItems: "center", justifyContent: "center",
-    overflow: "hidden", flexShrink: 0,
-    backgroundColor: COLORS.gray100,
-  },
-  cardIcon: { width: 56, height: 56, borderRadius: RADIUS.lg },
-  cardIconFallback: { alignItems: "center", justifyContent: "center" },
-  cardInfo: { flex: 1 },
-  cardName: { fontSize: 14, fontFamily: FONTS.bold, color: COLORS.black, marginBottom: 2 },
-  cardMetaRow: {
-    flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 4,
-  },
-  cardMeta: { fontSize: 11, color: COLORS.textMuted },
-  cardPrice: { fontSize: 13, fontFamily: FONTS.bold, color: COLORS.primary },
-  cardArrow: {
-    width: 32, height: 32, borderRadius: 16,
-    backgroundColor: COLORS.gray100,
-    alignItems: "center", justifyContent: "center", flexShrink: 0,
-  },
 
   /* ── Orders: stats + filters + brand cards ── */
   statsRow: { flexDirection: "row", gap: SPACING.sm, marginBottom: SPACING.md },
@@ -575,14 +419,14 @@ const styles = StyleSheet.create({
   statLabel: { fontSize: 10, fontFamily: FONTS.medium, color: COLORS.textSecondary, textAlign: "center" },
   statLabelLight: { color: "rgba(255,255,255,0.72)" },
 
-  filterRow: { flexDirection: "row", gap: SPACING.sm, marginBottom: SPACING.md },
+  filterRow: { flexDirection: "row", flexWrap: "wrap", gap: SPACING.sm, marginBottom: SPACING.md },
   filterChip: {
-    paddingHorizontal: SPACING.lg, paddingVertical: 8, borderRadius: RADIUS.pill,
+    paddingHorizontal: SPACING.md, paddingVertical: 10, borderRadius: RADIUS.pill,
     backgroundColor: COLORS.white, borderWidth: 1, borderColor: COLORS.border,
   },
   filterChipActive: { backgroundColor: COLORS.primary, borderColor: COLORS.primary },
   filterChipText: { fontSize: 13, fontFamily: FONTS.semibold, color: COLORS.textSecondary },
-  filterChipTextActive: { color: COLORS.white },
+  filterChipTextActive: { color: COLORS.black },
   filterEmpty: {
     paddingVertical: SPACING.xxl, alignItems: "center", borderRadius: RADIUS.lg,
     backgroundColor: COLORS.white, borderWidth: 1, borderColor: COLORS.border,
@@ -601,50 +445,14 @@ const styles = StyleSheet.create({
   orderTop: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 6 },
   orderRef: { flex: 1, fontSize: 14, fontFamily: FONTS.bold, color: COLORS.black, marginRight: SPACING.sm },
   statusPill: {
+    maxWidth: "58%",
     flexDirection: "row", alignItems: "center", gap: 5,
     paddingHorizontal: 9, paddingVertical: 4, borderRadius: RADIUS.pill,
   },
   statusDot: { width: 6, height: 6, borderRadius: 3 },
-  statusText: { fontSize: 11, fontFamily: FONTS.semibold },
+  statusText: { flexShrink: 1, fontSize: 11, fontFamily: FONTS.semibold },
   orderItems: { fontSize: 12, fontFamily: FONTS.regular, color: COLORS.textSecondary, marginBottom: SPACING.sm },
   orderBottom: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   orderDate: { fontSize: 11, fontFamily: FONTS.medium, color: COLORS.textMuted, flex: 1, marginRight: SPACING.sm },
-  orderTotal: { fontSize: 16, fontFamily: FONTS.bold, color: COLORS.primary },
-
-  /* ── Total ── */
-  totalBar: {
-    flexDirection: "row", alignItems: "center", justifyContent: "space-between",
-    backgroundColor: COLORS.white, borderRadius: RADIUS.xl,
-    padding: SPACING.lg, marginBottom: SPACING.md,
-    borderWidth: 1, borderColor: COLORS.border,
-  },
-  totalLabel: { fontSize: 13, color: COLORS.textMuted },
-  totalValue: { fontSize: 22, fontFamily: FONTS.bold, color: COLORS.black },
-
-  /* ── Qty controls ── */
-  qtyRow: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 4 },
-  qtyBtn: {
-    width: 28, height: 28, borderRadius: 8,
-    borderWidth: 1, borderColor: COLORS.border, backgroundColor: COLORS.white,
-    alignItems: "center", justifyContent: "center",
-  },
-  qtyBtnDanger: {
-    width: 28, height: 28, borderRadius: 8,
-    borderWidth: 1, borderColor: COLORS.errorBg, backgroundColor: COLORS.white,
-    alignItems: "center", justifyContent: "center",
-  },
-  qtyVal: { fontSize: 13, fontFamily: FONTS.bold, color: COLORS.black, minWidth: 20, textAlign: "center" },
-
-  /* ── Bottom Actions ── */
-  bottomActions: { marginTop: SPACING.md, gap: 8 },
-  checkoutBtn: {
-    height: 50, borderRadius: RADIUS.lg, backgroundColor: COLORS.primary,
-    justifyContent: "center", alignItems: "center",
-  },
-  checkoutBtnText: { fontSize: 16, fontFamily: FONTS.bold, color: COLORS.white },
-  whatsappBtn: {
-    height: 48, borderRadius: RADIUS.lg, backgroundColor: COLORS.darkSurface,
-    flexDirection: "row", justifyContent: "center", alignItems: "center", gap: SPACING.sm,
-  },
-  whatsappBtnText: { fontSize: 15, fontFamily: FONTS.semibold, color: COLORS.white },
+  orderTotal: { fontSize: 16, fontFamily: FONTS.bold, color: COLORS.black },
 });
