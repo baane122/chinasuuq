@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { ArrowRight, ArrowUpRight, ChevronDown, Minus, Plus, Search, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { useI18n } from "@/lib/i18n";
 import { SOMALIA_PICKS, type SomaliaPick } from "@/lib/somaliaPicks";
 
@@ -45,7 +45,7 @@ function Detail({ product, close }: { product: SomaliaPick; close: () => void })
         {!valid && <p role="alert">{so ? "Geli tiro dhan oo ka badan eber." : "Enter a whole number greater than zero."}</p>}
         <Link className="sf-btn sf-orange" prefetch={false} aria-disabled={!valid}
           href={`/quote/?product=${encodeURIComponent(product.id)}&qty=${valid ? units : 1}`}
-          onClick={event => { if (!valid) event.preventDefault(); }}
+          onClick={(event: MouseEvent<HTMLAnchorElement>) => { if (!valid) event.preventDefault(); }}
           onNavigate={close}>
           {so ? "Codso qiime" : "Request a quote"} <ArrowRight />
         </Link>
