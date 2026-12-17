@@ -1,4 +1,48 @@
 /* The product shelf shares the storefront type scale, palette and gutters. */
+.sf-front-products {
+  margin-top: clamp(20px, 2.2vw, 34px);
+  display: flex;
+  align-items: center;
+  gap: clamp(6px, .72vw, 12px);
+}
+.sf-front-products button {
+  flex: 0 0 clamp(48px, 5.2vw, 80px);
+  border-radius: 22%;
+  overflow: hidden;
+  border: 1px solid #37241519;
+  background: white;
+}
+.sf-front-products img { width: 100%; aspect-ratio: 1; object-fit: contain; }
+.sf-front-products a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 5px;
+  min-height: 44px;
+  font-weight: 620;
+  font-size: clamp(13px, 1vw, 15px);
+  letter-spacing: -.02em;
+  line-height: 1.2;
+}
+.sf-front-products a:hover { color: var(--color-brand-700); }
+.sf-front-products svg { flex-shrink: 0; width: 18px; color: var(--orange); }
+.sf-front-products button:is(:hover, :focus-visible) { border-color: var(--orange); }
+@media (prefers-reduced-motion: no-preference) {
+  .sf-front-products img { transition: transform .3s var(--ease); }
+  .sf-front-products button:hover img { transform: scale(1.08); }
+}
+@media (max-width: 48rem) {
+  .sf-intro { width: 100%; }
+  .sf-front-products { justify-content: center; }
+  .sf-front-products button { flex-basis: clamp(44px, 14.2vw, 72px); }
+  .sf-front-products a { max-width: 110px; margin-left: 2px; text-align: left; gap: 4px; }
+}
+@media (max-width: 22rem) {
+  .sf-front-products button { flex-basis: 44px; }
+  .sf-front-products a:lang(so) svg { display: none; }
+}
+.sf-hero .sf-product-detail { text-align: left; }
+.sf-products.sf-catalog { padding-top: clamp(24px, 3.5vw, 54px); }
 .sf-products {
   padding-top: clamp(56px, 6vw, 90px);
   padding-bottom: clamp(36px, 4vw, 64px);

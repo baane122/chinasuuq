@@ -24,7 +24,7 @@ function Detail({ product, close }: { product: SomaliaPick; close: () => void })
 
   return (
     <div className="sf-product-detail">
-      <Image src={product.image} width={520} height={520} alt="" loading="eager" />
+      <Image src={product.image} width={520} height={520} alt={so ? product.titleSo : product.title} loading="eager" />
       <div>
         <small>{so ? product.categorySo : product.category}</small>
         <h3 id="product-title">{so ? product.titleSo : product.title}</h3>
@@ -57,25 +57,58 @@ function Detail({ product, close }: { product: SomaliaPick; close: () => void })
   );
 }
 
-export default function TopPicks() {
+function PickDialog({ product, dismiss }: { product: SomaliaPick; dismiss: () => void }) {
+  const { locale } = useI18n();
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => { dialog.current?.showModal(); }, []);
+  const close = () => dialog.current?.close();
+  return (
+    <dialog ref={dialog} className="sf-product-dialog" aria-labelledby="product-title"
+      onClick={event => { if (event.currentTarget === event.target) close(); }}
+      onClose={dismiss}>
+      <button type="button" className="sf-product-close" onClick={close}
+        aria-label={locale === "so" ? "Xir" : "Close"}><X size={20} /></button>
+      <Detail product={product} close={close} />
+    </dialog>
+  );
+}
+
+const frontRow = SOMALIA_PICKS.filter(p =>
+  ["pick-earbuds", "pick-abaya", "pick-backpack", "pick-sneakers"].includes(p.id));
+
+export function HomeProducts() {
+  const { locale } = useI18n();
+  const so = locale === "so";
+  const [selected, setSelected] = useState<SomaliaPick | null>(null);
+  return (
+    <>
+      <div className="sf-front-products" role="group" aria-label={so ? "Alaabta" : "Products"}>
+        {frontRow.map(p => (
+          <button key={p.id} type="button" aria-haspopup="dialog" onClick={() => setSelected(p)}>
+            <Image src={p.image} width={80} height={80} alt={so ? p.titleSo : p.title} loading="eager" />
+          </button>
+        ))}
+        <Link href="/products/">{so ? "Dhammaan alaabta" : "All products"} <ArrowRight aria-hidden="true" /></Link>
+      </div>
+      {selected && <PickDialog product={selected} dismiss={() => setSelected(null)} />}
+    </>
+  );
+}
+
+export default function TopPicks({ fullPage = false }: { fullPage?: boolean }) {
   const { locale } = useI18n();
   const so = locale === "so";
   const [category, setCategory] = useState("");
   const [query, setQuery] = useState("");
   const [limit, setLimit] = useState(pageSize);
   const [selected, setSelected] = useState<SomaliaPick | null>(null);
-  const dialog = useRef<HTMLDialogElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const grid = useRef<HTMLUListElement>(null);
   const terms = normalize(query).split(" ");
   const results = index.filter(({ product, text }) =>
     (!category || product.slug === category) && terms.every(term => text.includes(term)));
-  const showing = Math.min(limit, results.length);
-
-  // Mount the accessible title before the browser moves focus to the dialog.
-  useEffect(() => {
-    if (selected) dialog.current?.showModal();
-  }, [selected]);
+  const showing = fullPage ? results.length : Math.min(limit, results.length);
+  const Heading = fullPage ? "h1" : "h2";
 
   function clear() {
     setCategory("");
@@ -90,11 +123,11 @@ export default function TopPicks() {
   }
 
   return (
-    <section id="products" className="sf-wrap sf-products" aria-labelledby="picks-title">
+    <section id="products" className={fullPage ? "sf-wrap sf-products sf-catalog" : "sf-wrap sf-products"} aria-labelledby="picks-title">
       <div className="sf-products-heading">
-        <h2 id="picks-title" className="sf-title">
-          {so ? "Alaab loo xulay Soomaaliya" : "Top picks for Somalia"}<em>.</em>
-        </h2>
+        <Heading id="picks-title" className="sf-title">
+          {fullPage ? (so ? "Alaabta" : "Products") : (so ? "Alaab loo xulay Soomaaliya" : "Top picks for Somalia")}<em>.</em>
+        </Heading>
         <div className="sf-products-controls">
           <label>
             <Search aria-hidden="true" size={18} />
@@ -118,12 +151,12 @@ export default function TopPicks() {
       </span>
       {results.length ? (
         <ul className="sf-product-grid" ref={grid} id="product-grid">
-          {results.slice(0, limit).map(({ product: p }) => (
+          {results.slice(0, showing).map(({ product: p }, i) => (
             <li key={p.id}>
               <button type="button" data-product-id={p.id} aria-haspopup="dialog"
                 onClick={() => setSelected(p)}>
                 <span className="sf-product-image">
-                  <Image src={p.image} width={360} height={360} alt="" />
+                  <Image src={p.image} width={360} height={360} alt="" loading={fullPage && i < 4 ? "eager" : "lazy"} />
                   <ArrowUpRight aria-hidden="true" />
                 </span>
                 <small>{so ? p.categorySo : p.category}</small>
@@ -156,13 +189,7 @@ export default function TopPicks() {
           )}
         </div>
       )}
-      <dialog ref={dialog} className="sf-product-dialog" aria-labelledby="product-title"
-        onClick={event => { if (event.currentTarget === event.target) dialog.current?.close(); }}
-        onClose={() => setSelected(null)}>
-        <button type="button" className="sf-product-close" onClick={() => dialog.current?.close()}
-          aria-label={so ? "Xir" : "Close"}><X size={20} /></button>
-        {selected && <Detail key={selected.id} product={selected} close={() => dialog.current?.close()} />}
-      </dialog>
+      {selected && <PickDialog product={selected} dismiss={() => setSelected(null)} />}
     </section>
   );
 }

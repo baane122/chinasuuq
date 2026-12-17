@@ -10,7 +10,7 @@ const groups = SOMALIA_PICKS.filter((item, index, items) =>
 );
 const destination = "/admin/products/?collection=somalia";
 
-export function SomaliaShelf() {
+export function SomaliaShelf({ compact = false }: { compact?: boolean }) {
   const track = useRef<HTMLDivElement>(null);
   const [edges, setEdges] = useState({ start: true, end: false });
 
@@ -43,11 +43,11 @@ export function SomaliaShelf() {
   if (!groups.length) return null;
 
   return (
-    <section className="admin-card desk-picks" aria-labelledby="picks-heading">
+    <section className="admin-card desk-picks" data-compact={compact || undefined} aria-labelledby="picks-heading">
       <header>
         <div>
           <h2 id="picks-heading">Somalia picks</h2>
-          <p>{SOMALIA_PICKS.length} sourcing ideas across {groups.length} categories</p>
+          {!compact && <p>{SOMALIA_PICKS.length} sourcing ideas across {groups.length} categories</p>}
         </div>
         <div className="flex items-center gap-1">
           <Link href={destination}>Browse all <ArrowUpRight size={15} /></Link>
@@ -62,8 +62,8 @@ export function SomaliaShelf() {
       <div ref={track} className="desk-picks-track">
         {groups.map(({slug, image, category, title}) => (
           <Link href={destination + "&group=" + encodeURIComponent(slug)} key={slug} prefetch={false}>
-            <div><img src={image} alt={title} loading="lazy" decoding="async" /></div>
-            <strong>{category}</strong>
+            <div><img src={image} alt={compact ? "" : title} loading="lazy" decoding="async" /></div>
+            <strong>{compact ? title : category}</strong>
           </Link>
         ))}
       </div>

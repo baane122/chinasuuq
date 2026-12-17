@@ -183,8 +183,3 @@ export function describeEventMix(counts: Partial<Record<ProductEventType, number
   }).filter((x): x is string => Boolean(x));
   return parts.length ? parts.join(" · ") : null;
 }
-
-/** Best available image for a product; null renders the placeholder. */
-export function bestImage(p: CatalogProduct): string | null {
-  return p.primaryImage ?? null;
-}

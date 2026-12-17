@@ -21,7 +21,7 @@
 import { useState } from "react";
 import Image from "next/image";
 import type { SomaliaPick } from "@/lib/somaliaPicks";
-import { pickDraft, publishedImage } from "./recommendations";
+import { pickDraft, publishedImage, referencePhoto } from "./recommendations";
 import { Loader2, Sparkles } from "lucide-react";
 import { edgeFetch } from "@/lib/supabase";
 import { formatUSD, cn } from "@/lib/utils";
@@ -567,6 +567,7 @@ export default function ProductFormPanel({
         {/* Images */}
         <ImageManager
           images={form.images}
+          reference={referencePhoto(form)}
           onChange={(imgs) => set("images", imgs)}
           productId={product?.id ?? null}
           productTitle={form.title_english.trim() || form.title_original.trim() || form.title_somali.trim()}

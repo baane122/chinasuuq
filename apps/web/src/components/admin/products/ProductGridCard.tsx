@@ -30,6 +30,8 @@ import {
 import { cn } from "@/lib/utils";
 import type { CatalogProduct } from "@/lib/catalog";
 import { formatNumber, timeAgo } from "@/components/admin/trending/helpers";
+import { useProductPhoto } from "./ProductPhoto";
+import { productPhotos } from "./recommendations";
 
 export interface ProductGridCardProps {
   product: CatalogProduct;
@@ -72,7 +74,7 @@ export const ProductGridCard = memo(function ProductGridCard({
   onOpen,
   actions,
 }: ProductGridCardProps) {
-  const cover = p.primaryImage;
+  const { src: cover, illustration, onError } = useProductPhoto(productPhotos(p));
   const missingPhoto = !cover;
   const missingPrice = p.priceCnyMin === null || p.priceCnyMin <= 0;
   const moq = typeof p.moq === "number" && p.moq > 0 ? p.moq : null;
@@ -101,11 +103,15 @@ export const ProductGridCard = memo(function ProductGridCard({
         ) : (
 
           <img
+            key={cover}
             src={cover}
-            alt=""
+            alt={p.title}
+            onError={onError}
+            data-illustration={illustration || undefined}
             loading="lazy"
             decoding="async"
-            className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+            className={cn("h-full w-full transition-transform duration-300 group-hover:scale-[1.03]",
+              illustration ? "bg-[#f7f3eb] object-contain" : "object-cover")}
           />
         )}
 
@@ -127,10 +133,10 @@ export const ProductGridCard = memo(function ProductGridCard({
         )}
 
         {/* Bottom row: warnings that stop a listing from selling. */}
-        {(missingPrice || p.images.length === 0) && (
+        {(missingPrice || illustration || missingPhoto) && (
           <span className="absolute bottom-2 left-2 inline-flex items-center gap-1 rounded-full bg-black/65 px-2 py-0.5 text-[10px] font-semibold text-white backdrop-blur-sm">
             <AlertTriangle className="h-2.5 w-2.5 text-amber-300" />
-            {[missingPrice && "No price", p.images.length === 0 && (cover ? "Illustration" : "No photos")].filter(Boolean).join(" · ")}
+            {[missingPrice && "No price", illustration && "Illustration", missingPhoto && "No photos"].filter(Boolean).join(" · ")}
           </span>
         )}
 
