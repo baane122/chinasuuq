@@ -1,7 +1,7 @@
 import {
   type ComponentRef, useCallback, useEffect, useRef, useState } from "react";
 import { TextInput } from "react-native";
-import { useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { Mail } from "lucide-react-native";
 import * as Haptics from "expo-haptics";
 import { COLORS } from "@/lib/theme";
@@ -28,6 +28,7 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
  */
 export default function ForgotPasswordScreen() {
   const router = useRouter();
+  const { resume } = useLocalSearchParams<{ resume?: string }>();
   const { locale } = useI18n();
   const { forgotPassword, clearError } = useAuthContract();
   const [email, setEmail] = useState("");
@@ -103,7 +104,7 @@ export default function ForgotPasswordScreen() {
         />
         <AuthSubmitButton
           label={t("Back to login", "Dib u noqo Gal")}
-          onPress={() => router.replace("/(auth)/login")}
+          onPress={() => router.replace({ pathname: "/(auth)/login", params: { resume } })}
         />
         <AuthLinkRow
           question={t("Wrong address?", "Cinwaan khaldan?")}
@@ -135,7 +136,7 @@ export default function ForgotPasswordScreen() {
       headerLeft={
         <AuthBackButton
           label={t("Back", "Dib u noqo")}
-          onPress={() => (router.canGoBack() ? router.back() : router.replace("/(auth)/login"))}
+          onPress={() => router.replace({ pathname: "/(auth)/login", params: { resume } })}
         />
       }
       footer={<AuthTrustFooter text={t("Your data is secure and encrypted", "Xogtaada waa ammaan")} />}
@@ -186,7 +187,7 @@ export default function ForgotPasswordScreen() {
       <AuthLinkRow
         question={t("Remembered it?", "Horay ma xasuusatay?")}
         action={t("Sign in", "Gal")}
-        onPress={() => router.replace("/(auth)/login")}
+        onPress={() => router.replace({ pathname: "/(auth)/login", params: { resume } })}
       />
     </AuthScreen>
   );

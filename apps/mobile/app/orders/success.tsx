@@ -9,6 +9,7 @@ import {
   Animated,
   Easing,
   Alert,
+  ActivityIndicator,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter, useLocalSearchParams } from "expo-router";
@@ -73,6 +74,7 @@ function OrderSuccessScreenContent() {
     };
   }, [params.id]);
 
+  const cancelled = order?.status === "cancelled";
   const serverSubtotal = Number(order?.subtotal_usd) || 0;
   const serverFee = Number(order?.service_fee_usd) || 0;
   /** The fee's share is read OFF the two server-stamped amounts shown next to it,
@@ -88,7 +90,9 @@ function OrderSuccessScreenContent() {
         contentContainerStyle={styles.scroll}
         showsVerticalScrollIndicator={false}
       >
-        {order?.synced && (<>
+        {!order && !lookupFailed && <ActivityIndicator color={COLORS.primary} size="large" />}
+        {cancelled && <Text style={styles.title}>{locale === "so" ? "Dalabkii waa la joojiyay" : "Order cancelled"}</Text>}
+        {order?.synced && !cancelled && (<>
         <Animated.View
           style={[
             styles.successCircle,
@@ -197,7 +201,7 @@ function OrderSuccessScreenContent() {
         {/* An order taken while offline or as a guest lives only on this device
             until syncPendingOrders() can push it, and the admin cannot see it
             before then. Say so instead of implying it arrived. */}
-        {order && !order.synced ? (
+        {order && !order.synced && !cancelled ? (
           <View style={styles.queuedCard}>
             <Text style={styles.queuedTitle}>
               {locale === "en" ? "Saved on this device" : "Waxaa lagu kaydiyay qalabkan"}
@@ -211,7 +215,7 @@ function OrderSuccessScreenContent() {
         ) : null}
 
         {/* What happens next */}
-        {order?.synced && <View style={styles.nextCard}>
+        {order?.synced && !cancelled && <View style={styles.nextCard}>
           <Text style={styles.nextTitle}>
             {locale === "en" ? "What happens next?" : "Maxaa dhacaya kadib?"}
           </Text>
@@ -225,8 +229,8 @@ function OrderSuccessScreenContent() {
               </Text>
               <Text style={styles.stepDesc}>
                 {locale === "en"
-                  ? "We'll message you within 1 hour to confirm and arrange payment."
-                  : "Waxaan ku soo diri doonaa fariin saacad gudahood si aan u xaqiijino oo aan u qaabeyno lacag bixinta."}
+                  ? "Our team will confirm your order and payment details on WhatsApp."
+                  : "Kooxdayadu waxay WhatsApp kaaga xaqiijin doontaa dalabka iyo lacag bixinta."}
               </Text>
             </View>
           </View>
@@ -264,7 +268,7 @@ function OrderSuccessScreenContent() {
 
         {/* CTAs */}
         <View style={styles.actions}>
-          <Pressable
+          <Pressable accessibilityRole="button"
             style={styles.primaryBtn}
             onPress={() => {
               Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
@@ -273,12 +277,13 @@ function OrderSuccessScreenContent() {
             }}
           >
             <Text style={styles.primaryText}>
-              {locale === "en" ? "Track my order" : "Raadi dalabkayga"}
+              {order ? (locale === "so" ? "Eeg dalabka" : "View order")
+                : (locale === "so" ? "Dalabyadayda" : "My orders")}
             </Text>
-            <ArrowRight size={18} color={COLORS.white} />
+            <ArrowRight size={18} color={COLORS.black} />
           </Pressable>
 
-          <Pressable
+          <Pressable accessibilityRole="button"
             style={styles.secondaryBtn}
             onPress={() => {
               Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
@@ -290,7 +295,7 @@ function OrderSuccessScreenContent() {
             </Text>
           </Pressable>
 
-          <Pressable
+          <Pressable accessibilityRole="button"
             style={styles.whatsappBtn}
             onPress={() => {
               // openURL rejects when WhatsApp is absent — show the number so
@@ -355,7 +360,7 @@ const styles = StyleSheet.create({
     borderColor: COLORS.border,
     marginBottom: SPACING.lg,
   },
-  detailRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingVertical: SPACING.sm },
+  detailRow: { gap: 12, flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingVertical: SPACING.sm },
   queuedCard: {
     width: "100%",
     backgroundColor: COLORS.warningBg,
@@ -365,12 +370,12 @@ const styles = StyleSheet.create({
     borderColor: COLORS.warning,
     marginBottom: SPACING.lg,
   },
-  queuedTitle: { fontSize: 13, color: COLORS.warning, fontFamily: FONTS.bold, marginBottom: SPACING.xs },
+  queuedTitle: { fontSize: 15, color: "#774009", fontFamily: FONTS.bold, marginBottom: SPACING.xs },
   queuedText: { fontSize: 13, color: COLORS.textSecondary, fontFamily: FONTS.regular, lineHeight: 19 },
   detailDivider: { height: 1, backgroundColor: COLORS.border },
-  detailLabel: { fontSize: 13, color: COLORS.textSecondary, fontFamily: FONTS.medium },
-  detailValue: { fontSize: 14, color: COLORS.black, fontFamily: FONTS.semibold },
-  total: { color: COLORS.primary, fontFamily: FONTS.bold, fontSize: 16 },
+  detailLabel: { flexShrink: 1, fontSize: 13, color: COLORS.textSecondary, fontFamily: FONTS.medium },
+  detailValue: { flexShrink: 1, textAlign: "right", fontSize: 14, color: COLORS.black, fontFamily: FONTS.semibold },
+  total: { color: "#A03604", fontFamily: FONTS.bold, fontSize: 16 },
   nextCard: {
     width: "100%",
     backgroundColor: COLORS.white,
@@ -406,7 +411,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     gap: SPACING.sm,
   },
-  primaryText: { color: COLORS.white, fontSize: 16, fontFamily: FONTS.bold },
+  primaryText: { color: COLORS.black, fontSize: 16, fontFamily: FONTS.bold },
   secondaryBtn: {
     height: 50,
     borderRadius: RADIUS.lg,

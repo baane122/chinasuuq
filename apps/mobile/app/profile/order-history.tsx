@@ -1,10 +1,11 @@
+import { orderLabel, paymentLabel } from "@/lib/orderProgress";
 import { ScreenHeader } from "@/components/ui/ScreenHeader";
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useState } from "react";
 import { View, Text, StyleSheet, FlatList, Pressable, ActivityIndicator, RefreshControl } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import { Image } from "expo-image";
-import { ShoppingBag, ChevronRight, Truck, Plane } from "lucide-react-native";
+import { ChevronRight, Ship, Plane } from "lucide-react-native";
 import * as Haptics from "expo-haptics";
 import { COLORS, SPACING, RADIUS, FONTS } from "@/lib/theme";
 import { useI18n } from "@/lib/i18n";
@@ -24,7 +25,12 @@ const STATUS_COLORS: Record<string, string> = {
 };
 
 export default function OrderHistoryScreen() {
-  const { t } = useI18n();
+  const owner = useAuthStore((s) => s.user?.id);
+  return <OrderHistoryContent key={owner ?? "guest"} />;
+}
+
+function OrderHistoryContent() {
+  const { t, locale } = useI18n();
   const router = useRouter();
   const user = useAuthStore((s) => s.user);
   const [orders, setOrders] = useState<LocalOrder[]>([]);
@@ -49,7 +55,7 @@ export default function OrderHistoryScreen() {
     setRefreshing(false);
   };
 
-  useEffect(() => { load(); }, [user?.id]);
+  useFocusEffect(useCallback(() => { void load(); }, [user?.id]));
 
   const fmtDate = (iso?: string) => {
     if (!iso) return "";
@@ -110,6 +116,7 @@ export default function OrderHistoryScreen() {
           }
           renderItem={({ item }) => {
             const statusColor = STATUS_COLORS[item.status?.toLowerCase()] || COLORS.textSecondary;
+            const status = orderLabel(item, locale === "so");
             const IsSea = item.shipping_method === "sea";
             return (
               <Pressable
@@ -117,7 +124,7 @@ export default function OrderHistoryScreen() {
                 onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); router.push({ pathname: "/orders/[id]", params: { id: item.id } } as any); }}
                 android_ripple={{ color: COLORS.gray100 }}
                 accessibilityRole="button"
-                accessibilityLabel={`${item.reference} — ${item.status}`}
+                accessibilityLabel={`${item.reference} — ${status}`}
               >
                 <View style={styles.orderTop}>
                   <View style={{ flex: 1 }}>
@@ -125,12 +132,12 @@ export default function OrderHistoryScreen() {
                     <Text style={styles.orderDate}>{fmtDate(item.created_at)}</Text>
                   </View>
                   <View style={[styles.statusBadge, { backgroundColor: statusColor + "1A" }]}>
-                    <Text style={[styles.statusText, { color: statusColor }]}>{item.status}</Text>
+                    <Text style={[styles.statusText, { color: statusColor }]}>{status}</Text>
                   </View>
                 </View>
                 <View style={styles.orderMid}>
                   <View style={styles.shipMethod}>
-                    {IsSea ? <Plane size={14} color={COLORS.primary} /> : <Truck size={14} color={COLORS.primary} />}
+                    {IsSea ? <Ship size={14} color={COLORS.primary} /> : <Plane size={14} color={COLORS.primary} />}
                     <Text style={styles.shipText}>
                       {IsSea ? t("orders.seaFreight") : t("orders.airFreight")}
                     </Text>
@@ -139,7 +146,7 @@ export default function OrderHistoryScreen() {
                 </View>
                 <View style={styles.orderBottom}>
                   <Text style={styles.orderTotal}>${(item.total_usd ?? 0).toFixed(2)}</Text>
-                  <Text style={styles.paymentStatus}>{item.payment_status}</Text>
+                  <Text style={styles.paymentStatus}>{paymentLabel(item.payment_status, locale === "so")}</Text>
                   <ChevronRight size={18} color={COLORS.gray400} />
                 </View>
               </Pressable>
@@ -165,7 +172,7 @@ const styles = StyleSheet.create({
   orderTop: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   orderRef: { fontSize: 15, fontFamily: FONTS.semibold, color: COLORS.black },
   orderDate: { fontSize: 12, fontFamily: FONTS.regular, color: COLORS.textSecondary, marginTop: 2 },
-  statusBadge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: RADIUS.pill },
+  statusBadge: { maxWidth: "55%", paddingHorizontal: 10, paddingVertical: 4, borderRadius: RADIUS.pill },
   statusText: { fontSize: 12, fontFamily: FONTS.semibold, textTransform: "capitalize" },
   orderMid: { flexDirection: "row", alignItems: "center", gap: SPACING.sm, marginTop: SPACING.md },
   shipMethod: { flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: COLORS.gray50, paddingHorizontal: 8, paddingVertical: 3, borderRadius: RADIUS.pill },

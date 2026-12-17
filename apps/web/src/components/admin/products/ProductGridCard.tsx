@@ -22,7 +22,6 @@ import { memo } from "react";
 import {
   AlertTriangle,
   CheckSquare,
-  ExternalLink,
   ImageOff,
   Package,
   Pin,
@@ -131,7 +130,7 @@ export const ProductGridCard = memo(function ProductGridCard({
         {(missingPrice || p.images.length === 0) && (
           <span className="absolute bottom-2 left-2 inline-flex items-center gap-1 rounded-full bg-black/65 px-2 py-0.5 text-[10px] font-semibold text-white backdrop-blur-sm">
             <AlertTriangle className="h-2.5 w-2.5 text-amber-300" />
-            {missingPrice ? "No price" : "No photos"}
+            {[missingPrice && "No price", p.images.length === 0 && (cover ? "Illustration" : "No photos")].filter(Boolean).join(" · ")}
           </span>
         )}
 
@@ -211,17 +210,6 @@ export const ProductGridCard = memo(function ProductGridCard({
             {p.updated_at ? `Updated ${timeAgo(p.updated_at)}` : "Never updated"}
           </span>
           <div className="flex shrink-0 items-center gap-0.5">
-            {p.source_url && (
-              <a
-                href={p.source_url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-dark-900/40 transition-colors hover:bg-dark-900/5 hover:text-dark-900 dark:text-neutral-500 dark:hover:bg-white/10"
-                title="Open the source listing"
-              >
-                <ExternalLink className="h-3.5 w-3.5" />
-              </a>
-            )}
             {actions}
           </div>
         </div>

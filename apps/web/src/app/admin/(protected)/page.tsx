@@ -3,6 +3,7 @@
 import { useLoaderEffect } from "@/lib/useLoaderEffect";
 import { useEffect, useState, useRef, useCallback } from "react";
 import Link from "next/link";
+import { SomaliaShelf } from "./SomaliaShelf";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Activity,
@@ -83,8 +84,8 @@ interface TopProduct {
   title: string;
   title_english: string;
   marketplace: string;
-  sales_count: number;
-  price_usd_estimated: number;
+  sales_count: number | null;
+  price_usd_estimated: number | null;
   source_images?: string[] | null;
 }
 
@@ -662,7 +663,8 @@ export default function AdminDashboard() {
             .select(
               "id, title_english, marketplace, sales_count, price_usd_estimated, images"
             )
-            .order("sales_count", { ascending: false })
+            .eq("status", "active")
+            .order("sales_count", { ascending: false, nullsFirst: false })
             .limit(6),
           supabase
             .from("notifications")
@@ -726,8 +728,8 @@ export default function AdminDashboard() {
             title: p.title_english ?? "",
             title_english: p.title_english ?? "",
             marketplace: p.marketplace ?? "",
-            sales_count: p.sales_count ?? 0,
-            price_usd_estimated: p.price_usd_estimated ?? 0,
+            sales_count: p.sales_count,
+            price_usd_estimated: p.price_usd_estimated,
             source_images: p.images,
           }))
         );
@@ -784,8 +786,15 @@ export default function AdminDashboard() {
     return () => clearTimeout(timer);
   }, [error, load]);
 
-  /* Live ops counters + popular categories (cheap parallel head-counts) */
+  const [refreshVersion, setRefreshVersion] = useState(0);
+  function refreshAll() {
+    setRefreshVersion((version) => version + 1);
+    void load();
+  }
+
+  /* Live ops counters and catalog categories */
   useEffect(() => {
+    let disposed = false;
     (async () => {
       const [ship, stock, src, notif, cats] = await Promise.all([
         supabase.from("shipments").select("id", { count: "exact", head: true }).eq("status", "in_transit"),
@@ -802,6 +811,7 @@ export default function AdminDashboard() {
         // debounced realtime burst, which showed as a stall on any write.
         supabase.rpc("admin_category_product_counts"),
       ]);
+      if (disposed) return;
       // Read the fresh count from this response, not from `ops`: setOps above
       // does not update the closed-over state object, so `ops.lowStock` here is
       // still the PREVIOUS render's value. That made the warning panel appear
@@ -818,8 +828,10 @@ export default function AdminDashboard() {
         const lpRes = await supabase
           .from("source_products")
           .select("id, title_english, marketplace, stock_status, images")
+          .eq("status", "active")
           .eq("stock_status", "low_stock")
           .limit(8);
+        if (disposed) return;
         if (!lpRes.error && lpRes.data) {
           setLowStockProducts(
             (
@@ -839,6 +851,8 @@ export default function AdminDashboard() {
               source_images: p.images as string[] | null,
             }))
           );
+        } else {
+          setLowStockProducts([]);
         }
       } else {
         setLowStockProducts([]);
@@ -860,7 +874,8 @@ export default function AdminDashboard() {
         );
       }
     })();
-  }, [liveVersion]);
+    return () => { disposed = true; };
+  }, [liveVersion, refreshVersion]);
 
   return (
     <div className="space-y-5">
@@ -892,7 +907,7 @@ export default function AdminDashboard() {
             </div>
 
             <button
-              onClick={() => void load()}
+              onClick={refreshAll}
               disabled={loading}
               className="admin-btn-outline h-9 w-9 px-0"
               aria-label="Refresh dashboard"
@@ -933,7 +948,7 @@ export default function AdminDashboard() {
                 a dead end: staff could read the failure but nothing on the page
                 re-ran those queries short of reloading the tab. */}
             <button
-              onClick={() => void load()}
+              onClick={refreshAll}
               disabled={loading}
               className="ml-auto inline-flex h-7 shrink-0 items-center gap-1.5 rounded-lg border border-rose-300 px-2.5 text-[11.5px] font-semibold transition-colors hover:bg-rose-100 disabled:opacity-50 dark:border-rose-500/30 dark:hover:bg-rose-500/15"
               title="Re-run the failed queries"
@@ -974,11 +989,13 @@ export default function AdminDashboard() {
       <nav className="admin-card worklist" aria-label="Operations">
         <Link href="/admin/queue"><Layers size={16}/> Work queue <ArrowUpRight size={15}/></Link>
         {[
-          { label: "Pending sourcing", count: ops.pendingSourcing, url: "/admin/sourcing?status=pending", icon: Clock3 },
+          { label: "Pending sourcing", count: ops.pendingSourcing, url: "/admin/sourcing?status=Pending", icon: Clock3 },
           { label: "Low stock", count: ops.lowStock, url: "/admin/products?stock=low_stock", icon: Package },
           { label: "Unread alerts", count: ops.unreadNotifications, url: "/admin/notifications", icon: Activity },
         ].map(({label, count, url, icon: Icon}) => <Link key={label} href={url}><Icon size={16}/>{label}<b>{count ?? "—"}</b></Link>)}
       </nav>
+
+      <SomaliaShelf />
 
       {/* ─── Low Stock Warnings ───────────────────────────────── */}
       {ops.lowStock! > 0 && (
@@ -1038,10 +1055,10 @@ export default function AdminDashboard() {
                     </div>
                     <StatusBadge status="low_stock" />
                     <a
-                      href="/admin/products"
+                      href={"/admin/products/?stock=low_stock&status=active&q=" + encodeURIComponent(p.title_english || p.title)}
                       className="shrink-0 text-xs font-medium text-amber-600 hover:text-amber-700 dark:text-amber-400 dark:hover:text-amber-300"
                     >
-                      Restock →
+                      Review →
                     </a>
                   </motion.div>
                 ))}
@@ -1181,8 +1198,8 @@ export default function AdminDashboard() {
           transition={{ delay: 0.28 }}
         >
           <SectionCard
-            title="Popular Categories"
-            subtitle="Live catalog breadth — each badge counts this category's products in the catalog right now (— when the count could not be read)"
+            title="Catalog by category"
+            subtitle="Categories with the most listed products"
             actions={
               <a href="/admin/products" className="admin-btn-ghost h-7 px-2 text-xs">
                 All products
@@ -1191,20 +1208,21 @@ export default function AdminDashboard() {
             }
           >
             <div className="scrollbar-slim -mx-1 flex gap-3 overflow-x-auto px-1 pb-1">
-              {topCategories.map((c, i) => (
-                <motion.div
+              {topCategories.map((c) => (
+                <Link
                   key={c.id}
-                  initial={{ opacity: 0, x: -10 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  transition={{ delay: 0.3 + i * 0.04 }}
-                  className="group w-36 shrink-0"
+                  href={"/admin/products/?cat=" + encodeURIComponent(c.id)}
+                  prefetch={false}
+                  className="group w-36 shrink-0 rounded-lg"
                 >
-                  <div className="relative h-24 overflow-hidden rounded-2xl bg-gradient-to-br from-brand-50 to-warm-100 ring-1 ring-dark-900/[0.04]">
+                  <div className="relative h-24 overflow-hidden rounded-lg bg-warm-100 ring-1 ring-dark-900/[0.04]">
                     {c.image_url ? (
 
                       <img
                         src={c.image_url}
-                        alt={c.name}
+                        alt=""
+                        loading="lazy"
+                        decoding="async"
                         className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                       />
                     ) : (
@@ -1213,11 +1231,11 @@ export default function AdminDashboard() {
                       </div>
                     )}
                     <span
-                      className="absolute right-2 top-2 rounded-full bg-white/90 px-2 py-0.5 text-[10px] font-bold text-dark-900 shadow-sm"
+                      className="absolute right-2 top-2 rounded-md bg-[var(--admin-surface)] px-2 py-1 text-xs font-semibold text-[var(--admin-text)] shadow-sm"
                       title={
                         c.product_count === null
                           ? "Product count not readable — the counting query failed"
-                          : "Products linked to this category via source_products.category_id"
+                          : "Products listed in this category"
                       }
                     >
                       {c.product_count ?? "—"}
@@ -1226,7 +1244,7 @@ export default function AdminDashboard() {
                   <p className="mt-2 truncate text-xs font-semibold capitalize text-dark-900">
                     {c.name}
                   </p>
-                </motion.div>
+                </Link>
               ))}
             </div>
           </SectionCard>
@@ -1245,8 +1263,8 @@ export default function AdminDashboard() {
           title="Trending Shelf"
           subtitle={
             trendingPins.length > 0
-              ? "The staff picks that lead the customer home shelf, in the order they render"
-              : "No staff pins — the customer home falls back to marketplace best sellers"
+              ? "Staff picks in shelf order"
+              : "Products ranked by source marketplace sales"
           }
           actions={
             <Link
@@ -1316,17 +1334,13 @@ export default function AdminDashboard() {
               })}
               <p className="pt-1 text-[11px] leading-relaxed text-dark-900/45">
                 {trendingPins.length > 6 && `${trendingPins.length - 6} more pin(s) below the six shown. `}
-                A pin is a human choice, not customer demand — it renders on the home page as
-                “Selected for you”.
+                You can reorder these picks in Trending.
               </p>
             </div>
           ) : topProducts.length > 0 ? (
             <div className="space-y-2">
               <p className="rounded-xl bg-warning/5 px-3 py-2 text-[11px] leading-relaxed text-warning">
-                Nothing is pinned, so the home shelf is serving the list below: ordered by{" "}
-                <span className="font-semibold">sales_count</span>, a number copied from the Chinese
-                marketplace that means “sold on 1688/Taobao” — not ChinaSuuq engagement. Pin products to
-                take that shelf back.
+                Sales come from source marketplaces. Pin products in Trending to curate your own list.
               </p>
               {topProducts.map((p, i) => {
                 const img = p.source_images?.[0];
@@ -1358,14 +1372,14 @@ export default function AdminDashboard() {
                       {p.title_english || p.title || "Untitled"}
                     </p>
                     <p className="text-[11px] text-dark-900/40">
-                      {p.marketplace} · ${(p.price_usd_estimated || 0).toFixed(2)}
+                      {p.marketplace} · {p.price_usd_estimated == null ? "Price unavailable" : formatUSD(p.price_usd_estimated)}
                     </p>
                   </div>
                   <div className="text-right shrink-0">
                     <p className="text-xs font-bold text-dark-900">
-                      {p.sales_count || 0}
+                      {p.sales_count?.toLocaleString() ?? "—"}
                     </p>
-                    <p className="text-[10px] text-dark-900/40">sold on mp</p>
+                    <p className="text-[10px] text-dark-900/40">sold</p>
                   </div>
                 </motion.div>
                 );
@@ -1373,7 +1387,7 @@ export default function AdminDashboard() {
             </div>
           ) : (
             <p className="py-8 text-center text-sm text-dark-900/40">
-              No products could be read — this is a failed or empty catalog read, not an empty shelf.
+              No ranked products available. Refresh to check again.
             </p>
           )}
         </SectionCard>
@@ -1433,10 +1447,9 @@ export default function AdminDashboard() {
         <SectionCard
           title="Activity Feed"
           actions={
-            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-600">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-              LIVE
-            </span>
+            <Link href="/admin/notifications" className="admin-btn-ghost">
+              Notifications <ChevronRight size={15} />
+            </Link>
           }
         >
           {loading ? (

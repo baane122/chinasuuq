@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { ArrowUpRight, Minus, Plus } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
@@ -50,6 +51,11 @@ export default function Help({ standalone = false }: { standalone?: boolean }) {
         <a href={waLink()} target="_blank" rel="noopener noreferrer" className="sf-text-link">
           {so ? "Nagala hadal WhatsApp" : "Chat on WhatsApp"} <ArrowUpRight />
         </a>
+        {!standalone && (
+          <Link className="sf-quote-browse" href="/help">
+            {so ? "Dhammaan su’aalaha" : "See all questions"}
+          </Link>
+        )}
         {standalone && (
           <div className="mt-4 grid justify-items-start gap-2 text-sm font-medium">
             <a href={`tel:+${WHATSAPP_NUMBER}`}>+{WHATSAPP_NUMBER}</a>

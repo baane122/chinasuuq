@@ -71,7 +71,7 @@ export default function ReturnsScreen() {
           </View>
         ))}
 
-        <TouchableOpacity style={styles.ctaBtn} onPress={() => router.push("/support")}>
+        <TouchableOpacity style={styles.ctaBtn} onPress={() => router.push({ pathname: "/support", params: { topic: "return" } })}>
           <Text style={styles.ctaText}>{locale === "en" ? "Start a Return" : "Bilow Dib-u-celin"}</Text>
         </TouchableOpacity>
       </ScrollView>

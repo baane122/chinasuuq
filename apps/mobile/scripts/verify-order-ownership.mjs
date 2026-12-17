@@ -48,9 +48,31 @@ const fetchMock = async () => { if (offline) throw new Error("Network request fa
 new Function("exports", "require", "fetch", "setTimeout", "console", outputText)(
   db, (id) => { assert.ok(id in modules, id); return modules[id]; }, fetchMock, () => 0, { warn() {} }
 );
+storage.set("chinasuuq-notifications-cache", JSON.stringify({
+  a: [{ type: "shipment", read: false }, { type: "promotion", read: false }, { type: "payment", read: true }],
+}));
+assert.equal(await db.getUnreadNotificationCount("a", ["promotion"]), 1);
+assert.equal(await db.getUnreadNotificationCount("b"), 0);
+assert.equal((await db.getNotifications("a")).length, 3);
+await assert.rejects(db.getNotifications("b"), /Could not load/, "offline without a cache is not an empty inbox");
+assert.equal((await db.markAllNotificationsRead("a")).ok, false);
+assert.equal(await db.getUnreadNotificationCount("a"), 2, "a failed write must not erase offline unread indicators");
+console.log("  ok   offline notification badges stay private and reflect confirmed read status");
+
 const draft = { reference: "first", items: [{ quantity: 1 }], total_usd: 11, shipping_method: "air" };
 
 assert.deepEqual(await db.getOrders(), [], "unowned records must stay private");
+const cancelled = await db.createOrder({ ...draft, reference: "discard" }, "a");
+assert.equal((await db.updateOrderStatus(cancelled.id, "cancelled")).ok, true);
+assert.equal(await db.syncPendingOrders("a"), 0, "do not send a cancelled offline order");
+assert.equal(writes.length, 0);
+const cacheKey = "chinasuuq-local-orders:a";
+const remote = { ...draft, status: "pending", synced: true, id: "01234567-89ab-4321-9000-1234567890ab" };
+storage.set(cacheKey, JSON.stringify([remote]));
+assert.equal((await db.updateOrderStatus(remote.id, "cancelled")).ok, false, "remote orders need a server receipt");
+assert.equal((await db.getOrders())[0].status, "pending");
+storage.delete(cacheKey);
+console.log("  ok   cancelled drafts stay off the network and offline server cancellations stay unconfirmed");
 const queued = await db.createOrder(draft, "a");
 assert.equal(queued.ok, true);
 assert.equal(queued.stored, false);

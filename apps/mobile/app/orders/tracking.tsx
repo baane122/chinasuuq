@@ -26,100 +26,30 @@ import {
 } from "lucide-react-native";
 import { COLORS, SPACING, RADIUS, FONTS, whatsappOrderLink } from "@/lib/theme";
 import { WHATSAPP_NUMBER } from "@/lib/utils";
-import { ORDER_STATUS_LABELS } from "@/lib/constants";
+import { buildOrderProgress } from "@/lib/orderProgress";
+import { SignInPrompt } from "@/components/ui/SignInPrompt";
 import { useI18n } from "@/lib/i18n";
 import { getOrders, getOrderById } from "@/db/index";
 import type { LocalOrder, OrderLookupState } from "@/db/index";
-import { Timeline, TimelineEvent } from "@/components/orders/Timeline";
+import { Timeline } from "@/components/orders/Timeline";
 import { ErrorState } from "@/components/ui/ErrorState";
 
 const TRACKING_IMG = require("../../assets/screens/tracking.webp");
 
-/** Payment statuses the rest of the app treats as money actually received
- *  (checkout writes "pending"; staff flip it server-side — see OrderInsights).
- *  Anything else, including "failed"/"refunded"/unknown, is NOT confirmed. */
-const PAID_PAYMENT_STATUSES = new Set(["paid", "confirmed"]);
-
-/** Canonical order-status ladder. A timeline step is "done" once the real
- *  status has reached (or passed) the step's minimum rung on this list.
- *  Hoisted to a module const: addStage used to rebuild this array literal on
- *  every one of its 11 calls. */
-const STATUS_FLOW = [
-  "pending",
-  "confirmed",
-  "purchasing",
-  "purchased",
-  "in_transit_china",
-  "warehouse",
-  "inspection",
-  "consolidated",
-  "shipped",
-  "in_transit",
-  "arrived_somalia",
-  "customs",
-  "ready_for_pickup",
-  "out_for_delivery",
-  "delivered",
-] as const;
-
-/** [label, location, minimum status] for the sourcing/transport leg steps. */
-const LATER_STAGES: ReadonlyArray<readonly [string, string, string]> = [
-  ["Purchased", "1688 Platform", "purchasing"],
-  ["Arrived at Warehouse", "Guangzhou Warehouse", "in_transit_china"],
-  ["Quality Inspection", "Guangzhou Warehouse", "warehouse"],
-  ["Consolidated", "Guangzhou, China", "consolidated"],
-  ["Shipped", "Guangzhou, China", "shipped"],
-  ["In Transit", "Hong Kong", "in_transit"],
-  ["Arrived at Destination", "Mogadishu Airport", "arrived_somalia"],
-  ["Customs Clearance", "Mogadishu Port", "customs"],
-  ["Ready for Pickup", "Mogadishu Warehouse", "ready_for_pickup"],
-  ["Out for Delivery", "Your Address", "out_for_delivery"],
-  ["Delivered", "Your Address", "delivered"],
-];
-
-/** Build a full tracking timeline from an order's status. A step is completed
- *  only when the real order/payment_status says so — nothing is assumed. */
-function buildTrackingTimeline(order: LocalOrder): TimelineEvent[] {
-  const status = order.status.toLowerCase();
-  const paymentConfirmed = PAID_PAYMENT_STATUSES.has(
-    (order.payment_status || "").toLowerCase()
-  );
-  const stages: { status: string; location: string; done: boolean }[] = [
-    { status: "Order Placed", location: "Online", done: true },
-    { status: "Payment Confirmed", location: "Online", done: paymentConfirmed },
-  ];
-
-  const orderIdx = STATUS_FLOW.indexOf(
-    status as (typeof STATUS_FLOW)[number]
-  );
-  for (const [label, location, minStatus] of LATER_STAGES) {
-    const minIdx = STATUS_FLOW.indexOf(minStatus as (typeof STATUS_FLOW)[number]);
-    stages.push({ status: label, location, done: orderIdx >= minIdx });
-  }
-
-  // Add timestamps: past events get the order's updated_at, current/pending get "Pending"
-  let foundActive = false;
-  return stages.map((s) => {
-    if (s.done && !foundActive) {
-      return { ...s, timestamp: order.updated_at || order.created_at };
-    }
-    if (!foundActive) {
-      foundActive = true;
-      return { ...s, timestamp: "Pending", done: false };
-    }
-    return { ...s, timestamp: "Pending", done: false };
-  });
-}
-
 export default function TrackingScreen() {
   const owner = useAuthStore((s) => s.user?.id);
-  return <TrackingScreenContent key={owner ?? "guest"} />;
+  const { locale, t } = useI18n();
+  if (!owner) return <SafeAreaView style={styles.container} edges={["top"]}>
+    <ScreenHeader fallback="/(tabs)/orders">{t("orders.track")}</ScreenHeader>
+    <SignInPrompt title={t("orders.signInTitle")} detail={locale === "so" ? "Soo gal si aad ula socoto dalabkaaga." : "Sign in to track an order on your account."} />
+  </SafeAreaView>;
+  return <TrackingScreenContent key={owner} />;
 }
 
 function TrackingScreenContent() {
   const { t, locale } = useI18n();
   const tt = (en: string, so: string) => (locale === "en" ? en : so);
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id } = useLocalSearchParams<{ id?: string }>();
   const [searchQuery, setSearchQuery] = useState("");
   const [order, setOrder] = useState<LocalOrder | null>(null);
   const [loading, setLoading] = useState(false);
@@ -132,92 +62,50 @@ function TrackingScreenContent() {
   const [loadFailed, setLoadFailed] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
-  // If an id was passed from the detail screen, load it directly
-  useEffect(() => {
-    if (id) {
-      loadById(id);
-    }
-  }, [id]);
-
-  const loadById = async (orderId: string) => {
-    setLoading(true);
-    setNotFound(false);
-    setLoadFailed(false);
-    try {
-      // getOrderById guards its own failures and returns null, so it reports
-      // "could not ask" through the out-param instead of an exception.
-      const lookup: OrderLookupState = { readFailed: false };
-      const data = await getOrderById(orderId, lookup);
-      if (data) {
-        setOrder(data);
-      } else if (lookup.readFailed) {
-        setLoadFailed(true);
-      } else {
-        setNotFound(true);
-      }
-    } catch (e) {
-      console.error("Failed to load tracking order", e);
-      setLoadFailed(true);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleSearch = async () => {
-    const query = searchQuery.trim();
+  // The latest lookup owns the screen. Refresh follows the last submitted
+  // reference, even when this route was opened on a different order.
+  const request = React.useRef(0);
+  const lastQuery = React.useRef("");
+  const lookupOrder = React.useCallback(async (query: string, mode: "initial" | "search" | "refresh") => {
     if (!query) return;
-    setSearching(true);
+    const token = ++request.current;
+    lastQuery.current = query;
+    setLoading(mode === "initial");
+    setSearching(mode === "search");
+    setRefreshing(mode === "refresh");
     setNotFound(false);
     setLoadFailed(false);
+    if (mode !== "refresh") setOrder(null);
     try {
-      // Try by id first, then by reference
       const lookup: OrderLookupState = { readFailed: false };
-      let data = await getOrderById(query, lookup);
-      if (!data) {
-        const all = await getOrders();
-        data = all.find((o) => o.reference.toLowerCase() === query.toLowerCase()) || null;
-      }
-      if (data) {
-        setOrder(data);
-      } else {
-        setOrder(null);
-        // Same split as the load path: a failed lookup is not a missing order.
-        if (lookup.readFailed) {
-          setLoadFailed(true);
-        } else {
-          setNotFound(true);
-        }
-      }
-    } catch (e) {
-      console.error("Tracking search failed", e);
-      setOrder(null);
-      setLoadFailed(true);
+      const data = await getOrderById(query, lookup) ??
+        (await getOrders()).find(o => o.reference.toLowerCase() === query.toLowerCase()) ?? null;
+      if (token !== request.current) return;
+      setOrder(data);
+      if (!data && lookup.readFailed) setLoadFailed(true);
+      else if (!data) setNotFound(true);
+    } catch {
+      if (token === request.current) setLoadFailed(true);
     } finally {
-      setSearching(false);
+      if (token === request.current) {
+        setLoading(false);
+        setSearching(false);
+        setRefreshing(false);
+      }
     }
-  };
+  }, []);
 
-  const onRefresh = async () => {
-    setRefreshing(true);
-    if (id) {
-      await loadById(id);
-    } else if (searchQuery.trim()) {
-      await handleSearch();
-    }
-    setRefreshing(false);
+  useEffect(() => {
+    if (id) void lookupOrder(id, "initial");
+    return () => { request.current++; };
+  }, [id, lookupOrder]);
+  const handleSearch = () => {
+    const query = searchQuery.trim();
+    if (query) void lookupOrder(/^cs/i.test(query) ? query.toUpperCase() : query, "search");
   };
-
-  const timeline = order ? buildTrackingTimeline(order) : [];
-
-  /** Retry exactly what the customer last asked for: the deep-linked id, or the
-   *  reference typed into the box. */
-  const retryLoad = () => {
-    if (id) {
-      void loadById(id);
-    } else if (searchQuery.trim()) {
-      void handleSearch();
-    }
-  };
+  const onRefresh = () => void lookupOrder(lastQuery.current, "refresh");
+  const retryLoad = () => void lookupOrder(lastQuery.current, "initial");
+  const progress = order ? buildOrderProgress(order, locale === "so") : null;
 
   return (
     <SafeAreaView style={styles.container} edges={["top"]}>
@@ -243,7 +131,8 @@ function TrackingScreenContent() {
             <Search size={18} color={COLORS.textMuted} />
             <TextInput
               style={styles.searchInput}
-              placeholder="Enter order reference (e.g., CS-2026-00125)"
+              placeholder={tt("Order reference", "Tixraaca dalabka")}
+              accessibilityLabel={tt("Order reference", "Tixraaca dalabka")} autoCapitalize="characters" autoCorrect={false}
               placeholderTextColor={COLORS.textMuted}
               value={searchQuery}
               onChangeText={(text) => {
@@ -261,15 +150,15 @@ function TrackingScreenContent() {
             style={({ pressed }) => [
               styles.searchButton,
               pressed && styles.searchButtonPressed,
-              searching && styles.buttonDisabled,
+              (searching || !searchQuery.trim()) && styles.buttonDisabled,
             ]}
             onPress={handleSearch}
-            disabled={searching}
+            accessibilityRole="button" disabled={searching || !searchQuery.trim()}
           >
             {searching ? (
               <ActivityIndicator size="small" color={COLORS.white} />
             ) : (
-              <Text style={styles.searchButtonText}>Track</Text>
+              <Text style={styles.searchButtonText}>{tt("Track", "Raac")}</Text>
             )}
           </Pressable>
         </View>
@@ -300,15 +189,15 @@ function TrackingScreenContent() {
         {notFound && !loading && !order && (
           <View style={styles.notFoundContainer}>
             <Package size={48} color={COLORS.gray300} />
-            <Text style={styles.notFoundTitle}>Order Not Found</Text>
+            <Text style={styles.notFoundTitle}>{tt("Order Not Found", "Dalabka lama helin")}</Text>
             <Text style={styles.notFoundText}>
-              No order matches that reference. Try again or contact support.
+              {tt("Check the reference or contact support.", "Hubi tixraaca ama la xiriir taageerada.")}
             </Text>
           </View>
         )}
 
         {/* Order Summary Card */}
-        {order && !loading && (
+        {order && progress && !loading && (
           <>
             <View style={styles.summaryCard}>
               <View style={styles.summaryHeader}>
@@ -318,29 +207,29 @@ function TrackingScreenContent() {
                     {order.reference}
                   </Text>
                   <Text style={styles.summaryMethod}>
-                    {order.shipping_method === "air" ? "Air Freight" : "Sea Freight"}
+                    {order.shipping_method === "air" ? tt("Air freight", "Rar diyaaradeed") : tt("Sea freight", "Rar badeed")}
                   </Text>
                 </View>
               </View>
               <View style={styles.summaryDetails}>
                 <View style={styles.summaryDetailItem}>
-                  <Text style={styles.summaryDetailLabel}>Items</Text>
+                  <Text style={styles.summaryDetailLabel}>{tt("Items", "Alaabta")}</Text>
                   <Text style={styles.summaryDetailValue}>
                     {order.items.reduce((s, i) => s + i.quantity, 0)}
                   </Text>
                 </View>
                 <View style={styles.summaryDividerV} />
                 <View style={styles.summaryDetailItem}>
-                  <Text style={styles.summaryDetailLabel}>Total</Text>
+                  <Text style={styles.summaryDetailLabel}>{tt("Total", "Wadarta")}</Text>
                   <Text style={styles.summaryDetailValue}>
                     ${order.total_usd.toFixed(2)}
                   </Text>
                 </View>
                 <View style={styles.summaryDividerV} />
                 <View style={styles.summaryDetailItem}>
-                  <Text style={styles.summaryDetailLabel}>Status</Text>
+                  <Text style={styles.summaryDetailLabel}>{tt("Status", "Xaaladda")}</Text>
                   <Text style={[styles.summaryDetailValue, { color: COLORS.primary }]}>
-                    {ORDER_STATUS_LABELS[order.status.toLowerCase()] || order.status}
+                    {progress.current}
                   </Text>
                 </View>
               </View>
@@ -348,10 +237,10 @@ function TrackingScreenContent() {
 
             {/* Timeline */}
             <View style={styles.timelineSection}>
-              <Text style={styles.sectionTitle}>Tracking Timeline</Text>
+              <Text style={styles.sectionTitle}>{tt("Tracking Timeline", "Socodka dalabka")}</Text>
               <Timeline
-                events={timeline}
-                currentStatus={ORDER_STATUS_LABELS[order.status.toLowerCase()] || order.status}
+                events={progress.events}
+                currentStatus={progress.current}
               />
             </View>
 
@@ -384,7 +273,7 @@ function TrackingScreenContent() {
                 }}
               >
                 <MessageCircle size={18} color={COLORS.white} />
-                <Text style={styles.supportButtonText}>Contact Support</Text>
+                <Text style={styles.supportButtonText}>{tt("Contact Support", "La xiriir taageerada")}</Text>
               </Pressable>
             </View>
           </>
@@ -394,9 +283,9 @@ function TrackingScreenContent() {
         {!order && !loading && !notFound && !loadFailed && !searching && !id && (
           <View style={styles.emptyState}>
             <Image source={TRACKING_IMG} style={styles.emptyImg} contentFit="contain" transition={150} />
-            <Text style={styles.emptyTitle}>Track Your Order</Text>
+            <Text style={styles.emptyTitle}>{tt("Track Your Order", "La soco dalabkaaga")}</Text>
             <Text style={styles.emptySubtitle}>
-              Enter your order reference above to see real-time tracking updates.
+              {tt("Enter your reference to see the latest order status.", "Geli tixraaca si aad u aragto xaaladda dalabka.")}
             </Text>
           </View>
         )}
@@ -437,7 +326,7 @@ const styles = StyleSheet.create({
     minHeight: 48,
   },
   searchButtonPressed: { opacity: 0.8 },
-  searchButtonText: { color: COLORS.white, fontSize: 15, fontWeight: "600", fontFamily: FONTS.semibold },
+  searchButtonText: { color: COLORS.black, fontSize: 15, fontWeight: "600", fontFamily: FONTS.semibold },
   buttonDisabled: { opacity: 0.5 },
   loadingContainer: { paddingVertical: SPACING.xxxl * 2, alignItems: "center" },
   // ErrorState brings its own card; this only keeps it off the screen edges.
@@ -455,7 +344,7 @@ const styles = StyleSheet.create({
     borderColor: COLORS.border,
   },
   summaryHeader: { flexDirection: "row", alignItems: "center", marginBottom: SPACING.lg },
-  summaryInfo: { marginLeft: SPACING.md },
+  summaryInfo: { flex: 1, marginLeft: SPACING.md },
   summaryReference: { fontSize: 18, fontWeight: "700", color: COLORS.black, fontFamily: FONTS.bold },
   summaryMethod: { fontSize: 14, color: COLORS.textSecondary, marginTop: 2, fontFamily: FONTS.regular },
   summaryDetails: {
@@ -467,7 +356,7 @@ const styles = StyleSheet.create({
   },
   summaryDetailItem: { flex: 1, alignItems: "center" },
   summaryDetailLabel: { fontSize: 12, color: COLORS.textMuted, fontFamily: FONTS.regular },
-  summaryDetailValue: { fontSize: 16, fontWeight: "600", color: COLORS.black, marginTop: 4, fontFamily: FONTS.semibold },
+  summaryDetailValue: { textAlign: "center", fontSize: 14, fontWeight: "600", color: COLORS.black, marginTop: 4, fontFamily: FONTS.semibold },
   summaryDividerV: { width: 1, height: 32, backgroundColor: COLORS.border },
   timelineSection: { paddingHorizontal: SPACING.lg, paddingTop: SPACING.xl },
   sectionTitle: { fontSize: 16, fontWeight: "600", color: COLORS.black, marginBottom: SPACING.lg, fontFamily: FONTS.semibold },

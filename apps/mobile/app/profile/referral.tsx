@@ -1,3 +1,4 @@
+import { SITE_URL } from "@/lib/constants";
 import { useState } from "react";
 import { Pressable, ScrollView, Share, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -14,8 +15,9 @@ export default function ReferralScreen() {
   const { locale } = useI18n();
   const so = locale === "so";
   const [failed, setFailed] = useState(false);
-  const invite = so ? "Ka dalbo Shiinaha oo Soomaaliya ku hel adigoo adeegsanaya ChinaSuuq."
+  const description = so ? "Ka dalbo Shiinaha oo Soomaaliya ku hel adigoo adeegsanaya ChinaSuuq."
     : "Shop from China and get your order delivered to Somalia with ChinaSuuq.";
+  const invite = `${description}\n\nAndroid · ${SITE_URL}/app/chinasuuq.apk\nWeb · ${SITE_URL}`;
   const share = async () => {
     setFailed(false);
     try {

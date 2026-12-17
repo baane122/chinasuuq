@@ -14,6 +14,7 @@
  *  - Focus is trapped while open and restored to the invoker on close.
  */
 
+import { usePanelFocus } from "./usePanelFocus";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
@@ -80,6 +81,8 @@ const PAGE_COMMANDS: { href: string; label: string; icon: LucideIcon; keywords?:
   { href: "/admin/orders", label: "Orders", icon: ShoppingBag, keywords: "sales purchases" },
   { href: "/admin/customers", label: "Customers", icon: Users, keywords: "buyers people accounts" },
   { href: "/admin/payments", label: "Payments", icon: CreditCard, keywords: "money invoices transfer" },
+  { href: "/admin/products/?collection=somalia", label: "Somalia picks", icon: Package, keywords: "sourcing ideas categories collection" },
+  { href: "/admin/products/?status=draft", label: "Draft products", icon: Package, keywords: "unpublished catalog" },
   { href: "/admin/products", label: "Products", icon: Package, keywords: "catalog items stock" },
   { href: "/admin/trending", label: "Trending", icon: Flame, keywords: "shelf pinned popular" },
   { href: "/admin/marketplaces", label: "Marketplaces", icon: Globe, keywords: "1688 taobao yiwugo chinagoods sources" },
@@ -106,7 +109,6 @@ export function CommandPalette({
   const router = useRouter();
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
-  const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
   const close = useCallback(() => {
@@ -114,6 +116,8 @@ export function CommandPalette({
     setQuery("");
     setActive(0);
   }, [onOpenChange]);
+
+  const panelRef = usePanelFocus<HTMLDivElement>(open, close);
 
   const commands = useMemo<Command[]>(() => {
     const pages: Command[] = PAGE_COMMANDS.map((p) => ({
@@ -129,6 +133,17 @@ export function CommandPalette({
     }));
 
     const actions: Command[] = [
+      {
+        id: "action:new-product",
+        label: "Add a product",
+        group: "Actions",
+        icon: Plus,
+        keywords: "create new product item",
+        run: () => {
+          router.push("/admin/products/?action=new");
+          close();
+        },
+      },
       {
         id: "action:new-order",
         label: "Create a new order",
@@ -181,25 +196,13 @@ export function CommandPalette({
     return [...pages, ...actions];
   }, [commands, query]);
 
-  // Focus the input when opened; restore the invoker's focus on close.
-  // Both live in one effect so no ref is read during render.
-  useEffect(() => {
-    if (!open) return;
-    const invoker = document.activeElement as HTMLElement | null;
-    const id = window.setTimeout(() => inputRef.current?.focus(), 20);
-    return () => {
-      window.clearTimeout(id);
-      invoker?.focus?.();
-    };
-  }, [open]);
-
   // Keep the highlighted row in view. The index itself is clamped during
   // render (see `activeIndex`) rather than reset in an effect, so a shrinking
   // result set can never leave the highlight out of range for a frame.
   useEffect(() => {
     const el = listRef.current?.querySelector<HTMLElement>(`[data-index="${active}"]`);
     el?.scrollIntoView({ block: "nearest" });
-  }, [active]);
+  }, [active, query]);
 
   let lastGroup: string | null = null;
 
@@ -242,6 +245,7 @@ export function CommandPalette({
             transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
             className="w-full max-w-xl overflow-hidden rounded-2xl border border-[var(--admin-border)] bg-[var(--admin-surface)] shadow-[var(--shadow-e4)]"
             onClick={(e) => e.stopPropagation()}
+            ref={panelRef}
             role="dialog"
             aria-modal="true"
             aria-label="Command palette"
@@ -250,9 +254,13 @@ export function CommandPalette({
             <div className="flex items-center gap-3 border-b border-[var(--admin-border)] px-4">
               <Search className="h-4 w-4 shrink-0 text-[var(--admin-text-faint)]" />
               <input
-                ref={inputRef}
+                role="combobox"
+                aria-expanded="true"
+                aria-autocomplete="list"
+                aria-controls="command-results"
+                aria-activedescendant={results.length ? "command-item-" + activeIndex : undefined}
                 value={query}
-                onChange={(e) => setQuery(e.target.value)}
+                onChange={(e) => { setQuery(e.target.value); setActive(0); }}
                 onKeyDown={onKeyDown}
                 placeholder="Search pages and actions…"
                 aria-label="Search pages and actions"
@@ -264,7 +272,7 @@ export function CommandPalette({
             </div>
 
             {/* Results */}
-            <div ref={listRef} className="max-h-[52vh] overflow-y-auto p-1.5">
+            <div ref={listRef} role="listbox" id="command-results" aria-label="Pages and actions" className="max-h-[52dvh] overflow-y-auto p-1.5">
               {results.length === 0 && (
                 <p className="px-3 py-8 text-center text-[12.5px] text-[var(--admin-text-faint)]">
                   Nothing matches “{query}”
@@ -282,20 +290,24 @@ export function CommandPalette({
                       </p>
                     )}
                     <button
+                      id={"command-item-" + i}
+                      role="option"
+                      tabIndex={-1}
+                      aria-selected={i === activeIndex}
                       data-index={i}
                       onClick={() => c.run()}
-                      onMouseEnter={() => setActive(i)}
+                      onMouseMove={() => setActive(i)}
                       className={cn(
                         "flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] transition-colors",
                         i === activeIndex
-                          ? "bg-brand-500 text-white"
+                          ? "bg-brand-500 text-dark-950"
                           : "text-[var(--admin-text-muted)] hover:bg-[var(--admin-hover)]"
                       )}
                     >
                       <Icon
                         className={cn(
                           "h-4 w-4 shrink-0",
-                          i === activeIndex ? "text-white" : "text-[var(--admin-text-faint)]"
+                          i === activeIndex ? "text-dark-950" : "text-[var(--admin-text-faint)]"
                         )}
                       />
                       <span className="flex-1 truncate font-medium">{c.label}</span>

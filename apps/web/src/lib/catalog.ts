@@ -40,6 +40,7 @@
  * column as "{ color: "red", size: "xl" }".
  */
 import { supabase } from "./supabase";
+import { illustrationFor } from "./somaliaPicks";
 
 export type Locale = "en" | "so";
 
@@ -325,7 +326,10 @@ export function toCatalogProduct(row: ProductRow, locale: Locale = "en"): Catalo
     attributes: normalizeAttributes(row.attributes),
     curation: readCuration(row.attributes),
     title: pickTitle(row, locale),
-    primaryImage: images[0] ?? null,
+    // The same catalog is present in the static export and in preview builds.
+    // Supplier URLs stay untouched, including the values the editor writes back.
+    primaryImage: images[0]?.replace(/^https:\/\/chinasuuq\.com(?=\/images\/picks\/)/, "")
+      ?? illustrationFor(row.title_english) ?? illustrationFor(row.title_somali) ?? null,
     // price_usd_estimated is a stored human/model guess; USD shown to a customer
     // must never be silently derived from a CNY number in this layer.
     priceUsd: asNumber(row.price_usd_estimated),
@@ -618,6 +622,7 @@ export async function fetchPinnedProducts(locale: Locale = "en"): Promise<Catalo
     .from("source_products")
     .select(PRODUCT_SELECT)
     .eq("status", "active")
+    .eq("attributes->_curation->>featured", "true")
     .limit(200);
   if (error) return [];
   return rows<ProductRow>(data)
@@ -658,10 +663,13 @@ export async function fetchTrendingFeed(opts: {
   const limit = Math.max(1, Math.min(opts.limit ?? 20, 60));
   const days = opts.days ?? 7;
   const locale = opts.locale ?? "en";
-  const cacheKey = `chinasuuq.trending.${days}.${limit}`;
+  const cacheKey = `chinasuuq.trending.v2.${locale}.${days}.${limit}`;
 
-  const behaviour = await fetchBehaviourTrending(days, limit);
-  const pinned = await fetchPinnedProducts(locale);
+  const [behaviour, pins] = await Promise.all([
+    fetchBehaviourTrending(days, limit),
+    fetchPinnedProducts(locale),
+  ]);
+  const pinned = pins.slice(0, limit);
 
   if (behaviour.error && pinned.length === 0) {
     const cached = readCache<TrendingFeed>(cacheKey, TRENDING_CACHE_TTL_MS);
@@ -684,6 +692,7 @@ export async function fetchTrendingFeed(opts: {
       const { data, error } = await supabase
         .from("source_products")
         .select(PRODUCT_SELECT)
+        .eq("status", "active")
         .in("id", ids);
       if (!error) {
         const byId = new Map(rows<ProductRow>(data).map((row) => [row.id, toCatalogProduct(row, locale)]));
@@ -691,7 +700,7 @@ export async function fetchTrendingFeed(opts: {
           if (items.length >= limit) break;
           if (seen.has(row.product_id)) continue;
           const product = byId.get(row.product_id);
-          if (!product) continue; // deleted / unpublished listing — do not paint a ghost
+          if (!product || product.status !== "active") continue; // deleted / unpublished listing — do not paint a ghost
           seen.add(row.product_id);
           items.push({ product, source: "behaviour", score: row.score, eventCount: row.event_count, rank: null });
         }
@@ -705,6 +714,7 @@ export async function fetchTrendingFeed(opts: {
       .from("source_products")
       .select(PRODUCT_SELECT)
       .eq("status", "active")
+      .gt("sales_count", 0)
       .order("sales_count", { ascending: false, nullsFirst: false })
       .limit(limit);
     if (!fallback.error) {

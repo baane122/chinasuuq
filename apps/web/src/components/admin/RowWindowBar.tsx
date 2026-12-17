@@ -1,5 +1,6 @@
 "use client";
 
+import { useId } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { ROW_WINDOW_SIZES, type RowWindow } from "@/lib/admin/useRowWindow";
 
@@ -10,8 +11,7 @@ import { ROW_WINDOW_SIZES, type RowWindow } from "@/lib/admin/useRowWindow";
  * rows already loaded, which is what it is. It never claims the data itself is
  * paginated — the KPI cards and the CSV export above it still cover all 312.
  *
- * Renders nothing when everything already fits, so a small board looks exactly
- * as it did before this was added.
+ * Always allow returning to the smallest window after increasing the size.
  */
 export function RowWindowBar<T>({
   win,
@@ -21,25 +21,25 @@ export function RowWindowBar<T>({
   /** Plural noun for the count, e.g. "payments". */
   noun?: string;
 }) {
-  if (win.isSinglePage) return null;
+  const sizeId = useId();
+  if (win.isSinglePage && win.total <= ROW_WINDOW_SIZES[0] && win.pageSize === ROW_WINDOW_SIZES[0]) return null;
 
   const first = win.rangeStart;
   const last = win.rangeEnd;
 
   return (
-    <div className="flex flex-col items-center justify-between gap-3 border-t border-[var(--admin-border)] px-4 py-3 sm:flex-row">
-      <p className="text-xs text-[var(--admin-text-muted)]">
+    <div className="row-window flex flex-col items-center justify-between gap-3 border-t border-[var(--admin-border)] px-4 py-3 sm:flex-row">
+      <p aria-live="polite" className="text-xs text-[var(--admin-text-muted)]">
         Showing <span className="font-semibold text-[var(--admin-text)]">{first}–{last}</span> of{" "}
         <span className="font-semibold text-[var(--admin-text)]">{win.total}</span> {noun}
-        <span className="hidden sm:inline"> — totals above cover all of them</span>
       </p>
 
-      <div className="flex items-center gap-2">
-        <label className="sr-only" htmlFor="row-window-size">
+      <div className="flex flex-wrap items-center justify-center gap-2">
+        <label className="sr-only" htmlFor={sizeId}>
           Rows per page
         </label>
         <select
-          id="row-window-size"
+          id={sizeId}
           value={win.pageSize}
           onChange={(e) => win.setPageSize(Number(e.target.value))}
           className="rounded-lg border border-[var(--admin-border)] bg-[var(--admin-surface)] px-2 py-1 text-xs text-[var(--admin-text)]"

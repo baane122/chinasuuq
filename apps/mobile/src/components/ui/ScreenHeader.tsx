@@ -23,7 +23,7 @@ export function ScreenHeader({ children, fallback = "/(tabs)/account", action, d
 
 const styles = StyleSheet.create({
   frame: { backgroundColor: COLORS.warmWhite, borderBottomColor: COLORS.border, borderBottomWidth: StyleSheet.hairlineWidth },
-  bar: { width: "100%", maxWidth: 760, alignSelf: "center", flexDirection: "row", alignItems: "center", gap: 13, paddingHorizontal: 16, paddingVertical: 12 },
-  text: { flex: 1 },
-  title: { fontFamily: FONTS.bold, letterSpacing: -0.65, fontSize: 21, lineHeight: 26, color: COLORS.black },
+  bar: { width: "100%", maxWidth: 760, alignSelf: "center", flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 18, paddingVertical: 10 },
+  text: { flex: 1, minWidth: 0 },
+  title: { fontFamily: FONTS.bold, letterSpacing: -0.55, fontSize: 21, lineHeight: 28, color: COLORS.black },
 });

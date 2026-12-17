@@ -17,7 +17,7 @@ import { AuthSubmitButton } from "@/components/auth/AuthSubmitButton";
 export default function VerifyEmailScreen() {
   const router = useRouter();
   const { locale } = useI18n();
-  const { email } = useLocalSearchParams<{ email: string }>();
+  const { email, resume } = useLocalSearchParams<{ email: string; resume?: string }>();
   const { resendVerification } = useAuthContract();
   const [resending, setResending] = useState(false);
   const [notice, setNotice] = useState<{ kind: "ok" | "fail"; text: string } | null>(null);
@@ -98,13 +98,11 @@ export default function VerifyEmailScreen() {
         disabled={!email}
       />
 
-      {email ? (
-        <AuthLinkRow
-          question={t("Verified already?", "Horay ma xaqiijisay?")}
-          action={t("Sign in", "Gal")}
-          onPress={() => router.replace("/(auth)/login")}
-        />
-      ) : null}
+      <AuthLinkRow
+        question={t("Verified already?", "Horay ma xaqiijisay?")}
+        action={t("Sign in", "Gal")}
+        onPress={() => router.replace({ pathname: "/(auth)/login", params: { resume } })}
+      />
     </AuthScreen>
   );
 }
@@ -126,7 +124,7 @@ const styles = StyleSheet.create({
   emailText: {
     fontSize: 15,
     fontFamily: FONTS.semibold,
-    color: COLORS.primaryDark,
+    color: "#A03604",
   },
   instructions: {
     fontSize: 14,

@@ -11,6 +11,7 @@ import {
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from "react-native";
+import { useI18n } from "@/lib/i18n";
 import { Image } from "expo-image";
 import { Play, Maximize, Package } from "lucide-react-native";
 import * as Haptics from "expo-haptics";
@@ -37,12 +38,14 @@ const FILL = { position: "absolute", top: 0, left: 0, right: 0, bottom: 0 } as c
 
 interface ImageCarouselProps {
   images: string[];
+  illustration?: number;
   /** Optional marketplace product video. Shown as a first tile that opens the
    *  clip with the system handler (no inline video player dependency added). */
   videoUrl?: string | null;
 }
 
-export default function ImageCarousel({ images, videoUrl }: ImageCarouselProps) {
+export default function ImageCarousel({ images, videoUrl, illustration }: ImageCarouselProps) {
+  const so = useI18n().locale === "so";
   const [activeIndex, setActiveIndex] = useState(0);
   // Which pages failed to load — a dead CDN URL shows the bundled placeholder,
   // never a blank box.
@@ -184,6 +187,7 @@ export default function ImageCarousel({ images, videoUrl }: ImageCarouselProps) 
               style={styles.imageWrapper}
               activeOpacity={0.9}
               onPress={() => openZoom(i)}
+              disabled={failedPages.has(i)}
               accessibilityRole="button"
               accessibilityLabel={`View photo ${i - imageOffset + 1} full screen`}
             >
@@ -198,6 +202,11 @@ export default function ImageCarousel({ images, videoUrl }: ImageCarouselProps) 
                   placeholder={COLORS.gray100}
                   onError={() => markFailed(i)}
                 />
+              ) : failedPages.has(i) && illustration ? (
+                <View style={styles.imageFallback}>
+                  <Image source={illustration} style={styles.image} contentFit="contain" />
+                  <Text style={styles.sampleLabel}>{so ? "Sawir tusaale ah" : "Illustrative image"}</Text>
+                </View>
               ) : failedPages.has(i) ? (
                 <View style={styles.imageFallback}>
                   <Image source={PLACEHOLDER} style={styles.fallbackImg} contentFit="cover" />
@@ -212,12 +221,12 @@ export default function ImageCarousel({ images, videoUrl }: ImageCarouselProps) 
       </ScrollView>
 
       {/* Page counter — "3/8". Video page counts as a page, photo label as idx. */}
-      <View style={styles.counter}>
+      {photoIndexForZoom >= 0 && !failedPages.has(activeIndex) && <View style={styles.counter}>
         <Maximize size={12} color={COLORS.white} />
         <Text style={styles.counterText}>
-          {photoIndexForZoom >= 0 ? photoIndexForZoom + 1 : 0}/{images.length}
+          {photoIndexForZoom + 1}/{images.length}
         </Text>
-      </View>
+      </View>}
 
       {showStrip ? (
         // Thumbnail strip for many-photo listings: tap to jump the pager.
@@ -252,7 +261,7 @@ export default function ImageCarousel({ images, videoUrl }: ImageCarouselProps) 
             );
           })}
         </ScrollView>
-      ) : (
+      ) : totalPages > 1 && (
         <View style={styles.dotsRow}>
           {pages.map((_, i) => (
             <View key={i} style={[styles.dot, i === activeIndex && styles.dotActive]} />
@@ -289,6 +298,7 @@ const styles = StyleSheet.create({
     gap: SPACING.sm,
   },
   fallbackImg: { width: "60%", height: "60%", borderRadius: RADIUS.md, opacity: 0.5 },
+  sampleLabel: { position: "absolute", bottom: 8, fontSize: 12, fontFamily: FONTS.medium, color: COLORS.gray700, backgroundColor: COLORS.white, padding: 6, borderRadius: 8 },
   fallbackText: { fontSize: 12, fontFamily: FONTS.medium, color: COLORS.textMuted },
   emptyBox: { width: IMAGE_SIZE, height: IMAGE_SIZE, borderRadius: RADIUS.xl, overflow: "hidden" },
   emptyOverlay: {

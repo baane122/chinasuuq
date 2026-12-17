@@ -1,7 +1,7 @@
 import {
   type ComponentRef, useCallback, useEffect, useRef, useState } from "react";
 import { StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
-import { Link, useRouter } from "expo-router";
+import { Link, useLocalSearchParams, useRouter } from "expo-router";
 import { Lock, Mail } from "lucide-react-native";
 import * as Haptics from "expo-haptics";
 import { COLORS, FONTS, SPACING } from "@/lib/theme";
@@ -36,6 +36,7 @@ export default function LoginScreen() {
   const sessionNotice = useAuthStore((s) => s.sessionNotice);
   const clearSessionNotice = useAuthStore((s) => s.clearSessionNotice);
   const router = useRouter();
+  const { resume } = useLocalSearchParams<{ resume?: string }>();
   const passwordRef = useRef<ComponentRef<typeof TextInput>>(null);
   const { locale } = useI18n();
 
@@ -55,10 +56,10 @@ export default function LoginScreen() {
     (targetEmail: string) => {
       router.replace({
         pathname: "/(auth)/verify-email",
-        params: { email: targetEmail },
+        params: { email: targetEmail, resume },
       });
     },
-    [router]
+    [router, resume]
   );
 
   const validate = useCallback((): boolean => {
@@ -199,7 +200,7 @@ export default function LoginScreen() {
         showLabel={t("Show password", "Muuji code-xufiska")}
         hideLabel={t("Hide password", "Qari code-xufiska")}
         labelTrailing={
-          <Link href="/(auth)/forgot-password" asChild>
+          <Link replace href={{ pathname: "/(auth)/forgot-password", params: { resume } }} asChild>
             <TouchableOpacity
               hitSlop={{ top: 12, bottom: 12, left: 8, right: 8 }}
               accessibilityRole="link"
@@ -227,7 +228,7 @@ export default function LoginScreen() {
         <Text style={styles.signupText}>
           {t("Don't have an account?", "Ma leedahay akoon?")}
         </Text>
-        <Link href="/(auth)/signup" asChild>
+        <Link replace href={{ pathname: "/(auth)/signup", params: { resume } }} asChild>
           <TouchableOpacity
             hitSlop={{ top: 12, bottom: 12, left: 8, right: 8 }}
             accessibilityRole="link"
@@ -245,7 +246,7 @@ const styles = StyleSheet.create({
   forgotLink: {
     fontSize: 13,
     fontFamily: FONTS.semibold,
-    color: COLORS.primary,
+    color: "#A03604",
   },
   signupRow: {
     flexDirection: "row",
@@ -262,7 +263,7 @@ const styles = StyleSheet.create({
   signupLink: {
     fontSize: 14,
     fontFamily: FONTS.semibold,
-    color: COLORS.primary,
+    color: "#A03604",
     marginLeft: SPACING.xs,
   },
 });

@@ -7,17 +7,18 @@ import {
   ScrollView,
   RefreshControl,
   ActivityIndicator,
-  TouchableOpacity,
   Switch,
   Alert,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useRouter } from "expo-router";
+import { SignInPrompt } from "@/components/ui/SignInPrompt";
+import { notificationDefaults as defaults, notificationKey, parseNotificationSettings, refreshUnreadBadge, type NotificationSettings as NotifSettings } from "@/lib/notificationPreferences";
 import {
   Bell,
   Package,
   Truck,
-  Tag,
+  MessageCircle,
+  Receipt,
   Sparkles,
   Clock,
 } from "lucide-react-native";
@@ -27,22 +28,6 @@ import { useI18n } from "@/lib/i18n";
 import { useAuthStore } from "@/store/auth";
 import { getNotifications } from "@/db/index";
 
-const NOTIF_KEY = "chinasuuq-notif-settings";
-
-interface NotifSettings {
-  orderUpdates: boolean;
-  shippingUpdates: boolean;
-  promotions: boolean;
-  priceDrops: boolean;
-}
-
-const defaults: NotifSettings = {
-  orderUpdates: true,
-  shippingUpdates: true,
-  promotions: false,
-  priceDrops: true,
-};
-
 interface NotificationHistory {
   id: string;
   title: string;
@@ -50,70 +35,57 @@ interface NotificationHistory {
   created_at: string;
 }
 
-const TYPE_LABELS: Record<string, string> = {
-  order: "📦",
-  shipping: "🚚",
-  delivered: "✅",
-  promo: "🎉",
-  payment: "💰",
+const TYPE_ICONS: Record<string, typeof Bell> = {
+  order_update: Package,
+  shipment: Truck,
+  promotion: Sparkles,
+  support: MessageCircle,
+  payment: Receipt,
 };
 
 export default function NotificationSettingsScreen() {
   const { locale } = useI18n();
-  const router = useRouter();
-  const user = useAuthStore((s) => s.user);
+  const owner = useAuthStore((s) => s.user?.id);
   const authReady = useAuthStore((s) => s.initialized);
+  const so = locale === "so";
+  return (
+    <SafeAreaView style={styles.container} edges={["top"]}>
+      <ScreenHeader fallback="/notifications">{so ? "Dejinta ogeysiisyada" : "Notification settings"}</ScreenHeader>
+      {!authReady ? <ActivityIndicator color={COLORS.primary} /> : !owner ? (
+        <SignInPrompt title={so ? "Soo gal" : "Sign in to manage notifications"}
+          detail={so ? "Dooro ogeysiisyada aad rabto in la tiriyo." : "Choose which messages count toward your unread badge."} />
+      ) : <Preferences key={owner} userId={owner} />}
+    </SafeAreaView>
+  );
+}
+
+function Preferences({ userId }: { userId: string }) {
+  const { locale } = useI18n();
+  const [busy, setBusy] = useState(true);
   const [settings, setSettings] = useState<NotifSettings>(defaults);
   const [history, setHistory] = useState<NotificationHistory[]>([]);
   const [historyFailed, setHistoryFailed] = useState(false);
   const [loadingHistory, setLoadingHistory] = useState(true);
   const [refreshingHistory, setRefreshingHistory] = useState(false);
 
-  // Guests get nothing here: the toggles never reach a server, so showing
-  // them would be a placebo. Send them back to sign in first.
   const tt = (en: string, so: string) => (locale === "en" ? en : so);
   useEffect(() => {
-    if (!authReady) return; // wait for session restore before deciding
-    if (!user?.id) {
-      Alert.alert(
-        tt("Sign in required", "Fadlan soo gal"),
-        tt(
-          "Notification settings are for signed-in accounts.",
-          "Dejinta ogeysiisyada waxaa loogu talagalay xisaabaadka la gali karo."
-        ),
-        [
-          { text: tt("Not now", "Hadda ma aha"), style: "cancel", onPress: () => router.back() },
-          { text: tt("Sign in", "Gal"), onPress: () => router.replace("/(auth)/login") },
-        ]
-      );
-    }
-  }, [authReady, user?.id]);
-
-  useEffect(() => {
-    (async () => {
-      try {
-        const stored = await AsyncStorage.getItem(NOTIF_KEY);
-        if (stored) setSettings(JSON.parse(stored));
-      } catch (e) {
-        console.warn("[notifications:settings] stored preferences unreadable, using defaults", e);
-      }
-    })();
-  }, []);
+    let active = true;
+    AsyncStorage.getItem(notificationKey(userId)).then((stored) => {
+      if (active) setSettings(parseNotificationSettings(stored));
+    }).catch((error) => console.warn("[notifications] could not read settings", error))
+      .finally(() => { if (active) setBusy(false); });
+    return () => { active = false; };
+  }, [userId]);
 
   // Load notification history
   const loadHistory = React.useCallback(async () => {
-    if (!user?.id) {
-      setHistory([]);
-      setHistoryFailed(false);
-      setLoadingHistory(false);
-      return;
-    }
     setHistoryFailed(false);
     try {
       // Resilient read in db/ — Supabase first, cached rows when offline.
-      const rows = await getNotifications(user.id, 10);
+      const rows = await getNotifications(userId);
       setHistory(
-        rows.map((n) => ({ id: n.id, title: n.title, type: n.type, created_at: n.created_at }))
+        rows.slice(0, 10).map((n) => ({ id: n.id, title: n.title, type: n.type, created_at: n.created_at }))
       );
     } catch {
       // A failed read is not an empty inbox — keep the two distinguishable.
@@ -122,7 +94,7 @@ export default function NotificationSettingsScreen() {
     } finally {
       setLoadingHistory(false);
     }
-  }, [user?.id]);
+  }, [userId]);
 
   useEffect(() => {
     void loadHistory();
@@ -135,11 +107,14 @@ export default function NotificationSettingsScreen() {
   };
 
   const toggle = async (key: keyof NotifSettings) => {
+    if (busy) return;
+    setBusy(true);
     const previous = settings;
     const next = { ...settings, [key]: !settings[key] };
     setSettings(next);
     try {
-      await AsyncStorage.setItem(NOTIF_KEY, JSON.stringify(next));
+      await AsyncStorage.setItem(notificationKey(userId), JSON.stringify(next));
+      refreshUnreadBadge();
     } catch (e) {
       // Roll the switch back. Left as it was, the screen would advertise a
       // preference the device refused to keep — and it silently reverted on
@@ -154,6 +129,8 @@ export default function NotificationSettingsScreen() {
           "Lama kaydin karin doorashadaada. Fadlan mar kale isku day."
         )
       );
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -173,7 +150,7 @@ export default function NotificationSettingsScreen() {
 
   const items = [
     {
-      key: "orderUpdates" as const,
+      key: "order_update" as const,
       icon: Package,
       title: locale === "en" ? "Order Updates" : "Cusbooneysiinta Dalabka",
       desc:
@@ -182,7 +159,7 @@ export default function NotificationSettingsScreen() {
           : "Isbeddelka xaaladda dalabkaaga",
     },
     {
-      key: "shippingUpdates" as const,
+      key: "shipment" as const,
       icon: Truck,
       title: locale === "en" ? "Shipping Updates" : "Cusbooneysiinta Rarka",
       desc:
@@ -191,7 +168,7 @@ export default function NotificationSettingsScreen() {
           : "Raadraac iyo digniinta gaarsiinta",
     },
     {
-      key: "promotions" as const,
+      key: "promotion" as const,
       icon: Sparkles,
       title: locale === "en" ? "Promotions" : "Xayaysiisyada",
       desc:
@@ -200,24 +177,14 @@ export default function NotificationSettingsScreen() {
           : "Heshiisyada iyo dalabyada gaarka ah",
     },
     {
-      key: "priceDrops" as const,
-      icon: Tag,
-      title:
-        locale === "en" ? "Price Drop Alerts" : "Digniinta Hoos-u-dhaca Qiimaha",
-      desc:
-        locale === "en"
-          ? "When saved products go on sale"
-          : "Marka alaabta kaydsan ay hoos u dhacdo",
+      key: "support" as const,
+      icon: MessageCircle,
+      title: tt("Support", "Taageero"),
+      desc: tt("Replies to your help requests", "Jawaabaha codsiyadaada taageerada"),
     },
   ];
 
   return (
-    <SafeAreaView style={styles.container} edges={["top"]}>
-      {/* Header */}
-      <ScreenHeader>{locale === "en"
-            ? "Notification Settings"
-            : "Dejinta Ogeysiisyada"}</ScreenHeader>
-
       <ScrollView
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
@@ -229,12 +196,12 @@ export default function NotificationSettingsScreen() {
       >
         {/* Intro */}
         <View style={styles.iconWrap}>
-          <Bell size={48} color={COLORS.primary} />
+          <Bell size={32} color={COLORS.primary} />
         </View>
         <Text style={styles.intro}>
           {locale === "en"
-            ? "Choose what notifications you want to receive"
-            : "Dooro ogeysiisyada aad rabto inaad hesho"}
+            ? "Choose which updates count toward the unread badge on this device. All messages stay in your inbox."
+            : "Dooro ogeysiisyada aan la akhrin ee qalabkani tirinayo. Dhammaan farriimaha way kuu kaydsan yihiin."}
         </Text>
 
         {/* Toggle Settings */}
@@ -248,6 +215,8 @@ export default function NotificationSettingsScreen() {
               <Text style={styles.settingDesc}>{item.desc}</Text>
             </View>
             <Switch
+              accessibilityLabel={item.title}
+              disabled={busy}
               value={settings[item.key]}
               onValueChange={() => toggle(item.key)}
               trackColor={{
@@ -294,33 +263,33 @@ export default function NotificationSettingsScreen() {
           </View>
         ) : (
           <View style={styles.historyCard}>
-            {history.map((item, index) => (
-              <React.Fragment key={item.id}>
-                {index > 0 && <View style={styles.historyDivider} />}
-                <View style={styles.historyRow}>
-                  <Text style={styles.historyEmoji}>
-                    {TYPE_LABELS[item.type] || "🔔"}
-                  </Text>
-                  <View style={styles.historyTextBlock}>
-                    <Text style={styles.historyTitle} numberOfLines={1}>
-                      {item.title}
-                    </Text>
-                    <View style={styles.historyMeta}>
-                      <Clock size={10} color={COLORS.textMuted} />
-                      <Text style={styles.historyTime}>
-                        {formatHistoryDate(item.created_at)}
+            {history.map((item, index) => {
+              const Icon = TYPE_ICONS[item.type] ?? Bell;
+              return (
+                <React.Fragment key={item.id}>
+                  {index > 0 && <View style={styles.historyDivider} />}
+                  <View style={styles.historyRow}>
+                    <Icon color={COLORS.textSecondary} size={18} />
+                    <View style={styles.historyTextBlock}>
+                      <Text style={styles.historyTitle}>
+                        {item.title}
                       </Text>
+                      <View style={styles.historyMeta}>
+                        <Clock size={10} color={COLORS.textMuted} />
+                        <Text style={styles.historyTime}>
+                          {formatHistoryDate(item.created_at)}
+                        </Text>
+                      </View>
                     </View>
                   </View>
-                </View>
-              </React.Fragment>
-            ))}
+                </React.Fragment>
+              );
+            })}
           </View>
         )}
 
         <View style={{ height: 60 }} />
       </ScrollView>
-    </SafeAreaView>
   );
 }
 
@@ -329,9 +298,9 @@ const styles = StyleSheet.create({
   content: { padding: SPACING.lg },
 
   // Intro
-  iconWrap: { alignItems: "center", paddingVertical: SPACING.xl },
+  iconWrap: { alignItems: "center", paddingVertical: SPACING.md },
   intro: {
-    fontSize: 15,
+    fontFamily: FONTS.regular, lineHeight: 21, fontSize: 14,
     color: COLORS.textSecondary,
     textAlign: "center",
     marginBottom: SPACING.xl,
@@ -394,11 +363,6 @@ const styles = StyleSheet.create({
     paddingVertical: SPACING.md,
     paddingHorizontal: SPACING.lg,
     gap: SPACING.md,
-  },
-  historyEmoji: {
-    fontSize: 20,
-    width: 36,
-    textAlign: "center",
   },
   historyTextBlock: { flex: 1 },
   historyTitle: {

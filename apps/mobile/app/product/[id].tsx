@@ -1,5 +1,10 @@
+import { PickDetail } from "@/components/product/PickDetail";
+import { pickIndex } from "@/components/home/SavedPicks";
+import { illustrationFor } from "@/lib/somaliaPicks";
+import { SITE_URL, WHATSAPP_LINK } from "@/lib/constants";
+import { quoteUrl } from "@/lib/pickCatalog";
 import { BackButton } from "@/components/ui/BackButton";
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   View,
   Text,
@@ -28,7 +33,7 @@ import {
 import { useRouter, useLocalSearchParams } from "expo-router";
 import { Image } from "expo-image";
 import * as Haptics from "expo-haptics";
-import { COLORS, SPACING, RADIUS, FONTS, whatsappOrderLink } from "@/lib/theme";
+import { COLORS, SPACING, RADIUS, FONTS } from "@/lib/theme";
 import { formatUSD, formatCNY } from "@/lib/utils";
 import { useI18n } from "@/lib/i18n";
 import { useFx } from "@/lib/exchange";
@@ -115,9 +120,11 @@ function displayDescription(p: Product, locale: "en" | "so"): string {
  * covers the not-found, loading and error renders.
  */
 export default function ProductDetailScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const pick = pickIndex.byId.get(id);
   return (
     <RouteErrorBoundary>
-      <ProductDetailScreenContent />
+      {pick ? <PickDetail key={id} item={pick} /> : <ProductDetailScreenContent key={id} />}
     </RouteErrorBoundary>
   );
 }
@@ -223,18 +230,15 @@ function ProductDetailScreenContent() {
   }, [variantGroups]);
 
   // Check if this product is in the user's wishlist.
+  const favoriteVersion = useRef(0);
   useEffect(() => {
-    (async () => {
-      if (!user?.id || !id) {
-        setIsFavorite(false);
-        return;
-      }
-      try {
-        setIsFavorite(await isFavoriteOnServer(user.id, id));
-      } catch (e) {
-        console.warn("[product] favorite state read failed", e);
-      }
-    })();
+    const version = ++favoriteVersion.current;
+    setIsFavorite(false);
+    if (!user?.id || !id) return;
+    void isFavoriteOnServer(user.id, id)
+      .then(saved => { if (version === favoriteVersion.current) setIsFavorite(saved); })
+      .catch(e => console.warn("[product] favorite state read failed", e));
+    return () => { favoriteVersion.current++; };
   }, [id, user?.id]);
 
   // Engagement telemetry: one `view` when the product really opened. The server
@@ -250,15 +254,18 @@ function ProductDetailScreenContent() {
   }, [product?.id, product]);
 
   const handleToggleFavorite = async () => {
+    if (!product || togglingFav) return;
     if (!user?.id) {
       router.push({ pathname: "/(auth)/login", params: { resume: "1" } });
       return;
     }
     if (!id) return;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    const version = ++favoriteVersion.current;
     setTogglingFav(true);
     try {
       const res = await toggleFavorite(user.id, id);
+      if (version !== favoriteVersion.current) return;
       if (!res.ok) {
         // The heart must not move on a write the server refused.
         Alert.alert(
@@ -303,7 +310,7 @@ function ProductDetailScreenContent() {
       router.push({ pathname: "/(auth)/login", params: { resume: "1" } });
       return;
     }
-    if (!product || !(usdPrice > 0)) return;
+    if (!product || !(usdPrice > 0) || product.stock_status === "out_of_stock") return;
     Haptics.impactAsync(buyNow ? Haptics.ImpactFeedbackStyle.Heavy : Haptics.ImpactFeedbackStyle.Medium);
     addItem(product, qty, variantSelections);
     void recordProductEvent({
@@ -337,7 +344,7 @@ function ProductDetailScreenContent() {
       }\nQuantity: ${qty}\n${qs ? `Options: ${qs}\n` : ""}${
         resolution ? describeMoq(resolution, locale) : `MOQ: ${product.moq}`
       }${resolution?.raw ? ` (${resolution.raw})` : ""}`;
-      const url = whatsappOrderLink(msg);
+      const url = WHATSAPP_LINK + "?text=" + encodeURIComponent("ChinaSuuq · " + msg);
       const supported = await Linking.canOpenURL(url);
       if (supported) {
         await Linking.openURL(url);
@@ -363,9 +370,10 @@ function ProductDetailScreenContent() {
         style={styles.headerBtn}
         onPress={handleToggleFavorite}
         activeOpacity={0.7}
-        disabled={togglingFav || loading}
+        disabled={togglingFav || loading || !product}
         accessibilityRole="button"
-        accessibilityLabel={isFavorite ? "Saved" : "Save to wishlist"}
+        accessibilityState={{ selected: isFavorite }}
+        accessibilityLabel={isFavorite ? locale === "so" ? "Ka saar" : "Remove from wishlist" : locale === "so" ? "Kaydi" : "Save to wishlist"}
       >
         <Heart
           size={22}
@@ -446,25 +454,30 @@ function ProductDetailScreenContent() {
     );
   }
 
-  // Stock status in the customer's language; out-of-stock still explains that a
-  // ChinaSuuq order can be placed against a restock, rather than dead-ending.
+  const sample = illustrationFor(product.title_english);
+  const orderable = usdPrice > 0 && product.stock_status !== "out_of_stock";
+  const requestQuote = () => {
+    const options = Object.entries(variantSelections).map(([key, value]) => key + ": " + value);
+    const request = [displayTitle(product, locale), ...options, "ChinaSuuq · " + product.id].join("\n");
+    void Linking.openURL(quoteUrl(SITE_URL, request, qty)).catch(() =>
+      Alert.alert(locale === "so" ? "Bogga lama furi karo" : "Couldn’t open quote form",
+        locale === "so" ? "Isku day mar kale ama adeegso WhatsApp." : "Please try again or use WhatsApp."));
+  };
   const stockInfo =
     product.stock_status === "in_stock"
       ? { color: COLORS.success, label: locale === "so" ? "Diyaar" : "In stock" }
       : product.stock_status === "out_of_stock"
-        ? { color: COLORS.warning, label: locale === "so" ? "Ka maqan — dalab la geli karo" : "Out of stock — orderable" }
+        ? { color: COLORS.warning, label: locale === "so" ? "Dhammaaday" : "Out of stock" }
         : { color: COLORS.warning, label: locale === "so" ? "Yar" : "Low stock" };
 
   const salesLabel = product.sales_count
     ? locale === "so"
       ? `${product.sales_count.toLocaleString()} ka iibmay ${product.marketplace}`
       : `${product.sales_count.toLocaleString()} sold on ${product.marketplace}`
-    : locale === "so"
-      ? `Cusub ${product.marketplace}`
-      : `New on ${product.marketplace}`;
+    : null;
 
   const cnyRange =
-    product.price_cny_min !== product.price_cny_max
+    product.price_cny_max > product.price_cny_min
       ? `${formatCNY(product.price_cny_min)} – ${formatCNY(product.price_cny_max)}`
       : formatCNY(product.price_cny_min);
 
@@ -481,7 +494,12 @@ function ProductDetailScreenContent() {
       >
         <ScreenReveal>
           {images.length > 0 || product.video ? (
-            <ImageCarousel images={images} videoUrl={product.video ?? null} />
+            <ImageCarousel images={images} videoUrl={product.video ?? null} illustration={sample} />
+          ) : sample ? (
+            <View style={styles.placeholderWrap}>
+              <Image source={sample} style={styles.sample} contentFit="contain" />
+              <Text style={styles.shippingEstimate}>{locale === "so" ? "Sawir tusaale ah" : "Illustrative image"}</Text>
+            </View>
           ) : (
             <View style={styles.placeholderWrap}>
               <Image source={require("../../assets/icons/packaging.webp")} style={styles.placeholderImage} contentFit="contain" />
@@ -535,6 +553,7 @@ function ProductDetailScreenContent() {
 
             {/* Stat strip: rating, marketplace sales, MOQ. Each is labelled by
                 what it actually measures — "sold" is the SOURCE marketplace. */}
+            {(product.supplier_rating > 0 || product.sales_count > 0 || resolution?.enforce) && (
             <View style={styles.statStrip}>
               <View style={styles.statCell}>
                 <View style={styles.statValueRow}>
@@ -566,15 +585,16 @@ function ProductDetailScreenContent() {
                 <View style={styles.statValueRow}>
                   <Package size={13} color={COLORS.info} />
                   <Text style={styles.statValue}>
-                    {resolution?.displayMoq && resolution.displayMoq > 1 ? resolution.displayMoq : "1"}
+                    {resolution?.enforce ? resolution.displayMoq : "—"}
                   </Text>
                 </View>
                 <Text style={styles.statLabel}>{locale === "so" ? "Ugu yar" : "Min order"}</Text>
               </View>
             </View>
 
+            )}
             {/* Sales provenance, in words, because the strip above cannot say it. */}
-            <Text style={styles.provenanceNote}>{salesLabel}</Text>
+            {salesLabel && <Text style={styles.provenanceNote}>{salesLabel}</Text>}
 
             <View style={styles.shippingCard}>
               <View style={styles.shippingRow}>
@@ -737,7 +757,7 @@ function ProductDetailScreenContent() {
           { paddingBottom: insets.bottom + SPACING.lg },
         ]}
       >
-        {usdPrice > 0 ? (
+        {orderable ? (
           <>
             <TouchableOpacity style={styles.buyNowBtn} onPress={() => addProduct(true)} accessibilityRole="button" activeOpacity={0.8}>
               <Text style={styles.buyNowText}>{user?.id ? t("product.buyNow") : locale === "so" ? "Soo gal si aad u iibsato" : "Sign in to buy"}</Text>
@@ -747,7 +767,7 @@ function ProductDetailScreenContent() {
             </TouchableOpacity>}
           </>
         ) : (
-          <TouchableOpacity style={styles.buyNowBtn} onPress={() => router.push("/support")} accessibilityRole="button" activeOpacity={0.8}>
+          <TouchableOpacity style={styles.buyNowBtn} onPress={requestQuote} accessibilityRole="button" activeOpacity={0.8}>
             <Text style={styles.buyNowText}>{locale === "so" ? "Codso qiime" : "Request a quote"}</Text>
           </TouchableOpacity>
         )}
@@ -767,6 +787,7 @@ function ProductDetailScreenContent() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.warmWhite },
+  sample: { width: "100%", maxWidth: 440, aspectRatio: 1, borderRadius: RADIUS.xl, backgroundColor: COLORS.softOrange },
   placeholderWrap: { alignItems: "center", padding: SPACING.lg, gap: 8 },
   placeholderImage: { width: 88, height: 88 },
   header: {

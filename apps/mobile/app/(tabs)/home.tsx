@@ -17,7 +17,7 @@ import { usePrefersReduceMotion } from "@/lib/useReduceMotion";
 import { Image } from "expo-image";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
-  Bell, ChevronDown, MapPin, WifiOff, ShoppingBag, Layers,
+  Bell, Heart, ChevronDown, MapPin, WifiOff, ShoppingBag, Layers,
   ArrowRight,
   Search as SearchIcon,
 } from "lucide-react-native";
@@ -41,7 +41,7 @@ import { ErrorBoundary } from "@/components/ui/ErrorBoundary";
 import { FloatingCartButton } from "@/components/cart/FloatingCartButton";
 import { FadeIn } from "@/components/animations/FadeIn";
 import { MarketStrip } from "@/components/home/MarketStrip";
-import { ShopByCategory } from "@/components/home/ShopByCategory";
+import { TopPicks } from "@/components/home/SavedPicks";
 import { getProducts, isBackendOnline } from "@/db";
 import { getTrendingFeed, type TrendingItem, type TrendingStatus } from "@/api/trending";
 
@@ -185,14 +185,14 @@ export default function HomeTab() {
   const { height: SCREEN_H } = useWindowDimensions();
   const router = useRouter();
   const user = useAuthStore((s) => s.user);
-  const { role, initFromProfile } = useStaffStore();
+  const initFromProfile = useStaffStore(s => s.initFromProfile);
 
   // Initialize staff mode when user loads
   React.useEffect(() => {
     // Role will be set by auth store when profile loads
     const staffRole = user?.role || null;
     initFromProfile(staffRole);
-  }, [user?.role]);
+  }, [user?.role, initFromProfile]);
   const { t, locale } = useI18n();
   // Chip selection is a REAL category id now (uuid from `categories`, or
   // `text:<key>` for the fallback vocabulary), no longer one of ten hardcoded
@@ -506,11 +506,14 @@ export default function HomeTab() {
             </Text>
             <ChevronDown size={14} color={COLORS.gray600} />
           </TouchableOpacity>
+          <TouchableOpacity style={[styles.notifButton, { marginRight: 6 }]} accessibilityRole="button"
+            accessibilityLabel={t("wishlist.title")} onPress={() => router.push("/profile/wishlist")}>
+            <Heart size={20} color={COLORS.black} />
+          </TouchableOpacity>
           <TouchableOpacity
             style={styles.notifButton}
             accessibilityRole="button"
             accessibilityLabel={`${t("nav.notifications")} ${notifCount}`}
-            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
             onPress={() => {
               Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
               router.push("/notifications");
@@ -543,6 +546,8 @@ export default function HomeTab() {
         {/* ── Hero Banner Carousel ── */}
         <FadeIn><HeroBannerCarousel /></FadeIn>
 
+        <TopPicks />
+
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
             <Text style={styles.sectionTitle}>{locale === "so" ? "Suuqyada" : "Marketplaces"}</Text>
@@ -568,7 +573,7 @@ export default function HomeTab() {
                   <Text style={styles.sectionCaption}>{trendingHeading.caption}</Text>
                 )}
               </View>
-              <TouchableOpacity onPress={() => router.push("/search")}>
+              <TouchableOpacity onPress={() => router.push({pathname: "/search", params: {tab: "catalog"}})}>
                 <Text style={styles.seeAll}>{t("home.seeAll")}</Text>
               </TouchableOpacity>
             </View>
@@ -584,13 +589,6 @@ export default function HomeTab() {
             )}
           </View>
         )}
-
-        <View style={styles.section}>
-          <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>{locale === "so" ? "Qaybaha 1688" : "Shop 1688 by category"}</Text>
-          </View>
-          <ShopByCategory />
-        </View>
 
         {/* ── Category filter chips — the REAL categories, with counts ── */}
         {browse.categories.length > 0 && <View style={styles.section}>
@@ -617,7 +615,7 @@ export default function HomeTab() {
                 </Text>
               </View>
             </View>
-            <TouchableOpacity onPress={() => router.push("/search")}>
+            <TouchableOpacity onPress={() => router.push({pathname: "/search", params: {tab: "catalog"}})}>
               <Text style={styles.seeAll}>{t("home.seeAll")}</Text>
             </TouchableOpacity>
           </View>
@@ -727,11 +725,11 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     alignItems: "center",
     paddingHorizontal: SPACING.lg,
-    marginBottom: SPACING.lg,
+    marginBottom: 10,
   },
   destination: {
-    flexDirection: "row", alignItems: "center", gap: 5, minHeight: 44,
-    flexShrink: 1, marginLeft: "auto", marginRight: SPACING.lg, paddingLeft: SPACING.md,
+    flexDirection: "row", alignItems: "center", gap: 4, minHeight: 44,
+    flexShrink: 1, marginLeft: "auto", marginRight: 10, paddingLeft: 6,
   },
   city: { flexShrink: 1, fontFamily: FONTS.semibold, fontSize: 14, color: COLORS.black },
   notifButton: {
@@ -776,7 +774,7 @@ const styles = StyleSheet.create({
     minHeight: 52,
     paddingVertical: 8,
     marginHorizontal: SPACING.lg,
-    marginBottom: SPACING.xl,
+    marginBottom: 14,
   },
   searchPlaceholder: {
     flex: 1,
@@ -796,10 +794,10 @@ const styles = StyleSheet.create({
   // Hero Banner
   heroWrap: {
     marginHorizontal: SPACING.lg,
-    marginBottom: SPACING.xs,
+    marginBottom: 0,
   },
   heroSlide: {
-    minHeight: 208,
+    minHeight: 180,
     backgroundColor: COLORS.darkSurface,
     justifyContent: "flex-end",
     borderRadius: 20,
@@ -864,7 +862,7 @@ const styles = StyleSheet.create({
   seeAll: {
     fontSize: 13,
     fontFamily: FONTS.medium,
-    color: COLORS.primary,
+    color: COLORS.gray700,
   },
   // Product grid rows (virtualised: two ProductCards per row)
   gridRow: {

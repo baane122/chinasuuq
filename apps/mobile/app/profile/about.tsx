@@ -1,3 +1,4 @@
+import { SITE_URL } from "@/lib/constants";
 import { expo as appConfig } from "../../app.json";
 import { ScreenHeader } from "@/components/ui/ScreenHeader";
 import React from "react";
@@ -7,6 +8,7 @@ import {
   StyleSheet,
   ScrollView,
   TouchableOpacity,
+  Alert,
   Linking,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -166,7 +168,7 @@ export default function AboutScreen() {
             style={styles.linkRow}
             onPress={() => {
               Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-              Linking.openURL("https://chinasuuq.com").catch(() => {});
+              Linking.openURL(SITE_URL).catch(() => Alert.alert(locale === "so" ? "Bogga lama furi karo" : "Unable to open the website", SITE_URL));
             }}
           >
             <Globe size={18} color={COLORS.textSecondary} />

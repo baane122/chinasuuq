@@ -1,65 +1,30 @@
-import React from "react";
-import { View, Text, StyleSheet } from "react-native";
-import { COLORS, SPACING, RADIUS } from "@/lib/theme";
+import { StyleSheet, Text, View } from "react-native";
+import { Check } from "lucide-react-native";
+import { COLORS, FONTS } from "@/lib/theme";
+import { useI18n } from "@/lib/i18n";
 
-export interface TimelineEvent {
-  status: string;
-  location: string;
-  timestamp: string;
-  done: boolean;
-}
+export type TimelineEvent = { status: string; done: boolean };
 
-interface TimelineProps {
-  events: TimelineEvent[];
-  currentStatus?: string;
-}
-
-export function Timeline({ events, currentStatus }: TimelineProps) {
+export function Timeline({ events, currentStatus }: { events: TimelineEvent[]; currentStatus: string }) {
+  const { locale } = useI18n();
+  const so = locale === "so";
   return (
     <View style={styles.container}>
-      {events.map((event, index) => {
-        const isLast = index === events.length - 1;
-        const isCurrent = event.status === currentStatus;
-        const isDone = event.done;
-
+      {events.map(({status, done}, index) => {
+        const current = status === currentStatus;
+        const next = events[index + 1];
+        const state = current ? (so ? "Hadda" : "Current") : done ? (so ? "Dhammaatay" : "Completed") : (so ? "La sugayo" : "Pending");
         return (
-          <View key={index} style={styles.eventContainer}>
-            <View style={styles.dotContainer}>
-              <View
-                style={[
-                  styles.dot,
-                  isDone ? styles.dotDone : styles.dotPending,
-                  isCurrent && styles.dotCurrent,
-                ]}
-              >
-                {isDone && <View style={styles.dotInner} />}
+          <View key={status} style={styles.row} accessible accessibilityLabel={status + ", " + state}>
+            <View style={styles.track}>
+              {next && <View style={[styles.line, next.done && styles.lineDone]} />}
+              <View style={[styles.dot, done && styles.complete, current && styles.now]}>
+                {done && !current && <Check size={12} color={COLORS.white} strokeWidth={3} />}
               </View>
-              {!isLast && (
-                <View
-                  style={[
-                    styles.line,
-                    isDone ? styles.lineDone : styles.linePending,
-                  ]}
-                />
-              )}
             </View>
-
-            <View
-              style={[styles.content, isCurrent && styles.contentCurrent]}
-            >
-              <Text
-                style={[
-                  styles.status,
-                  isDone ? styles.statusDone : styles.statusPending,
-                  isCurrent && styles.statusCurrent,
-                ]}
-              >
-                {event.status}
-              </Text>
-              {event.location ? (
-                <Text style={styles.location}>{event.location}</Text>
-              ) : null}
-              <Text style={styles.timestamp}>{event.timestamp}</Text>
+            <View style={[styles.content, current && styles.active]}>
+              <Text style={[styles.status, done && styles.doneLabel, current && styles.bold]}>{status}</Text>
+              {current && <Text style={styles.current}>{state}</Text>}
             </View>
           </View>
         );
@@ -69,97 +34,18 @@ export function Timeline({ events, currentStatus }: TimelineProps) {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    paddingLeft: SPACING.sm,
-  },
-  eventContainer: {
-    flexDirection: "row",
-    minHeight: 64,
-  },
-  dotContainer: {
-    width: 24,
-    alignItems: "center",
-  },
-  dot: {
-    width: 14,
-    height: 14,
-    borderRadius: 7,
-    borderWidth: 2,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  dotDone: {
-    backgroundColor: COLORS.primary,
-    borderColor: COLORS.primary,
-  },
-  dotPending: {
-    backgroundColor: COLORS.white,
-    borderColor: COLORS.gray300,
-  },
-  dotCurrent: {
-    width: 18,
-    height: 18,
-    borderRadius: 9,
-    backgroundColor: COLORS.primary,
-    borderColor: COLORS.primaryLight,
-    borderWidth: 3,
-  },
-  dotInner: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: COLORS.white,
-  },
-  line: {
-    width: 2,
-    flex: 1,
-    minHeight: 20,
-  },
-  lineDone: {
-    backgroundColor: COLORS.primary,
-  },
-  linePending: {
-    backgroundColor: COLORS.gray200,
-  },
-  content: {
-    flex: 1,
-    paddingLeft: SPACING.md,
-    paddingBottom: SPACING.lg,
-  },
-  contentCurrent: {
-    backgroundColor: COLORS.softOrange,
-    marginLeft: -SPACING.sm,
-    paddingLeft: SPACING.xl,
-    paddingTop: SPACING.sm,
-    paddingBottom: SPACING.lg,
-    borderRadius: RADIUS.md,
-  },
-  status: {
-    fontSize: 14,
-    fontFamily: "Inter-Medium",
-  },
-  statusDone: {
-    color: COLORS.black,
-    fontWeight: "500",
-  },
-  statusPending: {
-    color: COLORS.textMuted,
-    fontWeight: "400",
-  },
-  statusCurrent: {
-    color: COLORS.primary,
-    fontWeight: "600",
-  },
-  location: {
-    fontSize: 12,
-    color: COLORS.textSecondary,
-    marginTop: 2,
-    fontFamily: "Inter-Regular",
-  },
-  timestamp: {
-    fontSize: 11,
-    color: COLORS.textMuted,
-    marginTop: 2,
-    fontFamily: "Inter-Regular",
-  },
+  container: { gap: 2 },
+  row: { flexDirection: "row", minHeight: 42, alignItems: "stretch" },
+  track: { width: 26, alignItems: "center", justifyContent: "center" },
+  dot: { width: 18, height: 18, borderRadius: 9, borderWidth: 2, alignItems: "center", justifyContent: "center", backgroundColor: COLORS.white, borderColor: COLORS.gray300 },
+  complete: { backgroundColor: COLORS.darkSurface, borderColor: COLORS.darkSurface },
+  now: { backgroundColor: COLORS.primary, borderColor: COLORS.softOrange, borderWidth: 4, width: 22, height: 22, borderRadius: 11 },
+  line: { position: "absolute", top: "50%", height: "100%", width: 2, backgroundColor: COLORS.gray200 },
+  lineDone: { backgroundColor: COLORS.darkSurface },
+  content: { flex: 1, marginLeft: 6, padding: 10, gap: 6, alignItems: "center", flexDirection: "row", borderRadius: 11 },
+  active: { backgroundColor: COLORS.softOrange },
+  status: { flex: 1, fontSize: 14, lineHeight: 20, fontFamily: FONTS.medium, color: COLORS.textSecondary },
+  doneLabel: { color: COLORS.black },
+  bold: { fontFamily: FONTS.bold, color: COLORS.black },
+  current: { fontFamily: FONTS.semibold, fontSize: 12, color: "#A03604" },
 });

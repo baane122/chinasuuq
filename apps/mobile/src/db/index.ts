@@ -471,7 +471,7 @@ export async function getOrdersByUser(userId: string): Promise<LocalOrder[]> {
       return merge(await readOrders(userId).catch(() => []));
     });
   if ((await orderSession())?.user.id !== userId) return [];
-  if (merged.some((order) => !order.synced)) void syncPendingOrders(userId).catch(() => {});
+  if (merged.some((order) => !order.synced && order.status !== "cancelled")) void syncPendingOrders(userId).catch(() => {});
   return merged;
 }
 
@@ -634,7 +634,9 @@ export function syncPendingOrders(userId: string): Promise<number> {
   if (current) return current;
   const run = async (): Promise<number> => {
     if (!userId || (await orderSession())?.user.id !== userId) return 0;
-    const pending = (await readOrders(userId)).filter((o) => !o.synced);
+    // Finish any local cancellation that claimed the write queue first.
+    await ordersWrite;
+    const pending = (await readOrders(userId)).filter((o) => !o.synced && o.status !== "cancelled");
     if (pending.length === 0) return 0;
     const synced = new Map<string, { id: string; totals: ServerTotals }>();
     for (const order of pending) {
@@ -669,13 +671,30 @@ export async function updateOrderStatus(
   const session = await orderSession();
   if (!session) return { ok: false, remote: false, error: "Sign in required" };
   const orders = await readOrders(session.user.id);
-  if (!orders.some((o) => o.id === id)) {
+  const current = orders.find((o) => o.id === id);
+  if (!current) {
     return { ok: false, remote: false, error: "Order not found on this device." };
   }
 
   // A queued `local-…` id has no production row to move (yet). For stored
   // orders the remote update goes first: if it fails we do NOT rewrite the
   // local copy, so the list never shows a status the admin has never seen.
+  if (!current.synced && !UUID_RE.test(id)) {
+    if (status !== "cancelled" || !id.startsWith("local-")) {
+      return { ok: false, remote: false, error: "Refresh your orders before making changes." };
+    }
+    // A sync that already read this order may be submitting it. Do not
+    // promise a cancellation while the server outcome is unknown.
+    return mutateOrders(session.user.id, (local) => {
+      const queued = local.find((row) => row.id === id && !row.synced);
+      if (!queued || syncInFlight.has(session.user.id)) {
+        return { ok: false, remote: false, error: "Order syncing. Refresh your orders and try again." };
+      }
+      queued.status = "cancelled";
+      queued.updated_at = new Date().toISOString();
+      return { ok: true, remote: false };
+    });
+  }
   let remote = false;
   if (UUID_RE.test(id)) {
     try {
@@ -699,6 +718,7 @@ export async function updateOrderStatus(
     }
   }
 
+  if (!remote) return { ok: false, remote: false, error: "Connect to the internet and retry. No change was confirmed." };
   await mutateOrders(session.user.id, (local) => {
     const idx = local.findIndex((o) => o.id === id);
     if (idx >= 0) local[idx] = { ...local[idx], status, updated_at: new Date().toISOString() };
@@ -2099,22 +2119,22 @@ export async function createSupportTicket(
 // NOTIFICATIONS — unread count badge
 // =====================================================================
 /** Count unread notifications (`read = false`) for a user. */
-export async function getUnreadNotificationCount(userId: string): Promise<number> {
+export async function getUnreadNotificationCount(userId: string, mutedTypes: string[] = []): Promise<number> {
   try {
     if (await isBackendOnline()) {
-      const { count, error } = await supabase
+      let query = supabase
         .from("notifications")
         .select("id", { count: "exact", head: true })
         .eq("read", false)
         .eq("user_id", userId);
-      if (!error && typeof count === "number") {
-        return count;
-      }
+      if (mutedTypes.length) query = query.not("type", "in", "(" + mutedTypes.join(",") + ")");
+      const { count, error } = await query;
+      if (!error && typeof count === "number") return count;
     }
   } catch (e) { logDbError("getUnreadNotificationCount", e); }
-  return 0;
+  const cached = await readNotificationCache();
+  return (cached[userId] ?? []).filter((row) => !row.read && !mutedTypes.includes(row.type)).length;
 }
-
 
 // =====================================================================
 // NOTIFICATIONS — screen-facing reads/writes (offline-first)
@@ -2166,22 +2186,15 @@ export async function getNotifications(
     }
   } catch (e) { logDbError("getNotifications", e); }
   const cache = await readNotificationCache();
-  return (cache[userId] || []).slice(0, limit);
+  const cached = cache[userId];
+  if (!cached?.length) throw new Error("Could not load the inbox.");
+  return cached.slice(0, limit);
 }
 
-/** Mark every unread notification read. Mirrors the change into the local
- *  cache so the offline view agrees with what the server was told — but the
- *  caller only gets `ok:true` when the WRITE actually landed. Offline is
- *  `ok:false`: the local flip is cosmetic, and pretending otherwise tells
- *  the user their server state changed when it did not. */
+/** The inbox and the badge stay unread until the server confirms the write. */
 export async function markAllNotificationsRead(
   userId: string
 ): Promise<{ ok: boolean; error?: string }> {
-  const cache = await readNotificationCache();
-  if (cache[userId]) {
-    cache[userId] = cache[userId].map((n) => ({ ...n, read: true }));
-    await safeSet(NOTIFICATIONS_CACHE_KEY, JSON.stringify(cache));
-  }
   try {
     if (await isBackendOnline()) {
       // Count first: an UPDATE that changes 0 rows is ALSO the correct answer
@@ -2204,12 +2217,17 @@ export async function markAllNotificationsRead(
       if ((unread ?? 0) > 0 && (!changed || changed.length === 0)) {
         return { ok: false, error: "The server changed no rows — notifications were not marked read." };
       }
+      const cache = await readNotificationCache();
+      if (cache[userId]) {
+        cache[userId] = cache[userId].map((n) => ({ ...n, read: true }));
+        await safeSet(NOTIFICATIONS_CACHE_KEY, JSON.stringify(cache));
+      }
       return { ok: true };
     }
   } catch (e: any) {
     return { ok: false, error: e?.message || "Could not mark notifications read." };
   }
-  return { ok: false, error: "Backend unreachable — marked read on this device only." };
+  return { ok: false, error: "Unable to connect. Please try again." };
 }
 
 // =====================================================================

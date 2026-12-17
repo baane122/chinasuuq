@@ -205,12 +205,17 @@ test("saved table settings survive density and column changes, reloads and navig
   await columns.click();
   await firstColumn.click();
   await expect(firstColumn).toHaveAttribute("aria-checked", "false");
+  await expect(page.locator("tbody td[data-label=Order]")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Select CS-PREFS" })).toBeVisible();
   await page.reload();
   await expect(compact).toHaveAttribute("aria-pressed", "true");
   await columns.click();
   await expect(firstColumn).toHaveAttribute("aria-checked", "false");
   await firstColumn.click();
   await expect(firstColumn).toHaveAttribute("aria-checked", "true");
+  await expect(page.locator("tbody td[data-label=Order]")).toHaveText("CS-PREFS");
+  await page.keyboard.press("Escape");
+  await expect(columns).toBeFocused();
   await page.evaluate(() => {
     for (const key of ["customers", "sourcing-requests"]) {
       localStorage.setItem("chinasuuq.admin.table." + key, JSON.stringify({ density: "compact", hidden: [] }));
@@ -249,4 +254,53 @@ test("all staff sections fit phone and desktop screens without route errors", as
     }
   }
   expect(errors).toEqual([]);
+});
+
+test("command search resets its cursor and opens the Somalia collection", async ({ page }) => {
+  await page.goto("/admin/");
+  const shelf = page.getByRole("region", { name: "Somalia picks" });
+  await expect(shelf.getByRole("link", { name: "Browse all" })).toHaveAttribute("href", "/admin/products/?collection=somalia");
+  await expect(shelf.locator("a[href*='group=']").first()).toBeVisible();
+  const open = page.getByRole("button", { name: "Open command palette" });
+  await open.click();
+  const search = page.getByRole("combobox", { name: "Search pages and actions" });
+  await expect(search).toBeFocused();
+  await search.press("ArrowDown");
+  await search.fill("Somalia picks");
+  await expect(search).toHaveAttribute("aria-activedescendant", "command-item-0");
+  await expect(page.getByRole("option", { selected: true })).toHaveText("Somalia picks");
+  await search.press("Enter");
+  await expect(page).toHaveURL(/products\/?\?collection=somalia/);
+});
+
+test("shipping settings protect a failed read and retain stored zero rates", async ({ page }) => {
+  const writes: string[] = [];
+  let unavailable = true;
+  await page.route("**/rest/v1/settings**", route => {
+    const req = route.request();
+    if (req.method() === "POST") {
+      writes.push(req.postDataJSON().value);
+      return route.fulfill({ json: [{ key: "shipping_methods" }] });
+    }
+    if (!req.url().includes("shipping_methods")) return route.fallback();
+    if (unavailable) return route.fulfill({ status: 403, json: { message: "Rate read denied" } });
+    return route.fulfill({ json: [{ value: [{ id: "air", baseRate: 0, estimatedDays: "4-5 days" }] }] });
+  });
+  await page.goto("/admin/settings/?tab=shipping");
+  const save = page.getByRole("button", { name: "Save Rates", exact: true });
+  await expect(save).toBeDisabled();
+  const retry = page.getByRole("button", { name: "Retry", exact: true });
+  await expect(retry).toBeVisible();
+  unavailable = false;
+  await retry.click();
+  const air = page.locator("#shipping-rate-air");
+  await expect(air).toHaveValue("0");
+  await air.fill("-3");
+  await save.click();
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("non-negative");
+  expect(writes).toHaveLength(0);
+  await air.fill("3.75");
+  await save.click();
+  await expect(page.getByText("Shipping methods saved")).toBeVisible();
+  expect(JSON.parse(writes[0])[0].baseRate).toBe(3.75);
 });
