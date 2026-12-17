@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * The staff-picked shelf — the exact ordered list the customer home shows first.
+ * The staff-picked shelf — the ordered list of pins, in the order they would render.
  *
  * Reorder happens locally (arrows + native drag) so a staff member can arrange
  * the whole shelf before one write. "Save order" then persists every rank through
@@ -19,6 +19,7 @@ import ShelfCard from "./ShelfCard";
 
 interface TrendingShelfProps {
   items: CatalogProduct[];
+  canEdit: boolean;
   loading: boolean;
   error: string | null;
   onRetry: () => void;
@@ -38,6 +39,7 @@ function sameOrder(a: CatalogProduct[], b: CatalogProduct[]): boolean {
 
 export default function TrendingShelf({
   items,
+  canEdit,
   loading,
   error,
   onRetry,
@@ -69,11 +71,21 @@ export default function TrendingShelf({
   const [syncedItems, setSyncedItems] = useState(items);
   if (syncedItems !== items) {
     setSyncedItems(items);
-    if (!sameOrder(savedSnapshot, items) && !sameOrder(order, items)) {
+    // Notes and photos can change even when the IDs stay in order. Refresh
+    // the row objects without discarding local moves or resurrecting unpins.
+    if (sameOrder(savedSnapshot, order)) {
       setOrder(items);
-      setSavedSnapshot(items);
-      // failedIds is intentionally kept — the operator dismisses those.
+    } else {
+      const incoming = new Map(items.map(item => [item.id, item]));
+      const edits = order.flatMap(item => {
+        const updated = incoming.get(item.id);
+        if (!updated) return [];
+        incoming.delete(item.id);
+        return [updated];
+      });
+      setOrder([...edits, ...incoming.values()]);
     }
+    setSavedSnapshot(items);
   }
 
   const dirty = !sameOrder(order, savedSnapshot);
@@ -84,7 +96,7 @@ export default function TrendingShelf({
   );
 
   const move = (from: number, to: number) => {
-    if (to < 0 || to >= order.length || from === to) return;
+    if (!canEdit || saving || to < 0 || to >= order.length || from === to) return;
     setOrder((prev) => {
       const next = prev.slice();
       const [item] = next.splice(from, 1);
@@ -116,7 +128,7 @@ export default function TrendingShelf({
     try {
       const failed = await onPersist(order.map((p) => p.id));
       if (failed.length === 0) {
-        setSavedSnapshot(order); // now the truth
+        setFailedIds([]); // onPersist refreshed the authoritative rows
       } else {
         setFailedIds(failed);
       }
@@ -143,11 +155,11 @@ export default function TrendingShelf({
     return (
       <div className="rounded-2xl border border-dark-900/[0.06] bg-white dark:border-white/[0.08] dark:bg-dark-900">
         <EmptyState
-          image="/admin/empty_products.webp"
+          image="/admin/icons/packaging.webp"
           title="No staff picks on the shelf yet"
-          subtitle="The customer home will fall back to marketplace best sellers (1688/Taobao sales counts) — your own engagement data and human picks do not appear until a pin exists here."
+          subtitle="Select active listings to feature first. The preview fills remaining space using recorded customer activity."
           action={
-            <button onClick={onAddPicks} className="admin-btn-primary">
+            <button onClick={onAddPicks} disabled={!canEdit} className="admin-btn-primary">
               <Plus className="h-4 w-4" /> Pick products to feature
             </button>
           }
@@ -172,7 +184,7 @@ export default function TrendingShelf({
               <RotateCcw className="h-3.5 w-3.5" /> Discard
             </button>
           )}
-          <button onClick={handleSave} disabled={!dirty || saving} className="admin-btn-primary h-8 px-3 text-xs">
+          <button onClick={handleSave} disabled={!canEdit || !dirty || saving} className="admin-btn-primary h-8 px-3 text-xs">
             {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
             {saving ? "Saving…" : "Save order"}
           </button>
@@ -215,7 +227,7 @@ export default function TrendingShelf({
               product={product}
               index={i}
               count={order.length}
-              disabled={saving}
+              disabled={!canEdit || saving}
               dragging={draggingIndex === i}
               dragOver={dragOver === i}
               onMoveUp={(idx) => move(idx, idx - 1)}

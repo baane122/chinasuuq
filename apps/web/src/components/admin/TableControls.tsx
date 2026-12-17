@@ -35,6 +35,7 @@ export function TableControls({
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -49,26 +50,23 @@ export function TableControls({
   const hiddenCount = columns.length - visibleCount;
 
   return (
-    <div className="flex flex-wrap items-center gap-2">
+    <div className="table-preferences flex flex-wrap items-center gap-2">
       {extra}
 
       {/* density */}
-      <div
-        className="flex items-center gap-0.5 rounded-xl border border-dark-900/10 bg-white p-0.5"
-        role="group"
-        aria-label="Row density"
-      >
-        <Rows3 className="ml-1.5 h-3.5 w-3.5 shrink-0 text-dark-900/35" aria-hidden />
+      <div className="admin-segment" role="group" aria-label="Row density">
+        <Rows3 className="ml-1.5 h-3.5 w-3.5 shrink-0 text-[var(--admin-text-faint)]" aria-hidden />
         {DENSITIES.map((d) => (
           <button
             key={d.value}
             onClick={() => prefs.setDensity(d.value)}
             aria-pressed={prefs.density === d.value}
+            data-active={prefs.density === d.value}
             className={cn(
-              "rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-colors",
+              "admin-segment-item",
               prefs.density === d.value
                 ? "bg-brand-500 text-white"
-                : "text-dark-900/55 hover:bg-dark-900/5 hover:text-dark-900"
+                : "hover:text-[var(--admin-text)]"
             )}
           >
             {d.label}
@@ -77,29 +75,44 @@ export function TableControls({
       </div>
 
       {/* columns */}
-      <div className="relative" ref={ref}>
+      <div
+        className="relative"
+        ref={ref}
+        onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+        }}
+        onKeyDown={(event) => {
+          if (open && event.key === "Escape") {
+            event.preventDefault();
+            setOpen(false);
+            trigger.current?.focus();
+          }
+        }}
+      >
         <button
+          ref={trigger}
+          type="button"
           onClick={() => setOpen((v) => !v)}
           className={cn(
-            "inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-colors",
+            "inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-[12px] font-semibold transition-colors",
             hiddenCount > 0
-              ? "border-brand-300 bg-brand-50 text-brand-700"
-              : "border-dark-900/10 bg-white text-dark-900/60 hover:text-dark-900"
+              ? "border-brand-500/40 bg-brand-50 text-brand-700 dark:bg-brand-500/12 dark:text-brand-300"
+              : "border-[var(--admin-border)] bg-[var(--admin-surface)] text-[var(--admin-text-muted)] hover:text-[var(--admin-text)]"
           )}
           aria-expanded={open}
         >
           <Columns3 className="h-3.5 w-3.5" />
           Columns
           {hiddenCount > 0 && (
-            <span className="rounded-full bg-brand-500/10 px-1.5 text-[10px] font-bold text-brand-700">
+            <span className="admin-num rounded-full bg-brand-500/15 px-1.5 text-[10px] font-bold text-brand-700 dark:text-brand-300">
               {visibleCount}/{columns.length}
             </span>
           )}
         </button>
 
         {open && (
-          <div className="absolute right-0 top-full z-30 mt-1.5 w-60 rounded-xl border border-dark-900/10 bg-white p-1.5 shadow-lg">
-            <p className="px-2 pb-1 pt-1 text-[10px] font-bold uppercase tracking-wider text-dark-900/40">
+          <div className="absolute right-0 top-full z-30 mt-1.5 w-60 overflow-hidden rounded-xl border border-[var(--admin-border)] bg-[var(--admin-surface)] p-1.5 shadow-[var(--shadow-e3)]">
+            <p className="px-2 pb-1 pt-1 text-[10px] font-bold uppercase tracking-wider text-[var(--admin-text-faint)]">
               Visible columns
             </p>
             <div className="max-h-72 overflow-y-auto">
@@ -108,22 +121,23 @@ export function TableControls({
                 return (
                   <button
                     key={col.key}
+                    disabled={!hidden && visibleCount === 1}
                     onClick={() => prefs.toggleColumn(col.key)}
-                    className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs text-dark-900/70 transition-colors hover:bg-warm-100"
+                    className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[12px] text-[var(--admin-text-muted)] transition-colors hover:bg-[var(--admin-hover)] hover:text-[var(--admin-text)]"
                     role="checkbox"
                     aria-checked={!hidden}
                   >
                     <span
                       className={cn(
-                        "flex h-4 w-4 shrink-0 items-center justify-center rounded border",
+                        "flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors",
                         hidden
-                          ? "border-dark-900/20 bg-white"
-                          : "border-brand-500 bg-brand-500 text-white"
+                          ? "border-[var(--admin-border-strong)] bg-transparent"
+                          : "border-brand-500 bg-brand-500 text-dark-950"
                       )}
                     >
                       {!hidden && <Check className="h-3 w-3" />}
                     </span>
-                    <span className={cn("truncate", hidden && "text-dark-900/35 line-through")}>
+                    <span className={cn("truncate", hidden && "text-[var(--admin-text-faint)] line-through")}>
                       {col.label}
                     </span>
                   </button>
@@ -133,7 +147,7 @@ export function TableControls({
             {hiddenCount > 0 && (
               <button
                 onClick={prefs.showAllColumns}
-                className="mt-1 flex w-full items-center gap-1.5 rounded-lg border-t border-dark-900/[0.06] px-2 py-1.5 text-[11px] font-semibold text-brand-600 hover:bg-warm-100"
+                className="mt-1 flex w-full items-center gap-1.5 rounded-lg border-t border-[var(--admin-border)] px-2 py-1.5 text-[11px] font-semibold text-brand-600 hover:bg-[var(--admin-hover)] dark:text-brand-400"
               >
                 <RotateCcw className="h-3 w-3" />
                 Show all columns

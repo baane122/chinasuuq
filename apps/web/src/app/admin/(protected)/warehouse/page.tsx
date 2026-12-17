@@ -1,8 +1,12 @@
 "use client";
 
+import { RecordPicker } from "@/components/admin/RecordPicker";
+import { mutate } from "@/lib/admin/mutations";
+
 import { useLoaderEffect } from "@/lib/useLoaderEffect";
 import { useState, useMemo } from "react";
 import { supabase } from "@/lib/supabase";
+import { adminErrorMessage } from "@/lib/admin/supabase-data";
 import { cn, formatDate } from "@/lib/utils";
 import { Package, CheckCircle2, AlertCircle, Plus, Pencil, Trash2, Loader2 } from "lucide-react";
 import {
@@ -17,6 +21,8 @@ import {
 } from "@/components/admin/ui";
 import ConfirmDialog from "@/components/admin/ConfirmDialog";
 import { RowCapNotice } from "@/components/admin/RowCapNotice";
+import { RowWindowBar } from "@/components/admin/RowWindowBar";
+import { useRowWindow } from "@/lib/admin/useRowWindow";
 import { useToast } from "@/components/admin/Toast";
 import FormInput from "@/components/admin/FormInput";
 
@@ -116,9 +122,13 @@ export default function WarehousePage() {
     try {
       setIsLoading(true);
       setError(null);
+      /* Named projection. Left out: `video_url`, `purchase_id`,
+       * `consolidation_id`, `received_by`, `inspected_at`, `quantity`,
+       * `repacked` and `created_at` — all present on the live table, none read by
+       * this screen (`WarehousePackageRow` above is the exact contract). */
       const { data, error: fetchError } = await supabase
         .from("warehouse_packages")
-        .select("*")
+        .select("id, barcode, order_id, weight_kg, length_cm, width_cm, height_cm, status, photos, inspection_notes, received_at")
         .order("received_at", { ascending: false })
         .limit(1000);
 
@@ -127,7 +137,7 @@ export default function WarehousePage() {
       setPackages(rows);
       setRowCapHit(rows.length >= 1000);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load warehouse data");
+      setError(adminErrorMessage(err, "Failed to load warehouse data"));
     } finally {
       setIsLoading(false);
     }
@@ -150,6 +160,10 @@ export default function WarehousePage() {
     });
   }, [packages, search, activeTab]);
 
+  /* Renders one window of rows; KPIs and the CSV export keep reading the
+   * full `filteredPackages` list, so nothing they report changes. */
+  const rowWindow = useRowWindow(filteredPackages);
+
   const tabCounts = useMemo(() => {
     const counts: Record<string, number> = { All: packages.length };
     packages.forEach((pkg) => {
@@ -159,38 +173,38 @@ export default function WarehousePage() {
     return counts;
   }, [packages]);
 
+  const validSize = (form: PackageFormState) => {
+    const measurements = [form.weight_kg, form.length_cm, form.width_cm, form.height_cm];
+    return measurements.every((v) => !v || (Number.isFinite(Number(v)) && Number(v) > 0));
+  };
+
   const handleReceive = async () => {
     if (!receiveForm.barcode.trim() || !receiveForm.weight_kg) {
       toastError("Barcode and weight are required");
       return;
     }
+    if (!validSize(receiveForm)) return toastError("Weight and any dimensions must be positive numbers.");
     setReceiveLoading(true);
     try {
       const payload = {
         barcode: receiveForm.barcode.trim(),
         order_id: receiveForm.order_id.trim() || null,
-        weight_kg: parseFloat(receiveForm.weight_kg) || 0,
+        weight_kg: Number(receiveForm.weight_kg),
         length_cm: numOrNull(receiveForm.length_cm),
         width_cm: numOrNull(receiveForm.width_cm),
         height_cm: numOrNull(receiveForm.height_cm),
         inspection_notes: receiveForm.inspection_notes.trim() || null,
-        photos: [],
         status: "received" as const,
         received_at: new Date().toISOString(),
       };
 
-      const { error: insertError } = await supabase
-        .from("warehouse_packages")
-        .insert(payload);
-
-      if (insertError) throw insertError;
-
+      await mutate("warehouse_packages", { op: "insert", payload });
       success("Package received");
       setReceiveOpen(false);
       setReceiveForm(emptyForm);
       await fetchPackages();
     } catch (err) {
-      toastError(err instanceof Error ? err.message : "Failed to receive package");
+      toastError(adminErrorMessage(err, "Failed to receive package"));
     } finally {
       setReceiveLoading(false);
     }
@@ -200,19 +214,13 @@ export default function WarehousePage() {
     if (status === pkg.status) return;
     setStatusUpdatingId(pkg.id);
     try {
-      const { error: updateError } = await supabase
-        .from("warehouse_packages")
-        .update({ status })
-        .eq("id", pkg.id);
-
-      if (updateError) throw updateError;
-
+      await mutate("warehouse_packages", { op: "update", id: pkg.id, payload: { status } });
       setPackages((prev) =>
         prev.map((p) => (p.id === pkg.id ? { ...p, status } : p))
       );
       success(`Status updated to ${status}`);
     } catch (err) {
-      toastError(err instanceof Error ? err.message : "Failed to update status");
+      toastError(adminErrorMessage(err, "Failed to update status"));
     } finally {
       setStatusUpdatingId(null);
     }
@@ -238,31 +246,26 @@ export default function WarehousePage() {
       toastError("Barcode and weight are required");
       return;
     }
+    if (!validSize(editForm)) return toastError("Weight and any dimensions must be positive numbers.");
     setEditLoading(true);
     try {
       const payload = {
         barcode: editForm.barcode.trim(),
         order_id: editForm.order_id.trim() || null,
-        weight_kg: parseFloat(editForm.weight_kg) || 0,
+        weight_kg: Number(editForm.weight_kg),
         length_cm: numOrNull(editForm.length_cm),
         width_cm: numOrNull(editForm.width_cm),
         height_cm: numOrNull(editForm.height_cm),
         inspection_notes: editForm.inspection_notes.trim() || null,
       };
 
-      const { error: updateError } = await supabase
-        .from("warehouse_packages")
-        .update(payload)
-        .eq("id", editingId);
-
-      if (updateError) throw updateError;
-
+      await mutate("warehouse_packages", { op: "update", id: editingId, payload });
       success("Package updated");
       setEditOpen(false);
       setEditingId(null);
       await fetchPackages();
     } catch (err) {
-      toastError(err instanceof Error ? err.message : "Failed to update package");
+      toastError(adminErrorMessage(err, "Failed to update package"));
     } finally {
       setEditLoading(false);
     }
@@ -272,25 +275,12 @@ export default function WarehousePage() {
     if (!deleteTarget) return;
     setDeleteLoading(true);
     try {
-      const { data, error: deleteError } = await supabase
-        .from("warehouse_packages")
-        .delete()
-        .eq("id", deleteTarget.id)
-        .select("id");
-
-      if (deleteError) throw deleteError;
-
-      // RLS denial returns 204 / 0 rows with NO error.
-      if (!data || data.length === 0) {
-        toastError("Blocked by permissions — nothing was deleted");
-        return;
-      }
-
+      await mutate("warehouse_packages", { op: "delete", id: deleteTarget.id });
       success("Package deleted");
       setDeleteTarget(null);
       setPackages((prev) => prev.filter((p) => p.id !== deleteTarget.id));
     } catch (err) {
-      toastError(err instanceof Error ? err.message : "Failed to delete package");
+      toastError(adminErrorMessage(err, "Failed to delete package"));
     } finally {
       setDeleteLoading(false);
     }
@@ -375,7 +365,7 @@ export default function WarehousePage() {
         >
           <div className="overflow-hidden rounded-2xl border border-dark-900/[0.06] bg-white shadow-sm">
             <div className="overflow-x-auto">
-              <table className="admin-table w-full">
+              <table data-mobile-rows className="admin-table w-full">
                 <thead>
                   <tr>
                     <th>Barcode</th>
@@ -389,14 +379,14 @@ export default function WarehousePage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredPackages.map((pkg) => (
+                  {rowWindow.visible.map((pkg) => (
                     <tr key={pkg.id}>
-                      <td>
+                      <td data-label="Barcode">
                         <span className="font-mono text-[13px] font-semibold text-dark-900">
                           {pkg.barcode}
                         </span>
                       </td>
-                      <td>
+                      <td data-label="Status">
                         {statusUpdatingId === pkg.id ? (
                           <Loader2 className="h-4 w-4 animate-spin text-brand-500" />
                         ) : (
@@ -418,10 +408,10 @@ export default function WarehousePage() {
                           </select>
                         )}
                       </td>
-                      <td>
+                      <td data-label="Weight">
                         <span className="text-dark-600">{pkg.weight_kg} kg</span>
                       </td>
-                      <td>
+                      <td data-label="Dimensions">
                         <span className="text-dark-500">
                           {[
                             pkg.length_cm,
@@ -432,22 +422,22 @@ export default function WarehousePage() {
                             : "—"}
                         </span>
                       </td>
-                      <td>
+                      <td data-label="Photos">
                         <span className="text-dark-500">
                           {(pkg.photos?.length ?? 0)} photo{(pkg.photos?.length ?? 0) !== 1 ? "s" : ""}
                         </span>
                       </td>
-                      <td>
+                      <td data-label="Received">
                         <span className="text-dark-900/45">
                           {formatDate(pkg.received_at ?? new Date().toISOString())}
                         </span>
                       </td>
-                      <td>
+                      <td data-label="Notes">
                         <span className="block max-w-[150px] truncate text-dark-900/45">
                           {pkg.inspection_notes || "—"}
                         </span>
                       </td>
-                      <td className="text-right">
+                      <td data-label="Actions" className="text-right">
                         <div className="flex items-center justify-end gap-1">
                           <button
                             onClick={() => openEdit(pkg)}
@@ -470,9 +460,10 @@ export default function WarehousePage() {
                 </tbody>
               </table>
             </div>
+            <RowWindowBar win={rowWindow} noun="packages" />
             {filteredPackages.length > 0 && (
               <div className="border-t border-dark-900/[0.06] px-4 py-2.5 text-xs text-dark-900/40">
-                Showing {filteredPackages.length} of {packages.length} packages
+                {filteredPackages.length} of {packages.length} packages match
               </div>
             )}
           </div>
@@ -511,13 +502,8 @@ export default function WarehousePage() {
             placeholder="Scan or enter barcode"
             required
           />
-          <FormInput
-            label="Order ID"
-            name="order_id"
-            value={receiveForm.order_id}
-            onChange={(v) => setReceiveForm((f) => ({ ...f, order_id: v }))}
-            placeholder="Associated order ID (optional)"
-          />
+          <RecordPicker kind="order" value={receiveForm.order_id}
+            onChange={(v) => setReceiveForm((f) => ({ ...f, order_id: v }))} />
           <FormInput
             label="Weight (kg)"
             name="weight_kg"
@@ -600,13 +586,8 @@ export default function WarehousePage() {
             placeholder="Barcode"
             required
           />
-          <FormInput
-            label="Order ID"
-            name="order_id"
-            value={editForm.order_id}
-            onChange={(v) => setEditForm((f) => ({ ...f, order_id: v }))}
-            placeholder="Associated order ID (optional)"
-          />
+          <RecordPicker kind="order" value={editForm.order_id}
+            onChange={(v) => setEditForm((f) => ({ ...f, order_id: v }))} />
           <FormInput
             label="Weight (kg)"
             name="weight_kg"

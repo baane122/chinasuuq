@@ -3,47 +3,47 @@
 import { useLoaderEffect } from "@/lib/useLoaderEffect";
 import { useEffect, useState, useRef, useCallback } from "react";
 import Link from "next/link";
+import { SomaliaShelf } from "./SomaliaShelf";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Activity,
   AlertCircle,
-  Boxes,
-  Calendar,
+  ArrowUpRight,
+  Plus,
   ChevronRight,
   Clock3,
   CreditCard,
   DollarSign,
   Download,
-  Globe2,
   Layers,
   Package,
-  Plus,
   RefreshCw,
-  Settings,
   ShoppingCart,
   Ship,
-  TrendingUp,
   Users,
   Zap,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import { PageHeader, StatCard, PageGrid, SectionCard, FilterChips } from "@/components/admin/ui";
+import { PageHeader, SectionCard } from "@/components/admin/ui";
+import { cn } from "@/lib/utils";
 import { STATUS_COLORS, chartPalette, marketplaceStyle } from "@/lib/admin/theme";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { useToast } from "@/components/admin/Toast";
 import { supabase } from "@/lib/supabase";
 import { formatUSD } from "@/lib/utils";
-import { fetchPinnedProducts, type CatalogProduct } from "@/lib/catalog";
+import { fetchPinnedProducts, normalizeImages, type CatalogProduct } from "@/lib/catalog";
+import { ProductPhoto } from "@/components/admin/products/ProductPhoto";
+import { categoryPhotos, productPhotos } from "@/components/admin/products/recommendations";
 import { ORDERS_CSV_COLUMNS, downloadCsv, stamp, toCsv } from "@/lib/admin/csv";
-import { useLiveConnected, useLiveVersion } from "@/lib/admin/live-store";
+import { useLiveVersion } from "@/lib/admin/live-store";
 import {
+  adminErrorMessage,
   getAdminKpis,
   getAdminOrderStatusCounts,
   getAdminRevenueByMarketplace,
   getAdminRevenueDaily,
   kpiValue,
   listOrders,
-  mapDbStatusToMobile,
   type KpiMap,
 } from "@/lib/admin/supabase-data";
 
@@ -80,23 +80,26 @@ interface OrderStatusCount {
   color: string;
 }
 
-interface TopProduct {
+interface DashboardProduct {
   id: string;
-  title: string;
-  title_english: string;
-  marketplace: string;
-  sales_count: number;
-  price_usd_estimated: number;
-  source_images?: string[] | null;
+  title_english: string | null;
+  title_somali: string | null;
+  title_original: string | null;
+  marketplace: string | null;
+  images: string[];
 }
 
-interface LowStockProduct {
-  id: string;
-  title: string;
-  title_english: string;
-  marketplace: string;
+function dashboardTitle(p: DashboardProduct) {
+  return p.title_english?.trim() || p.title_somali?.trim() || p.title_original?.trim() || "";
+}
+
+interface TopProduct extends DashboardProduct {
+  sales_count: number | null;
+  price_usd_estimated: number | null;
+}
+
+interface LowStockProduct extends DashboardProduct {
   stock_status: string;
-  source_images?: string[] | null;
 }
 
 interface TopCategory {
@@ -156,11 +159,11 @@ const DATE_RANGES: {
   { key: "90d", label: "90d", days: 90, heading: "Last 90 Days", caption: "the last 90 days" },
   {
     key: "all",
-    label: "All",
+    label: "1y",
     days: null,
-    heading: "All Time",
+    heading: "Last 365 Days",
     // Honest: the server caps the rollup window at 365 days.
-    caption: "all time (rollup window caps at 365 days)",
+    caption: "the last 365 days",
   },
 ];
 
@@ -214,121 +217,86 @@ function weekdayLabel(day: string) {
     : d.toLocaleDateString("en-US", { weekday: "short" });
 }
 
-/**
- * Several stored statuses normalise to the same label (both in_warehouse and
- * in_transit_china history land on 'warehouse'), so counts must be summed after
- * mapping or the same bucket appears twice with different sizes.
- */
-function mergeStatusCounts(
-  rows: { status: string; count: number }[]
-): { status: string; count: number }[] {
-  const merged = new Map<string, number>();
-  for (const row of rows) {
-    const key = mapDbStatusToMobile(row.status);
-    merged.set(key, (merged.get(key) || 0) + row.count);
-  }
-  return [...merged.entries()]
-    .map(([status, count]) => ({ status, count }))
-    .sort((a, b) => b.count - a.count);
-}
-
-/* ─── Animated counter hook ─────────────────────────────────────── */
-/**
- * Counts up to `end` over `duration` ms.
- *
- * The painted number is mirrored into `valueRef` so the animation loop can
- * resume from it without reading `value` from state: an effect that both reads
- * and writes the same state either loops forever (if it depends on it) or works
- * off a stale value (if it doesn't). Every path that calls setValue also updates
- * the ref, so the two can never drift.
- */
-function useAnimatedCounter(end: number, duration = 1200, decimals = 0) {
-  const [value, setValue] = useState(0);
-  const valueRef = useRef(0);
-  const rafRef = useRef<number | null>(null);
-
-  useEffect(() => {
-    const from = valueRef.current;
-    let startedAt: number | null = null;
-
-    const step = (ts: number) => {
-      if (startedAt === null) startedAt = ts;
-      const progress = Math.min((ts - startedAt) / duration, 1);
-      // ease-out cubic
-      const eased = 1 - Math.pow(1 - progress, 3);
-      const current = from + (end - from) * eased;
-      valueRef.current = current;
-      setValue(current);
-      if (progress < 1) rafRef.current = requestAnimationFrame(step);
-    };
-
-    rafRef.current = requestAnimationFrame(step);
-    return () => {
-      if (rafRef.current) cancelAnimationFrame(rafRef.current);
-    };
-  }, [end, duration]);
-
-  return decimals > 0 ? value.toFixed(decimals) : Math.round(value);
-}
-
-/* ─── Revenue bar chart (pure CSS/SVG) ──────────────────────────── */
-function RevenueBarChart({ data }: { data: DailyRevenue[] }) {
-  const max = Math.max(...data.map((d) => d.amount), 1);
-  // Past ~2 weeks a 10px label per day stops fitting, so only every nth day
-  // keeps its label. Spans longer than the card scroll horizontally instead of
-  // squeezing 365 bars into 700px.
-  const labelEvery = data.length > 14 ? Math.ceil(data.length / 14) : 1;
-  return (
-    <div className="w-full">
-      <div className="scrollbar-slim w-full overflow-x-auto">
-        <div
-          className="flex items-end gap-1.5 h-40 px-1"
-          style={data.length > 45 ? { minWidth: data.length * 16 } : undefined}
-        >
-          {data.map((d, i) => {
-            const pct = (d.amount / max) * 100;
-            return (
-              <Link
-                key={d.date}
-                href="/admin/orders"
-                title={`${d.date} — ${formatUSD(d.amount)} · open in Orders`}
-                aria-label={`Orders for ${d.date}: ${formatUSD(d.amount)}`}
-                className="flex-1 flex flex-col items-center gap-1 group"
-              >
-                <div className="relative w-full flex justify-center">
-                  <span className="absolute -top-6 text-[10px] font-semibold text-dark-900/70 opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap">
-                    {formatUSD(d.amount)}
-                  </span>
-                </div>
-                <motion.div
-                  initial={{ height: 0 }}
-                  animate={{ height: `${Math.max(pct, 4)}%` }}
-                  transition={{ delay: 0.1 + i * 0.05, duration: 0.5, ease: "easeOut" }}
-                  className="w-full rounded-t-lg bg-gradient-to-t from-brand-600 to-brand-400 hover:from-brand-500 hover:to-brand-300 transition-colors cursor-pointer relative"
-                />
-                <span
-                  className="text-[10px] font-medium text-dark-900/50 mt-1 whitespace-nowrap"
-                  style={{ visibility: i % labelEvery === 0 ? "visible" : "hidden" }}
-                >
-                  {d.label}
-                </span>
-              </Link>
-            );
-          })}
-        </div>
+// The admin drill-down must use the exact database stage, including inspection,
+// customs and pickup. Customer tracking groups several of these stages.
+function PerformancePlot({ data, loading, href, download }: {
+  data: DailyRevenue[]; loading: boolean; href: string; download: () => void;
+}) {
+  const [mode, setMode] = useState<"amount" | "orders">("amount");
+  const [point, setPoint] = useState<number | null>(null);
+  const format = (n: number) => mode === "amount" ? formatUSD(n) : n.toLocaleString();
+  const values = data.map(d => d[mode]);
+  const max = Math.max(...values, 0);
+  const step = Math.pow(10, Math.floor(Math.log10(max || 1)) - 1);
+  const ceiling = mode === "orders" ? Math.max(4, Math.ceil(max / 4) * 4) : Math.max(1, Math.ceil(max / (4 * step)) * 4 * step);
+  const x = (i: number) => data.length < 2 ? 50 : i / (data.length - 1) * 100;
+  const y = (i: number) => 100 - values[i] / ceiling * 100;
+  const path = data.map((_, i) => (i ? "L" : "M") + x(i) + "," + y(i)).join(" ");
+  const current = point === null ? data.length - 1 : Math.min(point, data.length - 1);
+  const day = data[current];
+  const label = (d: DailyRevenue) => new Date(d.date + "T00:00:00Z")
+    .toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+  const tickCount = data.length === 7 ? 7 : Math.min(data.length, 5);
+  const ticks = Array.from({ length: tickCount }, (_, i) => Math.round(i * (data.length - 1) / Math.max(tickCount - 1, 1)));
+  const summary = values.reduce((sum, n) => sum + n, 0);
+  return <section className="admin-card volume-plot" aria-label="Sales performance">
+    <header>
+      <div className="plot-switch" role="group" aria-label="Chart measure">
+        {(["amount", "orders"] as const).map(m => <button key={m} aria-pressed={m === mode}
+          onClick={() => setMode(m)}>{m === "amount" ? "Revenue" : "Orders"}</button>)}
       </div>
+      <button className="admin-icon-btn" aria-label="Download daily totals" title="Download daily totals" disabled={loading || !day}
+        onClick={download}><Download size={16}/></button>
+    </header>
+    <div className="plot-head">
+      <strong>{day && !loading ? format(summary) : "—"}</strong>
+      {day && <span>{label(data[0])}{data.length > 1 && " – " + label(data[data.length - 1])}</span>}
     </div>
-  );
+    {!day || loading ? <div className="plot-blank">{loading ? "Loading totals…" : "No daily figures for this period"}</div> :
+    <div className="plot-wrap">
+      <div className="plot-frame">
+        {[0, 1, 2, 3, 4].map(i => <div key={i} className="plot-rule" style={{ top: i * 25 + "%" }}>
+          <span>{(ceiling * (1-i/4)).toLocaleString("en", { notation: "compact", maximumFractionDigits: 2 })}</span>
+        </div>)}
+        <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+          <defs><linearGradient id="daily-shade" x1="0" y1="0" x2="0" y2="1">
+            <stop stopColor="currentColor" stopOpacity=".24"/><stop offset="1" stopColor="currentColor" stopOpacity=".015"/>
+          </linearGradient></defs>
+          {data.length > 1 && <>
+            <path d={path + " L100,100 L0,100 Z"} fill="url(#daily-shade)"/>
+            <path d={path} fill="none" stroke="currentColor" strokeWidth="2.6" vectorEffect="non-scaling-stroke" strokeLinejoin="round"/>
+          </>}
+        </svg>
+        {ticks.map(i => <span key={i} className="plot-tick" style={{ left: x(i) + "%", transform: "translateX(-" + x(i) + "%)" }}>
+          {data.length === 7 ? data[i].label : label(data[i])}
+        </span>)}
+        <i className="plot-cross" style={{ left: x(current) + "%" }}/>
+        <i className="plot-dot" style={{ left: x(current) + "%", top: y(current) + "%" }}/>
+        <input type="range" aria-label="Inspect a day" min="0" max={data.length-1} value={current}
+          aria-valuetext={label(day) + ", " + format(values[current])}
+          onPointerMove={e => {
+            if (e.pointerType !== "mouse") return;
+            const rect = e.currentTarget.getBoundingClientRect();
+            setPoint(Math.max(0, Math.round((e.clientX - rect.left) / rect.width * (data.length-1))));
+          }} onChange={e => setPoint(e.currentTarget.valueAsNumber)}/>
+      </div>
+    </div>}
+    <footer>
+      {day && !loading && <Link href={`/admin/orders?from=${day.date}&to=${day.date}`} title="Open orders for this day">
+        <span>{label(day)}</span> <b>{format(values[current])}</b> <ArrowUpRight size={14}/>
+      </Link>}
+      <Link href={href}>View period <ChevronRight size={14}/></Link>
+    </footer>
+  </section>;
 }
 
-/* ─── Order status donut (pure SVG) ─────────────────────────────── */
-function OrderStatusDonut({ data }: { data: OrderStatusCount[] }) {
-  const total = data.reduce((s, d) => s + d.count, 0) || 1;
+function OrderStatusDonut({ data, href }: { data: OrderStatusCount[]; href: string }) {
+  const total = data.reduce((s, d) => s + d.count, 0);
   const size = 160;
   const cx = size / 2;
   const cy = size / 2;
   const radius = 58;
-  const stroke = 22;
+  const stroke = 16;
   const circumference = 2 * Math.PI * radius;
 
   /* Offsets are derived up front, not accumulated inside the render pass: the
@@ -340,6 +308,7 @@ function OrderStatusDonut({ data }: { data: OrderStatusCount[] }) {
     consumed: number;
   }>(
     (acc, d) => {
+      if (!total || !d.count) return acc;
       const pct = d.count / total;
       acc.rows.push({
         key: d.status,
@@ -354,16 +323,25 @@ function OrderStatusDonut({ data }: { data: OrderStatusCount[] }) {
   ).rows;
 
   return (
-    <div className="flex items-center gap-6">
+    <div className="stage-breakdown">
       {/* The whole donut is one jump: every slice is an order, so any slice
           leads to the same place — the Orders queue. */}
       <Link
-        href="/admin/orders"
+        href={href}
         aria-label="View all orders"
         title="View all orders"
-        className="relative block shrink-0 cursor-pointer transition-opacity hover:opacity-85"
+        className="group relative block shrink-0 transition-opacity hover:opacity-90"
       >
-        <svg width={size} height={size} className="transform -rotate-90">
+        <svg width={size} height={size} className="-rotate-90 transform">
+          {/* Track: keeps the ring readable when slices are thin */}
+          <circle
+            cx={cx}
+            cy={cy}
+            r={radius}
+            fill="none"
+            stroke="var(--admin-surface-3)"
+            strokeWidth={stroke}
+          />
           {slices.map((d) => (
             <circle
               key={d.key}
@@ -373,7 +351,7 @@ function OrderStatusDonut({ data }: { data: OrderStatusCount[] }) {
               fill="none"
               stroke={d.color}
               strokeWidth={stroke}
-              strokeDasharray={`${d.dashLen} ${circumference - d.dashLen}`}
+              strokeDasharray={`${Math.max(d.dashLen - 2, 0)} ${circumference - Math.max(d.dashLen - 2, 0)}`}
               strokeDashoffset={-d.dashOff}
               strokeLinecap="butt"
               className="transition-all duration-700 ease-out"
@@ -381,29 +359,37 @@ function OrderStatusDonut({ data }: { data: OrderStatusCount[] }) {
           ))}
         </svg>
         <div className="absolute inset-0 flex flex-col items-center justify-center">
-          <span className="text-2xl font-bold text-dark-900">{total}</span>
-          <span className="text-[10px] text-dark-900/40 font-medium">TOTAL</span>
+          <span className="admin-num text-[25px] font-bold leading-none text-[var(--admin-text)]">
+            {total}
+          </span>
+          <span className="mt-1 text-[9px] font-bold uppercase tracking-[0.12em] text-[var(--admin-text-faint)]">
+            Total
+          </span>
         </div>
       </Link>
-      <div className="flex flex-col gap-2 min-w-0">
+
+      <div className="flex min-w-0 flex-[1_1_155px] flex-col gap-0.5">
+        {total === 0 && (
+          <p className="text-center text-[12.5px] text-[var(--admin-text-faint)]">No orders in this window.</p>
+        )}
         {data.map((d) => (
           <Link
             key={d.status}
-            href="/admin/orders"
+            href={`${href}&status=${encodeURIComponent(d.status)}`}
             title={`View ${d.status.replace(/_/g, " ")} orders`}
-            className="group flex items-center gap-2 min-w-0 rounded-lg px-1 -mx-1 py-0.5 hover:bg-dark-50 transition-colors"
+            className="group flex items-center gap-2 rounded-lg px-1.5 py-1 transition-colors hover:bg-[var(--admin-hover)]"
           >
             <span
-              className="w-2.5 h-2.5 rounded-full shrink-0"
+              className="h-2 w-2 shrink-0 rounded-full ring-2 ring-inset ring-black/[0.04]"
               style={{ backgroundColor: d.color }}
             />
-            <span className="text-xs text-dark-900/60 truncate capitalize">
+            <span className="truncate text-[12px] capitalize text-[var(--admin-text-muted)]">
               {d.status.replace(/_/g, " ")}
             </span>
-            <span className="text-xs font-bold text-dark-900 ml-auto shrink-0">
+            <span className="admin-num ml-auto shrink-0 text-[12px] font-bold text-[var(--admin-text)]">
               {d.count}
             </span>
-            <ChevronRight className="h-3 w-3 shrink-0 text-dark-900/20 transition-colors group-hover:text-brand-500" />
+            <ChevronRight className="h-3 w-3 shrink-0 text-[var(--admin-text-faint)] opacity-0 transition-opacity group-hover:opacity-100" />
           </Link>
         ))}
       </div>
@@ -414,37 +400,44 @@ function OrderStatusDonut({ data }: { data: OrderStatusCount[] }) {
 /* ─── Marketplace revenue breakdown ─────────────────────────────── */
 function MarketplaceBreakdown({ data }: { data: MarketplaceRevenue[] }) {
   const max = Math.max(...data.map((d) => d.revenue), 1);
+  const total = data.reduce((s, d) => s + d.revenue, 0);
   return (
-    <div className="space-y-3">
+    <div className="space-y-1">
       {data.map((d) => {
         const pct = (d.revenue / max) * 100;
+        const share = total > 0 ? Math.round((d.revenue / total) * 100) : 0;
         return (
           <Link
             key={d.marketplace}
             href="/admin/orders"
             title={`View ${d.marketplace} orders`}
-            className="block space-y-1.5 rounded-xl -mx-1.5 px-1.5 py-1 transition-colors hover:bg-dark-50/60"
+            className="group block space-y-1.5 rounded-lg px-2 py-2 transition-colors hover:bg-[var(--admin-hover)]"
           >
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <span className="text-base">{d.icon}</span>
-                <span className="text-sm font-medium text-dark-900">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-2">
+                <span className="text-[15px] leading-none">{d.icon}</span>
+                <span className="truncate text-[12.5px] font-semibold text-[var(--admin-text)]">
                   {d.marketplace}
                 </span>
-                <span className="text-xs text-dark-900/40">
-                  {d.orders} orders
+                <span className="admin-num shrink-0 rounded-md bg-[var(--admin-surface-2)] px-1.5 py-px text-[10px] font-bold text-[var(--admin-text-faint)]">
+                  {d.orders}
                 </span>
               </div>
-              <span className="text-sm font-bold text-dark-900">
-                {formatUSD(d.revenue)}
-              </span>
+              <div className="flex shrink-0 items-baseline gap-1.5">
+                <span className="admin-num text-[12.5px] font-bold text-[var(--admin-text)]">
+                  {formatUSD(d.revenue)}
+                </span>
+                <span className="admin-num w-7 text-right text-[10px] font-medium text-[var(--admin-text-faint)]">
+                  {share}%
+                </span>
+              </div>
             </div>
-            <div className="h-2 rounded-full bg-dark-100 overflow-hidden">
+            <div className="h-1.5 overflow-hidden rounded-full bg-[var(--admin-surface-3)]">
               <motion.div
                 initial={{ width: 0 }}
                 animate={{ width: `${Math.max(pct, 2)}%` }}
-                transition={{ duration: 0.8, ease: "easeOut" }}
-                className="h-full rounded-full"
+                transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}
+                className="h-full rounded-full opacity-90 transition-opacity group-hover:opacity-100"
               >
                 {/* background color on a plain child: framer-motion's typed
                     MotionStyle rejects non-motion CSS props like
@@ -464,12 +457,30 @@ function MarketplaceBreakdown({ data }: { data: MarketplaceRevenue[] }) {
 
 /* ─── Live activity feed ────────────────────────────────────────── */
 const ACTIVITY_ICONS: Record<string, { icon: LucideIcon; color: string }> = {
-  order: { icon: ShoppingCart, color: "bg-brand-50 text-brand-600" },
-  payment: { icon: CreditCard, color: "bg-emerald-50 text-emerald-600" },
-  shipment: { icon: Ship, color: "bg-sky-50 text-sky-600" },
-  customer: { icon: Users, color: "bg-violet-50 text-violet-600" },
-  product: { icon: Package, color: "bg-amber-50 text-amber-600" },
-  system: { icon: Zap, color: "bg-gray-100 text-gray-600" },
+  order: {
+    icon: ShoppingCart,
+    color: "bg-brand-50 text-brand-600 dark:bg-brand-500/12 dark:text-brand-400",
+  },
+  payment: {
+    icon: CreditCard,
+    color: "bg-emerald-50 text-emerald-600 dark:bg-emerald-500/12 dark:text-emerald-400",
+  },
+  shipment: {
+    icon: Ship,
+    color: "bg-sky-50 text-sky-600 dark:bg-sky-500/12 dark:text-sky-400",
+  },
+  customer: {
+    icon: Users,
+    color: "bg-violet-50 text-violet-600 dark:bg-violet-500/12 dark:text-violet-400",
+  },
+  product: {
+    icon: Package,
+    color: "bg-amber-50 text-amber-600 dark:bg-amber-500/12 dark:text-amber-400",
+  },
+  system: {
+    icon: Zap,
+    color: "bg-[var(--admin-surface-2)] text-[var(--admin-text-muted)]",
+  },
 };
 
 /** "3m ago" from an ISO timestamp, given the render's clock. */
@@ -493,9 +504,9 @@ function ActivityFeed({ events }: { events: ActivityEvent[] }) {
   const typeIcons = ACTIVITY_ICONS;
 
   return (
-    <div className="space-y-1 max-h-[380px] overflow-y-auto pr-1">
+    <div className="max-h-[380px] space-y-0.5 overflow-y-auto pr-1">
       {events.length === 0 && (
-        <p className="text-center text-sm text-dark-900/40 py-8">
+        <p className="py-8 text-center text-[12.5px] text-[var(--admin-text-faint)]">
           No recent activity
         </p>
       )}
@@ -507,17 +518,20 @@ function ActivityFeed({ events }: { events: ActivityEvent[] }) {
             key={e.id}
             initial={{ opacity: 0, x: -8 }}
             animate={{ opacity: 1, x: 0 }}
-            transition={{ delay: i * 0.03 }}
-            className="flex items-start gap-3 rounded-xl p-2.5 hover:bg-dark-50/50 transition-colors"
+            transition={{ delay: Math.min(i * 0.03, 0.35), duration: 0.25 }}
+            className="flex items-start gap-2.5 rounded-lg p-2 transition-colors hover:bg-[var(--admin-hover)]"
           >
             <div
-              className={`flex h-8 w-8 items-center justify-center rounded-lg shrink-0 ${cfg.color}`}
+              className={cn(
+                "flex h-7 w-7 shrink-0 items-center justify-center rounded-lg",
+                cfg.color
+              )}
             >
-              <Icon className="h-4 w-4" />
+              <Icon className="h-3.5 w-3.5" />
             </div>
             <div className="min-w-0 flex-1">
-              <p className="text-sm text-dark-900 leading-tight">{e.title}</p>
-              <p className="text-[11px] text-dark-900/40 mt-0.5">
+              <p className="text-[12.5px] leading-snug text-[var(--admin-text)]">{e.title}</p>
+              <p className="mt-0.5 text-[10.5px] text-[var(--admin-text-faint)]">
                 {timeAgo(e.created_at, now)}
               </p>
             </div>
@@ -532,12 +546,14 @@ function ActivityFeed({ events }: { events: ActivityEvent[] }) {
 export default function AdminDashboard() {
   const [metrics, setMetrics] = useState<KpiMap>({});
   const [recentOrders, setRecentOrders] = useState<RecentOrder[]>([]);
+  const [recentOrdersFailed, setRecentOrdersFailed] = useState(false);
   const [topProducts, setTopProducts] = useState<TopProduct[]>([]);
   /* The staff-picked shelf, read the same way the home page reads it, so this
    * card cannot describe a pin as trending or an empty shelf as a broken read. */
   const [trendingPins, setTrendingPins] = useState<CatalogProduct[]>([]);
   const [activities, setActivities] = useState<ActivityEvent[]>([]);
   const [dailyRevenue, setDailyRevenue] = useState<DailyRevenue[]>([]);
+  const [statusError, setStatusError] = useState(false);
   const [orderStatusCounts, setOrderStatusCounts] = useState<OrderStatusCount[]>([]);
   const [marketplaceRevenue, setMarketplaceRevenue] = useState<MarketplaceRevenue[]>([]);
   const [topCategories, setTopCategories] = useState<TopCategory[]>([]);
@@ -553,7 +569,7 @@ export default function AdminDashboard() {
   /* The shell owns the single realtime channel; this page only refetches when a
    * debounced burst lands, so a five-row order write causes one reload. */
   const liveVersion = useLiveVersion();
-  const liveConnected = useLiveConnected();
+  const requestId = useRef(0);
   /* Auto-retries spent on the current failure. A ref, not state: nothing about
    * it needs a render, and the effect below must see the count it just wrote.
    * Reset only by a load that reports no error, so one failure can never buy
@@ -564,6 +580,12 @@ export default function AdminDashboard() {
   const [rangeKey, setRangeKey] = useState<RangeKey>("7d");
   const activeRange = rangeOf(rangeKey);
   const rangeDays = activeRange.days;
+  // Status RPCs use a rolling interval. Revenue bars use calendar days.
+  const [statusFrom, setStatusFrom] = useState("");
+  const statusHref = `/admin/orders?from=${encodeURIComponent(statusFrom)}`;
+  const revenueHref = dailyRevenue.length
+    ? `/admin/orders?from=${dailyRevenue[0].date}&to=${dailyRevenue[dailyRevenue.length - 1].date}`
+    : "/admin/orders";
 
   const toast = useToast();
 
@@ -600,11 +622,12 @@ export default function AdminDashboard() {
     toast.success(`Exported ${recentOrders.length} recent orders`);
   };
 
-  /* Animated counters */
-  const animRevenue = useAnimatedCounter(kpiValue(metrics, "revenue_all_time"), 1400, 0);
-  const animOrders = useAnimatedCounter(kpiValue(metrics, "orders_total"), 1200, 0);
-  const animCustomers = useAnimatedCounter(kpiValue(metrics, "customers_total"), 1200, 0);
-  const animShipments = useAnimatedCounter(kpiValue(metrics, "shipments_active"), 1200, 0);
+  // Display settled values immediately. Missing metrics are not zeroes.
+  const metric = (key: string, currency = false) => {
+    if (!metrics[key]) return "—";
+    const value = kpiValue(metrics, key);
+    return currency ? formatUSD(value) : value.toLocaleString();
+  };
 
   /**
    * undefined = the metric has not loaded yet, so StatCard hides the row.
@@ -615,6 +638,7 @@ export default function AdminDashboard() {
 
   /* Fetch all dashboard data */
   const load = useCallback(async () => {
+    const current = ++requestId.current;
     setLoading(true);
     setError(null);
     try {
@@ -627,6 +651,7 @@ export default function AdminDashboard() {
        * All) flows into all three RPCs through rpcDays — see DATE_RANGES for
        * why All maps to the RPCs' 365-day maximum. */
       const span = rpcDays(rangeDays);
+      const since = new Date(Date.now() - span * 86_400_000).toISOString();
       const [kpiRes, dailyRes, statusRes, mpRes, ordersRes, productsRes, notifRes, pinsRes] =
         await Promise.all([
           getAdminKpis(),
@@ -640,9 +665,10 @@ export default function AdminDashboard() {
           supabase
             .from("source_products")
             .select(
-              "id, title_english, marketplace, sales_count, price_usd_estimated, images"
+              "id, title_english, title_somali, title_original, marketplace, sales_count, price_usd_estimated, images"
             )
-            .order("sales_count", { ascending: false })
+            .eq("status", "active")
+            .order("sales_count", { ascending: false, nullsFirst: false })
             .limit(6),
           supabase
             .from("notifications")
@@ -653,6 +679,8 @@ export default function AdminDashboard() {
           fetchPinnedProducts("en"),
         ]);
 
+      if (current !== requestId.current) return;
+      setStatusFrom(since);
       setMetrics(kpiRes.metrics);
       const failed = [
         kpiRes.ok ? null : `admin_kpis: ${kpiRes.error}`,
@@ -669,8 +697,9 @@ export default function AdminDashboard() {
           orders: d.orders,
         }))
       );
+      setStatusError(!statusRes.ok);
       setOrderStatusCounts(
-        mergeStatusCounts(statusRes.counts).map((s) => ({
+        [...statusRes.counts].sort((a, b) => b.count - a.count).map((s) => ({
           ...s,
           color: STATUS_COLORS[s.status] || chartPalette.neutral,
         }))
@@ -679,31 +708,18 @@ export default function AdminDashboard() {
         mpRes.rows.map((r) => ({ ...r, ...marketplaceStyle(r.marketplace) }))
       );
       setRecentOrders((ordersRes.orders as RecentOrder[]) || []);
+      // The orders table has its own empty-state ("No orders yet"), so a failed
+      // read must be flagged separately or a broken query reads as "no sales".
+      setRecentOrdersFailed(!ordersRes.ok);
+      if (!ordersRes.ok) failed.push(`recent orders: ${ordersRes.error}`);
       setTrendingPins(pinsRes);
 
       /* Top products — the query already orders by sales_count and stops at
        * six, so nothing is sliced or re-sorted here. */
       if (!productsRes.error && productsRes.data) {
-        setTopProducts(
-          (
-            productsRes.data as {
-              id: string;
-              title_english: string | null;
-              marketplace: string | null;
-              sales_count: number | null;
-              price_usd_estimated: number | null;
-              images: string[] | null;
-            }[]
-          ).map((p) => ({
-            id: p.id,
-            title: p.title_english ?? "",
-            title_english: p.title_english ?? "",
-            marketplace: p.marketplace ?? "",
-            sales_count: p.sales_count ?? 0,
-            price_usd_estimated: p.price_usd_estimated ?? 0,
-            source_images: p.images,
-          }))
-        );
+        setTopProducts((productsRes.data as TopProduct[]).map(p => ({
+          ...p, images: normalizeImages(p.images),
+        })));
       } else if (productsRes.error) {
         failed.push(`source_products (top sellers): ${productsRes.error.message}`);
       }
@@ -734,9 +750,9 @@ export default function AdminDashboard() {
       if (failed.length) setError(failed.join(" | "));
       else autoRetriesRef.current = 0;
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : "Failed to load dashboard");
+      if (current === requestId.current) setError(adminErrorMessage(e, "Failed to load dashboard"));
     } finally {
-      setLoading(false);
+      if (current === requestId.current) setLoading(false);
     }
     /* rangeDays (not the object) is the dependency: DATE_RANGES is a module
      * constant, so switching the segmented control re-runs the whole load. */
@@ -757,8 +773,15 @@ export default function AdminDashboard() {
     return () => clearTimeout(timer);
   }, [error, load]);
 
-  /* Live ops counters + popular categories (cheap parallel head-counts) */
+  const [refreshVersion, setRefreshVersion] = useState(0);
+  function refreshAll() {
+    setRefreshVersion((version) => version + 1);
+    void load();
+  }
+
+  /* Live ops counters and catalog categories */
   useEffect(() => {
+    let disposed = false;
     (async () => {
       const [ship, stock, src, notif, cats] = await Promise.all([
         supabase.from("shipments").select("id", { count: "exact", head: true }).eq("status", "in_transit"),
@@ -775,6 +798,7 @@ export default function AdminDashboard() {
         // debounced realtime burst, which showed as a stall on any write.
         supabase.rpc("admin_category_product_counts"),
       ]);
+      if (disposed) return;
       // Read the fresh count from this response, not from `ops`: setOps above
       // does not update the closed-over state object, so `ops.lowStock` here is
       // still the PREVIOUS render's value. That made the warning panel appear
@@ -790,28 +814,17 @@ export default function AdminDashboard() {
       if (lowStockCount !== null && lowStockCount > 0) {
         const lpRes = await supabase
           .from("source_products")
-          .select("id, title_english, marketplace, stock_status, images")
+          .select("id, title_english, title_somali, title_original, marketplace, stock_status, images")
+          .eq("status", "active")
           .eq("stock_status", "low_stock")
           .limit(8);
+        if (disposed) return;
         if (!lpRes.error && lpRes.data) {
-          setLowStockProducts(
-            (
-              lpRes.data as {
-                id: string;
-                title_english: string | null;
-                marketplace: string | null;
-                stock_status: string | null;
-                images: string[] | null;
-              }[]
-            ).map((p) => ({
-              id: p.id,
-              title: p.title_english || "",
-              title_english: p.title_english || "",
-              marketplace: p.marketplace || "",
-              stock_status: p.stock_status || "low_stock",
-              source_images: p.images as string[] | null,
-            }))
-          );
+          setLowStockProducts((lpRes.data as LowStockProduct[]).map(p => ({
+            ...p, images: normalizeImages(p.images),
+          })));
+        } else {
+          setLowStockProducts([]);
         }
       } else {
         setLowStockProducts([]);
@@ -833,91 +846,59 @@ export default function AdminDashboard() {
         );
       }
     })();
-  }, [liveVersion]);
+    return () => { disposed = true; };
+  }, [liveVersion, refreshVersion]);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       {/* ─── Header ─────────────────────────────────────────── */}
       <PageHeader
         title="Dashboard"
-        subtitle="Mission Control — live overview of ChinaSuuq operations"
+
         actions={
-          <div className="flex items-center gap-2 flex-wrap">
+          <div className="flex flex-wrap items-center gap-2">
             {/* The window every range-filtered chart below obeys. "All" is the
                 rollup RPCs' full 365-day window — see DATE_RANGES. */}
-            <div role="group" aria-label="Date range" className="mr-1">
-              <FilterChips
-                options={DATE_RANGES.map((r) => ({ value: r.key, label: r.label }))}
-                value={rangeKey}
-                onChange={(key) => setRangeKey(key)}
-              />
+            <div className="admin-segment" role="group" aria-label="Date range">
+              {DATE_RANGES.map((r) => (
+                <button
+                  key={r.key}
+                  onClick={() => setRangeKey(r.key)}
+                  aria-pressed={rangeKey === r.key}
+                  data-active={rangeKey === r.key}
+                  className={cn(
+                    "admin-segment-item px-2.5",
+                    rangeKey === r.key
+                      ? "bg-brand-500 text-white shadow-none"
+                      : "hover:text-[var(--admin-text)]"
+                  )}
+                >
+                  {r.label}
+                </button>
+              ))}
             </div>
-            {/* Honest connection state: the pill used to claim Live whether or
-                not Realtime had a socket, which hid every silent stall. */}
-            <span
-              title={
-                liveConnected
-                  ? "Updates stream as staff and customers write."
-                  : "No Realtime socket — showing data from the last refresh."
-              }
-              className={
-                "inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase " +
-                (liveConnected
-                  ? "bg-success/10 border-success/30 text-success"
-                  : "bg-dark-50 border-dark-200 text-dark-400")
-              }
+
+            <button
+              onClick={refreshAll}
+              disabled={loading}
+              className="admin-btn-outline h-9 w-9 px-0"
+              aria-label="Refresh dashboard"
+              title="Refresh every panel"
             >
-              <span
-                className={
-                  "w-1.5 h-1.5 rounded-full " +
-                  (liveConnected ? "bg-success animate-pulse" : "bg-dark-300")
-                }
-              />
-              {liveConnected ? "Live" : "Offline"}
-            </span>
-            {/* Quick actions */}
-            <a
-              href="/admin/orders"
-              className="admin-btn-primary h-9 px-3.5 text-xs"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              New Order
-            </a>
+              <RefreshCw className={cn("h-3.5 w-3.5", loading && "animate-spin")} />
+            </button>
             <button
               onClick={exportRecentOrdersCsv}
+              aria-label="Export recent orders"
               disabled={recentOrders.length === 0}
-              className="admin-btn-outline h-9 px-3 text-xs disabled:opacity-50"
+              className="admin-btn-outline h-9 px-3 text-[12.5px] disabled:opacity-50"
             >
               <Download className="h-3.5 w-3.5" />
-              Export
+              <span className="hidden sm:inline">Export</span>
             </button>
-            <button
-              className="admin-btn-ghost h-9 w-9 px-0"
-              onClick={() => void load()}
-              disabled={loading}
-              aria-label="Refresh dashboard"
-              title="Refresh"
-            >
-              <RefreshCw
-                className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`}
-              />
-            </button>
-            <a
-              href="/admin/settings"
-              className="admin-btn-ghost h-9 w-9 px-0"
-              aria-label="Settings"
-            >
-              <Settings className="h-3.5 w-3.5" />
-            </a>
-            <a
-              href="/"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="admin-btn-outline h-9 px-3 text-xs"
-            >
-              <Globe2 className="h-3.5 w-3.5" />
-              Public site
-            </a>
+            <Link href="/admin/orders?new=1" className="admin-btn-primary h-9 px-3.5 text-[12.5px]">
+              <Plus size={16} /> New order
+            </Link>
           </div>
         }
       />
@@ -929,141 +910,64 @@ export default function AdminDashboard() {
             initial={{ opacity: 0, y: -10 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -10 }}
-            className="flex items-start gap-2 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700"
+            className="flex items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50 p-3.5 text-[13px] text-rose-700 dark:border-rose-500/25 dark:bg-rose-500/10 dark:text-rose-300"
           >
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-            <span className="flex-1">
-              Could not load live data: {error}. Check that migration
-              202609240003_admin_rollups.sql has been applied to this project.
+            <span className="flex-1 leading-relaxed">
+              Some panels could not refresh. {error}
             </span>
             {/* The banner has to be actionable from where it sits. It used to be
                 a dead end: staff could read the failure but nothing on the page
                 re-ran those queries short of reloading the tab. */}
             <button
-              onClick={() => void load()}
+              onClick={refreshAll}
               disabled={loading}
-              className="admin-btn-outline ml-auto h-8 shrink-0 px-2.5 text-xs disabled:opacity-50"
+              className="ml-auto inline-flex h-7 shrink-0 items-center gap-1.5 rounded-lg border border-rose-300 px-2.5 text-[11.5px] font-semibold transition-colors hover:bg-rose-100 disabled:opacity-50 dark:border-rose-500/30 dark:hover:bg-rose-500/15"
               title="Re-run the failed queries"
             >
-              <RefreshCw
-                className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`}
-              />
+              <RefreshCw className={cn("h-3 w-3", loading && "animate-spin")} />
               Retry
             </button>
           </motion.div>
         ) : null}
       </AnimatePresence>
 
-      {/* ─── KPI Cards ──────────────────────────────────────── */}
-      <PageGrid className="grid-cols-2 lg:grid-cols-4">
-        <StatCard
-          label="Total Revenue"
-          value={`$${animRevenue.toLocaleString()}`}
-          icon={DollarSign}
-          tone="brand"
-          delta={deltaOf("revenue_30d")}
-          deltaLabel="last 30d vs prior 30d"
-          delay={0}
-        />
-        <StatCard
-          label="Total Orders"
-          value={animOrders}
-          icon={ShoppingCart}
-          tone="info"
-          delta={deltaOf("orders_30d")}
-          deltaLabel="last 30d vs prior 30d"
-          delay={1}
-        />
-        <StatCard
-          label="Customers"
-          value={animCustomers}
-          icon={Users}
-          tone="violet"
-          delta={deltaOf("customers_total")}
-          deltaLabel="added in last 30d vs the base before"
-          delay={2}
-        />
-        <StatCard
-          label="Active Shipments"
-          value={animShipments}
-          icon={Ship}
-          tone="success"
-          delay={3}
-        />
-      </PageGrid>
-
-      {/* ─── Secondary KPI row ──────────────────────────────── */}
-      <PageGrid className="grid-cols-2 lg:grid-cols-4">
-        <StatCard
-          label="Today's Orders"
-          value={kpiValue(metrics, "orders_today")}
-          icon={Clock3}
-          tone="warning"
-          delta={deltaOf("orders_today")}
-          deltaLabel="vs yesterday"
-          delay={4}
-        />
-        <StatCard
-          label="Today's Revenue"
-          value={`$${kpiValue(metrics, "revenue_today").toLocaleString()}`}
-          icon={TrendingUp}
-          tone="success"
-          delta={deltaOf("revenue_today")}
-          deltaLabel="vs yesterday"
-          delay={5}
-        />
-        <StatCard
-          label="Pending Sourcing"
-          value={kpiValue(metrics, "sourcing_pending")}
-          icon={Package}
-          tone="error"
-          delay={6}
-        />
-        <StatCard
-          label="Avg Order Value"
-          value={`$${kpiValue(metrics, "aov_30d").toFixed(0)}`}
-          icon={DollarSign}
-          tone="violet"
-          delta={deltaOf("aov_30d")}
-          deltaLabel="last 30d"
-          delay={7}
-        />
-      </PageGrid>
-
-      {/* ─── Live Ops pulse strip ───────────────────────────── */}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <section className="admin-card desk-totals" aria-label="Business totals">
         {[
-          { label: "In transit", value: ops.inTransit, href: "/admin/shipments", dot: "bg-info", icon: Ship, hint: "Open shipments" },
-          { label: "Low stock items", value: ops.lowStock, href: "/admin/products", dot: "bg-warning", icon: Package, hint: "Open products" },
-          { label: "Pending sourcing", value: ops.pendingSourcing, href: "/admin/sourcing", dot: "bg-error", icon: Clock3, hint: "Open sourcing requests" },
-          /* Alerts are the unread notifications — ops events (orders, payments,
-           * shipments), not settings. There is no notifications page, and the
-           * shell's own bell routes to /admin/orders, so this chip does too. */
-          { label: "Unread alerts", value: ops.unreadNotifications, href: "/admin/orders", dot: "bg-success", icon: Activity, hint: "Unread notifications are ops events — open Orders" },
-        ].map((chip, i) => (
-          <motion.div
-            key={chip.label}
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.1 + i * 0.05 }}
-          >
-            <Link
-              href={chip.href}
-              title={chip.hint}
-              className="group flex items-center gap-3 rounded-2xl border border-dark-900/[0.06] bg-white px-4 py-3 shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md"
-            >
-              <span className={`h-2 w-2 shrink-0 animate-pulse rounded-full ${chip.dot}`} />
-              <div className="min-w-0">
-                <p className="text-lg font-bold leading-none text-dark-900">{chip.value}</p>
-                <p className="mt-1 truncate text-[11px] font-medium uppercase tracking-wide text-dark-900/40">
-                  {chip.label}
-                </p>
-              </div>
-              <chip.icon className="ml-auto h-4 w-4 shrink-0 text-dark-900/25 transition-colors group-hover:text-brand-500" />
-            </Link>
-          </motion.div>
-        ))}
+          { name: "Total revenue", value: metric("revenue_all_time", true), hint: metric("revenue_today", true) + " today", delta: deltaOf("revenue_30d"), icon: DollarSign, url: "/admin/orders" },
+          { name: "Total orders", value: metric("orders_total"), hint: metric("orders_today") + " today", delta: deltaOf("orders_30d"), icon: ShoppingCart, url: "/admin/orders" },
+          { name: "Customers", value: metric("customers_total"), hint: "Customer directory", delta: deltaOf("customers_total"), icon: Users, url: "/admin/customers" },
+          { name: "Active shipments", value: metric("shipments_active"), hint: ops.inTransit == null ? "Track shipments" : ops.inTransit + " in transit", delta: null, icon: Ship, url: "/admin/shipments" },
+        ].map(({name, value, hint, icon: Icon, url, delta}) =>
+          <Link href={url} key={name}>
+            <div><Icon size={16}/>{name}</div>
+            <strong>{value}</strong>
+            <div className="desk-sub">{delta != null && <span className={delta < 0 ? "loss" : "gain"}>{delta > 0 ? "+" : ""}{delta.toFixed(1)}% · 30d</span>} {hint}</div>
+          </Link>)}
+      </section>
+
+      <div className="desk-split">
+        <PerformancePlot key={rangeKey} data={dailyRevenue} loading={loading} href={revenueHref} download={exportRevenueCsv} />
+        <section className="admin-card stage-card">
+          <header><h2>Order status</h2>
+            <button className="admin-icon-btn" onClick={exportStatusCsv} disabled={loading || orderStatusCounts.length === 0}
+              aria-label="Download order status" title="Download order status"><Download size={16}/></button>
+          </header>
+          {statusError ? <p className="m-auto p-5 text-sm">Order counts unavailable</p> : <OrderStatusDonut data={orderStatusCounts} href={statusHref}/>}
+          <footer><span>Average order · 30d</span><b>{metric("aov_30d", true)}</b></footer>
+        </section>
       </div>
+
+      <nav className="admin-card worklist" aria-label="Operations">
+        <Link href="/admin/queue"><Layers size={16}/> Work queue <ArrowUpRight size={15}/></Link>
+        {[
+          { label: "Pending sourcing", count: ops.pendingSourcing, url: "/admin/sourcing?status=Pending", icon: Clock3 },
+          { label: "Low stock", count: ops.lowStock, url: "/admin/products?stock=low_stock", icon: Package },
+          { label: "Unread alerts", count: ops.unreadNotifications, url: "/admin/notifications", icon: Activity },
+        ].map(({label, count, url, icon: Icon}) => <Link key={label} href={url}><Icon size={16}/>{label}<b>{count ?? "—"}</b></Link>)}
+      </nav>
+
+      <SomaliaShelf />
 
       {/* ─── Low Stock Warnings ───────────────────────────────── */}
       {ops.lowStock! > 0 && (
@@ -1077,7 +981,7 @@ export default function AdminDashboard() {
             subtitle={`${ops.lowStock} product${ops.lowStock === 1 ? '' : 's'} below healthy levels — needs reorder attention`}
             actions={
               <a
-                href="/admin/products?stock_status=low_stock"
+                href="/admin/products?stock=low_stock"
                 className="admin-btn-ghost h-7 px-2 text-xs"
               >
                 View all low stock
@@ -1101,21 +1005,11 @@ export default function AdminDashboard() {
                     transition={{ delay: 0.05 * i }}
                     className="flex items-center gap-3 rounded-xl border border-amber-200/60 bg-amber-50/50 px-4 py-3 dark:border-amber-500/30 dark:bg-amber-500/10"
                   >
-                    {p.source_images?.[0] ? (
-
-                      <img
-                        src={p.source_images[0]}
-                        alt={p.title_english || p.title}
-                        className="h-10 w-10 shrink-0 rounded-lg object-cover ring-1 ring-dark-900/[0.06]"
-                      />
-                    ) : (
-                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-amber-100 ring-1 ring-amber-200">
-                        <Package className="h-5 w-5 text-amber-500" />
-                      </div>
-                    )}
+                    <ProductPhoto sources={productPhotos(p)} alt={dashboardTitle(p)}
+                      className="h-10 w-10 shrink-0 rounded-lg object-cover ring-1 ring-dark-900/[0.06]" />
                     <div className="min-w-0 flex-1">
                       <p className="text-sm font-medium text-dark-900 truncate">
-                        {p.title_english || p.title || "Untitled"}
+                        {dashboardTitle(p) || "Untitled"}
                       </p>
                       <p className="text-[11px] text-dark-900/50">
                         {p.marketplace || "Unknown marketplace"}
@@ -1123,10 +1017,10 @@ export default function AdminDashboard() {
                     </div>
                     <StatusBadge status="low_stock" />
                     <a
-                      href="/admin/products"
+                      href={"/admin/products/?stock=low_stock&status=active&q=" + encodeURIComponent(dashboardTitle(p))}
                       className="shrink-0 text-xs font-medium text-amber-600 hover:text-amber-700 dark:text-amber-400 dark:hover:text-amber-300"
                     >
-                      Restock →
+                      Review →
                     </a>
                   </motion.div>
                 ))}
@@ -1140,89 +1034,6 @@ export default function AdminDashboard() {
         </motion.div>
       )}
 
-      {/* ─── Revenue Chart + Order Status Donut ─────────────── */}
-      <div className="grid gap-6 lg:grid-cols-3">
-        {/* Revenue chart */}
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.15 }}
-          className="lg:col-span-2"
-        >
-        <SectionCard
-          title={`Revenue — ${activeRange.heading}`}
-          subtitle={`Daily revenue trend · ${activeRange.caption}`}
-          actions={
-            <div className="flex items-center gap-1.5">
-              <span className="flex items-center gap-1.5 text-xs text-dark-900/50">
-                <Calendar className="h-3.5 w-3.5" />
-                {dailyRevenue.length > 0 &&
-                  `${dailyRevenue[0].label} — ${dailyRevenue[dailyRevenue.length - 1].label}`}
-              </span>
-              <button
-                onClick={exportRevenueCsv}
-                disabled={loading || dailyRevenue.length === 0}
-                className="admin-btn-outline h-7 px-2 text-xs disabled:opacity-50"
-                title="Download this chart as CSV"
-              >
-                <Download className="h-3 w-3" />
-                CSV
-              </button>
-              <Link
-                href="/admin/orders"
-                className="admin-btn-ghost h-7 px-2 text-xs"
-                title="Open the orders these bars come from"
-              >
-                View
-                <ChevronRight className="h-3.5 w-3.5" />
-              </Link>
-            </div>
-          }
-        >
-          {loading ? (
-            <div className="h-40 animate-pulse rounded-xl bg-dark-50" />
-          ) : (
-            <RevenueBarChart data={dailyRevenue} />
-          )}
-        </SectionCard>
-        </motion.div>
-
-        {/* Order status donut */}
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.2 }}
-        >
-        <SectionCard
-          title="Order Status"
-          subtitle={`Every order placed in ${activeRange.caption}`}
-          actions={
-            <div className="flex items-center gap-1.5">
-              <button
-                onClick={exportStatusCsv}
-                disabled={loading || orderStatusCounts.length === 0}
-                className="admin-btn-outline h-7 px-2 text-xs disabled:opacity-50"
-                title="Download these counts as CSV"
-              >
-                <Download className="h-3 w-3" />
-                CSV
-              </button>
-            </div>
-          }
-        >
-          {loading ? (
-            <div className="h-40 animate-pulse rounded-xl bg-dark-50" />
-          ) : orderStatusCounts.length > 0 ? (
-            <OrderStatusDonut data={orderStatusCounts} />
-          ) : (
-            <p className="text-center text-sm text-dark-900/40 py-8">
-              No order data
-            </p>
-          )}
-        </SectionCard>
-        </motion.div>
-      </div>
-
       {/* ─── Recent Orders Table ────────────────────────────── */}
       <motion.div
         initial={{ opacity: 0, y: 20 }}
@@ -1235,6 +1046,7 @@ export default function AdminDashboard() {
           <div className="flex items-center gap-1.5">
             <button
               onClick={exportRecentOrdersCsv}
+              aria-label="Export recent orders"
               disabled={loading || recentOrders.length === 0}
               className="admin-btn-outline h-7 px-2 text-xs disabled:opacity-50"
               title="Download these orders as CSV"
@@ -1254,7 +1066,7 @@ export default function AdminDashboard() {
         bodyClassName="p-0"
       >
         <div className="overflow-x-auto">
-          <table className="admin-table w-full">
+          <table data-mobile-rows className="admin-table w-full">
             <thead>
               <tr>
                 <th>Order</th>
@@ -1284,27 +1096,27 @@ export default function AdminDashboard() {
                       initial={{ opacity: 0 }}
                       animate={{ opacity: 1 }}
                       transition={{ delay: idx * 0.03 }}
-                      className="hover:bg-dark-50/50 transition-colors"
+                      className="hover:bg-[var(--admin-hover)] transition-colors"
                     >
-                      <td className="px-5 py-3 font-medium text-dark-900">
+                      <td data-label="Order" className="px-5 py-3 font-medium text-dark-900">
                         {o.order_number || o.id.slice(0, 8)}
                       </td>
-                      <td className="px-5 py-3 text-dark-900/70">
+                      <td data-label="Customer" className="px-5 py-3 text-dark-900/70">
                         {o.customer_name || "Guest"}
                       </td>
-                      <td className="px-5 py-3 text-dark-900/50 hidden md:table-cell">
+                      <td data-label="City" className="px-5 py-3 text-dark-900/50 hidden md:table-cell">
                         {o.city || "—"}
                       </td>
-                      <td className="px-5 py-3 font-semibold text-dark-900">
+                      <td data-label="Total" className="px-5 py-3 font-semibold text-dark-900">
                         ${(o.total || 0).toLocaleString()}
                       </td>
-                      <td className="px-5 py-3">
+                      <td data-label="Status" className="px-5 py-3">
                         <StatusBadge status={o.status} />
                       </td>
-                      <td className="px-5 py-3 hidden lg:table-cell">
+                      <td data-label="Payment" className="px-5 py-3 hidden lg:table-cell">
                         <StatusBadge status={o.payment_status || "pending"} />
                       </td>
-                      <td className="px-5 py-3 text-xs text-dark-900/40 hidden lg:table-cell">
+                      <td data-label="Date" className="px-5 py-3 text-xs text-dark-900/40 hidden lg:table-cell">
                         {o.created_at
                           ? new Date(o.created_at).toLocaleDateString("en-GB", {
                               day: "numeric",
@@ -1312,9 +1124,9 @@ export default function AdminDashboard() {
                             })
                           : "—"}
                       </td>
-                      <td className="px-5 py-3 text-right">
+                      <td data-label="Actions" className="px-5 py-3 text-right">
                         <Link
-                          href="/admin/orders"
+                          href={`/admin/orders?open=${encodeURIComponent(o.id)}`}
                           className="admin-btn-ghost h-7 px-2 text-xs"
                           title={`Open order ${o.order_number || o.id} in Orders`}
                         >
@@ -1327,7 +1139,12 @@ export default function AdminDashboard() {
             </tbody>
           </table>
         </div>
-        {!loading && recentOrders.length === 0 && (
+        {!loading && recentOrdersFailed && (
+          <p className="text-center text-sm text-error py-8">
+            The recent orders could not be read — this is not &ldquo;no sales yet&rdquo;. Check your connection, then refresh.
+          </p>
+        )}
+        {!loading && !recentOrdersFailed && recentOrders.length === 0 && (
           <p className="text-center text-sm text-dark-900/40 py-8">
             No orders yet
           </p>
@@ -1343,8 +1160,8 @@ export default function AdminDashboard() {
           transition={{ delay: 0.28 }}
         >
           <SectionCard
-            title="Popular Categories"
-            subtitle="Live catalog breadth — each badge counts this category's products in the catalog right now (— when the count could not be read)"
+            title="Catalog by category"
+            subtitle="Categories with the most listed products"
             actions={
               <a href="/admin/products" className="admin-btn-ghost h-7 px-2 text-xs">
                 All products
@@ -1353,33 +1170,22 @@ export default function AdminDashboard() {
             }
           >
             <div className="scrollbar-slim -mx-1 flex gap-3 overflow-x-auto px-1 pb-1">
-              {topCategories.map((c, i) => (
-                <motion.div
+              {topCategories.map((c) => (
+                <Link
                   key={c.id}
-                  initial={{ opacity: 0, x: -10 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  transition={{ delay: 0.3 + i * 0.04 }}
-                  className="group w-36 shrink-0"
+                  href={"/admin/products/?cat=" + encodeURIComponent(c.id)}
+                  prefetch={false}
+                  className="group w-36 shrink-0 rounded-lg"
                 >
-                  <div className="relative h-24 overflow-hidden rounded-2xl bg-gradient-to-br from-brand-50 to-warm-100 ring-1 ring-dark-900/[0.04]">
-                    {c.image_url ? (
-
-                      <img
-                        src={c.image_url}
-                        alt={c.name}
-                        className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
-                      />
-                    ) : (
-                      <div className="flex h-full w-full items-center justify-center">
-                        <Layers className="h-7 w-7 text-brand-500/40" />
-                      </div>
-                    )}
+                  <div className="relative h-24 overflow-hidden rounded-lg bg-warm-100 ring-1 ring-dark-900/[0.04]">
+                    <ProductPhoto sources={categoryPhotos(c)} alt={c.name}
+                      className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105" />
                     <span
-                      className="absolute right-2 top-2 rounded-full bg-white/90 px-2 py-0.5 text-[10px] font-bold text-dark-900 shadow-sm"
+                      className="absolute right-2 top-2 rounded-md bg-[var(--admin-surface)] px-2 py-1 text-xs font-semibold text-[var(--admin-text)] shadow-sm"
                       title={
                         c.product_count === null
                           ? "Product count not readable — the counting query failed"
-                          : "Products linked to this category via source_products.category_id"
+                          : "Products listed in this category"
                       }
                     >
                       {c.product_count ?? "—"}
@@ -1388,7 +1194,7 @@ export default function AdminDashboard() {
                   <p className="mt-2 truncate text-xs font-semibold capitalize text-dark-900">
                     {c.name}
                   </p>
-                </motion.div>
+                </Link>
               ))}
             </div>
           </SectionCard>
@@ -1407,8 +1213,8 @@ export default function AdminDashboard() {
           title="Trending Shelf"
           subtitle={
             trendingPins.length > 0
-              ? "The staff picks that lead the customer home shelf, in the order they render"
-              : "No staff pins — the customer home falls back to marketplace best sellers"
+              ? "Staff picks in shelf order"
+              : "Products ranked by source marketplace sales"
           }
           actions={
             <Link
@@ -1442,7 +1248,7 @@ export default function AdminDashboard() {
                     initial={{ opacity: 0, x: -8 }}
                     animate={{ opacity: 1, x: 0 }}
                     transition={{ delay: 0.35 + i * 0.04 }}
-                    className="flex items-center gap-3 rounded-xl p-2.5 transition-colors hover:bg-dark-50/50"
+                    className="flex items-center gap-3 rounded-xl p-2.5 transition-colors hover:bg-[var(--admin-hover)]"
                   >
                     <span
                       className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-brand-500 text-[10px] font-bold text-white"
@@ -1450,18 +1256,8 @@ export default function AdminDashboard() {
                     >
                       {p.curation.rank ?? i + 1}
                     </span>
-                    {p.primaryImage ? (
-
-                      <img
-                        src={p.primaryImage}
-                        alt={p.title}
-                        className="h-10 w-10 shrink-0 rounded-xl object-cover ring-1 ring-dark-900/[0.06]"
-                      />
-                    ) : (
-                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-50 ring-1 ring-dark-900/[0.06]">
-                        <Boxes className="h-4 w-4 text-brand-500/60" />
-                      </div>
-                    )}
+                    <ProductPhoto sources={productPhotos(p)} alt={p.title}
+                      className="h-10 w-10 shrink-0 rounded-xl object-cover ring-1 ring-dark-900/[0.06]" />
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-medium text-dark-900">
                         {p.title || "Untitled"}
@@ -1478,56 +1274,41 @@ export default function AdminDashboard() {
               })}
               <p className="pt-1 text-[11px] leading-relaxed text-dark-900/45">
                 {trendingPins.length > 6 && `${trendingPins.length - 6} more pin(s) below the six shown. `}
-                A pin is a human choice, not customer demand — it renders on the home page as
-                “Selected for you”.
+                You can reorder these picks in Trending.
               </p>
             </div>
           ) : topProducts.length > 0 ? (
             <div className="space-y-2">
               <p className="rounded-xl bg-warning/5 px-3 py-2 text-[11px] leading-relaxed text-warning">
-                Nothing is pinned, so the home shelf is serving the list below: ordered by{" "}
-                <span className="font-semibold">sales_count</span>, a number copied from the Chinese
-                marketplace that means “sold on 1688/Taobao” — not ChinaSuuq engagement. Pin products to
-                take that shelf back.
+                Sales come from source marketplaces. Pin products in Trending to curate your own list.
               </p>
               {topProducts.map((p, i) => {
-                const img = p.source_images?.[0];
                 return (
                 <motion.div
                   key={p.id}
                   initial={{ opacity: 0, x: -8 }}
                   animate={{ opacity: 1, x: 0 }}
                   transition={{ delay: 0.35 + i * 0.04 }}
-                  className="flex items-center gap-3 rounded-xl p-2.5 hover:bg-dark-50/50 transition-colors"
+                  className="flex items-center gap-3 rounded-xl p-2.5 hover:bg-[var(--admin-hover)] transition-colors"
                 >
                   <span className="w-4 shrink-0 text-center text-[10px] font-bold text-dark-900/35">
                     {i + 1}
                   </span>
-                  {img ? (
-
-                    <img
-                      src={img}
-                      alt={p.title_english || p.title}
-                      className="h-10 w-10 shrink-0 rounded-xl object-cover ring-1 ring-dark-900/[0.06]"
-                    />
-                  ) : (
-                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-50 ring-1 ring-dark-900/[0.06]">
-                      <Boxes className="h-4 w-4 text-brand-500/60" />
-                    </div>
-                  )}
+                  <ProductPhoto sources={productPhotos(p)} alt={dashboardTitle(p)}
+                    className="h-10 w-10 shrink-0 rounded-xl object-cover ring-1 ring-dark-900/[0.06]" />
                   <div className="min-w-0 flex-1">
                     <p className="text-sm font-medium text-dark-900 truncate">
-                      {p.title_english || p.title || "Untitled"}
+                      {dashboardTitle(p) || "Untitled"}
                     </p>
                     <p className="text-[11px] text-dark-900/40">
-                      {p.marketplace} · ${(p.price_usd_estimated || 0).toFixed(2)}
+                      {p.marketplace || "Unknown marketplace"} · {p.price_usd_estimated == null ? "Price unavailable" : formatUSD(p.price_usd_estimated)}
                     </p>
                   </div>
                   <div className="text-right shrink-0">
                     <p className="text-xs font-bold text-dark-900">
-                      {p.sales_count || 0}
+                      {p.sales_count?.toLocaleString() ?? "—"}
                     </p>
-                    <p className="text-[10px] text-dark-900/40">sold on mp</p>
+                    <p className="text-[10px] text-dark-900/40">sold</p>
                   </div>
                 </motion.div>
                 );
@@ -1535,7 +1316,7 @@ export default function AdminDashboard() {
             </div>
           ) : (
             <p className="py-8 text-center text-sm text-dark-900/40">
-              No products could be read — this is a failed or empty catalog read, not an empty shelf.
+              No ranked products available. Refresh to check again.
             </p>
           )}
         </SectionCard>
@@ -1595,10 +1376,9 @@ export default function AdminDashboard() {
         <SectionCard
           title="Activity Feed"
           actions={
-            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-600">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-              LIVE
-            </span>
+            <Link href="/admin/notifications" className="admin-btn-ghost">
+              Notifications <ChevronRight size={15} />
+            </Link>
           }
         >
           {loading ? (

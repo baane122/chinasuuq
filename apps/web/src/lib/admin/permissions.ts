@@ -223,7 +223,7 @@ export function loadAdminPermissions(refresh = false): Promise<AdminPermissions>
       const result = await p;
       // Keep only a complete answer; a failed check must not be the answer this
       // user id gets for the rest of the session.
-      if (!result.checksFailed) cache.set(uid, Promise.resolve(result));
+      if (inflight.get(uid) === p && !result.checksFailed) cache.set(uid, Promise.resolve(result));
       return result;
     } finally {
       if (inflight.get(uid) === p) inflight.delete(uid);
@@ -233,6 +233,7 @@ export function loadAdminPermissions(refresh = false): Promise<AdminPermissions>
 
 export function invalidatePermissions() {
   cache.clear();
+  inflight.clear();
 }
 
 /** The allow/deny decision for one gated section. */

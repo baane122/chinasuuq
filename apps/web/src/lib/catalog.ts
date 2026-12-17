@@ -3,7 +3,7 @@
  *
  * WHY THIS FILE EXISTS
  * Before 2026-10-16 the website had no shop: the home page rendered one trending
- * RPC (`TrendingProducts.tsx`), categories were never read at all, product
+ * RPC through a single home component, categories were never read at all, product
  * searches were forwarded to WhatsApp, and the admin wrote a free-text category
  * while the database's real relationship is `category_id -> categories.id`. Three
  * different spellings of "category" and nobody joining them. This module is the
@@ -40,6 +40,7 @@
  * column as "{ color: "red", size: "xl" }".
  */
 import { supabase } from "./supabase";
+import { illustrationFor } from "./somaliaPicks";
 
 export type Locale = "en" | "so";
 
@@ -325,7 +326,10 @@ export function toCatalogProduct(row: ProductRow, locale: Locale = "en"): Catalo
     attributes: normalizeAttributes(row.attributes),
     curation: readCuration(row.attributes),
     title: pickTitle(row, locale),
-    primaryImage: images[0] ?? null,
+    // The same catalog is present in the static export and in preview builds.
+    // Supplier URLs stay untouched, including the values the editor writes back.
+    primaryImage: images[0]?.replace(/^https:\/\/chinasuuq\.com(?=\/images\/picks\/)/, "")
+      ?? illustrationFor(row.title_english) ?? illustrationFor(row.title_somali) ?? null,
     // price_usd_estimated is a stored human/model guess; USD shown to a customer
     // must never be silently derived from a CNY number in this layer.
     priceUsd: asNumber(row.price_usd_estimated),
@@ -618,6 +622,7 @@ export async function fetchPinnedProducts(locale: Locale = "en"): Promise<Catalo
     .from("source_products")
     .select(PRODUCT_SELECT)
     .eq("status", "active")
+    .eq("attributes->_curation->>featured", "true")
     .limit(200);
   if (error) return [];
   return rows<ProductRow>(data)
@@ -658,10 +663,13 @@ export async function fetchTrendingFeed(opts: {
   const limit = Math.max(1, Math.min(opts.limit ?? 20, 60));
   const days = opts.days ?? 7;
   const locale = opts.locale ?? "en";
-  const cacheKey = `chinasuuq.trending.${days}.${limit}`;
+  const cacheKey = `chinasuuq.trending.v2.${locale}.${days}.${limit}`;
 
-  const behaviour = await fetchBehaviourTrending(days, limit);
-  const pinned = await fetchPinnedProducts(locale);
+  const [behaviour, pins] = await Promise.all([
+    fetchBehaviourTrending(days, limit),
+    fetchPinnedProducts(locale),
+  ]);
+  const pinned = pins.slice(0, limit);
 
   if (behaviour.error && pinned.length === 0) {
     const cached = readCache<TrendingFeed>(cacheKey, TRENDING_CACHE_TTL_MS);
@@ -684,6 +692,7 @@ export async function fetchTrendingFeed(opts: {
       const { data, error } = await supabase
         .from("source_products")
         .select(PRODUCT_SELECT)
+        .eq("status", "active")
         .in("id", ids);
       if (!error) {
         const byId = new Map(rows<ProductRow>(data).map((row) => [row.id, toCatalogProduct(row, locale)]));
@@ -691,7 +700,7 @@ export async function fetchTrendingFeed(opts: {
           if (items.length >= limit) break;
           if (seen.has(row.product_id)) continue;
           const product = byId.get(row.product_id);
-          if (!product) continue; // deleted / unpublished listing — do not paint a ghost
+          if (!product || product.status !== "active") continue; // deleted / unpublished listing — do not paint a ghost
           seen.add(row.product_id);
           items.push({ product, source: "behaviour", score: row.score, eventCount: row.event_count, rank: null });
         }
@@ -705,6 +714,7 @@ export async function fetchTrendingFeed(opts: {
       .from("source_products")
       .select(PRODUCT_SELECT)
       .eq("status", "active")
+      .gt("sales_count", 0)
       .order("sales_count", { ascending: false, nullsFirst: false })
       .limit(limit);
     if (!fallback.error) {
@@ -759,11 +769,16 @@ export async function writeTrendingCuration(
   if (cleaned.featured) base[CURATION_ATTRIBUTE_KEY] = cleaned;
   else delete base[CURATION_ATTRIBUTE_KEY];
 
-  const { error } = await supabase
+  const { data: saved, error } = await supabase
     .from("source_products")
     .update({ attributes: base, updated_at: new Date().toISOString() })
-    .eq("id", productId);
+    .eq("id", productId)
+    .select("id");
   if (error) return { ok: false, reason: `could not save the pick: ${error.message}` };
+  // RLS denial answers 204 with zero rows and no error.
+  if (!saved || saved.length === 0) {
+    return { ok: false, reason: "the pick was not saved — your role cannot change this product, or it was deleted." };
+  }
   return { ok: true, data: cleaned };
 }
 
@@ -793,6 +808,12 @@ export interface CategorySyncResult {
   linked: number;
   alreadyLinked: number;
   unmatched: { product: string; text: string }[];
+  /**
+   * Matched a category but the server changed zero rows (RLS refusal or the
+   * product vanished mid-run). Counted apart from `unmatched` because the fix
+   * is different: a permission problem, not a missing category.
+   */
+  writeFailures: { product: string; text: string }[];
   dryRun: boolean;
 }
 
@@ -833,6 +854,7 @@ export async function syncProductCategoryIds(opts: { dryRun?: boolean } = {}): P
   let linked = 0;
   let alreadyLinked = 0;
   const unmatched: CategorySyncResult["unmatched"] = [];
+  const writeFailures: CategorySyncResult["writeFailures"] = [];
 
   for (const row of rows<Pick<ProductRow, "id" | "category" | "category_id" | "title_english" | "title_somali">>(productRows)) {
     if (row.category_id) {
@@ -848,12 +870,18 @@ export async function syncProductCategoryIds(opts: { dryRun?: boolean } = {}): P
       continue;
     }
     if (!dryRun) {
-      const { error: writeError } = await supabase
+      const { data: linkedRow, error: writeError } = await supabase
         .from("source_products")
         .update({ category_id: matchId })
-        .eq("id", row.id);
-      if (writeError) {
-        unmatched.push({ product: row.id, text: `${asText(row.category)} (write failed)` });
+        .eq("id", row.id)
+        .select("id");
+      // Zero rows with no error is PostgREST answering an RLS-denied UPDATE.
+      // It is NOT an unmatched category, and it must not count as linked.
+      if (writeError || !linkedRow || linkedRow.length === 0) {
+        writeFailures.push({
+          product: asText(row.title_english) ?? asText(row.title_somali) ?? row.id,
+          text: asText(row.category) ?? "(empty)",
+        });
         continue;
       }
     }
@@ -862,7 +890,7 @@ export async function syncProductCategoryIds(opts: { dryRun?: boolean } = {}): P
 
   return {
     ok: true,
-    data: { categories: cats.length, products: rows<Pick<ProductRow, "id">>(productRows).length, linked, alreadyLinked, unmatched, dryRun },
+    data: { categories: cats.length, products: rows<Pick<ProductRow, "id">>(productRows).length, linked, alreadyLinked, unmatched, writeFailures, dryRun },
   };
 }
 

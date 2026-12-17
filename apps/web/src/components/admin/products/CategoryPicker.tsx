@@ -67,20 +67,27 @@ export default function CategoryPicker({
   const label = selected
     ? `${selected.name_en ?? selected.name_so ?? "Category"}${selected.name_so && selected.name_en ? ` · ${selected.name_so}` : ""}`
     : orphanText
-      ? `Legacy text: “${orphanText}” (matches no category)`
+      ? `${orphanText} · unlinked`
       : "No category";
 
   return (
-    <div className="relative" ref={rootRef}>
+    <div className="relative" ref={rootRef} onKeyDown={(event) => {
+      if (open && event.key === "Escape") {
+        event.preventDefault();
+        setOpen(false);
+        rootRef.current?.querySelector("button")?.focus();
+      }
+    }}>
       <div className="flex items-stretch gap-1.5">
         <button
           type="button"
           disabled={disabled}
           onClick={() => setOpen((v) => !v)}
+          aria-label={`Category: ${label}`}
           aria-haspopup="listbox"
           aria-expanded={open}
           className={cn(
-            "flex min-h-11 flex-1 items-center justify-between gap-2 rounded-xl border bg-white px-3.5 py-2 text-left text-sm transition-all focus:outline-none focus:ring-2 focus:ring-brand-500/30 disabled:cursor-not-allowed disabled:opacity-60 dark:bg-dark-950",
+            "flex min-h-11 min-w-0 flex-1 items-center justify-between gap-2 rounded-xl border bg-white px-3.5 py-2 text-left text-sm transition-all focus:outline-none focus:ring-2 focus:ring-brand-500/30 disabled:cursor-not-allowed disabled:opacity-60 dark:bg-dark-950",
             error
               ? "border-error/60"
               : "border-dark-900/10 hover:border-brand-400 dark:border-white/10"
@@ -108,7 +115,7 @@ export default function CategoryPicker({
       {error && <p className="mt-1 text-xs text-error">{error}</p>}
 
       {open && (
-        <div className="absolute z-30 mt-1.5 w-full min-w-64 overflow-hidden rounded-xl border border-dark-900/10 bg-white shadow-xl dark:border-white/10 dark:bg-dark-900">
+        <div className="absolute z-30 mt-1.5 w-full overflow-hidden rounded-xl border border-dark-900/10 bg-white shadow-xl dark:border-white/10 dark:bg-dark-900">
           <div className="border-b border-dark-900/[0.06] p-2 dark:border-white/[0.06]">
             <div className="relative">
               <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-dark-900/30" />

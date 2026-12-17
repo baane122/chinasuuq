@@ -53,11 +53,25 @@ export interface TablePreferenceApi {
   headClassName: string;
 }
 
-/** Parse one table's stored preferences, tolerating anything corrupt. */
-function readPrefs(tableId: string): TablePrefs {
+// Keep controls functional when the browser blocks storage or the quota is full.
+const sessionPrefs = new Map<string, string>();
+
+// React compares snapshots with Object.is. Returning a freshly parsed object
+// here would make unchanged settings look like another store update on every
+// render, including immediately after an operator changes density or columns.
+function readSnapshot(tableId: string): string | null {
+  const fallback = sessionPrefs.get(tableId);
+  if (fallback !== undefined) return fallback;
   try {
-    const raw = window.localStorage.getItem(storageKey(tableId));
-    if (!raw) return DEFAULTS;
+    return window.localStorage.getItem(storageKey(tableId));
+  } catch {
+    return null;
+  }
+}
+
+function parsePrefs(raw: string | null): TablePrefs {
+  if (!raw) return DEFAULTS;
+  try {
     const parsed = JSON.parse(raw) as Partial<TablePrefs>;
     return {
       density: parsed.density === "compact" ? "compact" : "comfortable",
@@ -92,11 +106,12 @@ export function useTablePrefs(tableId: string): TablePreferenceApi {
    * `ready` distinguishes "this is the stored value" from "this is the
    * server-render default" — some screens use it to hold off column-dependent
    * decisions until the real preferences have landed. */
-  const prefs = useSyncExternalStore(
+  const raw = useSyncExternalStore(
     subscribePrefs,
-    () => readPrefs(tableId),
-    () => DEFAULTS
+    () => readSnapshot(tableId),
+    () => null
   );
+  const prefs = useMemo(() => parsePrefs(raw), [raw]);
   const ready = useSyncExternalStore(
     subscribePrefs,
     () => true, // on the client the read above is already the stored value
@@ -105,10 +120,12 @@ export function useTablePrefs(tableId: string): TablePreferenceApi {
 
   const persist = useCallback(
     (next: TablePrefs) => {
+      const serialized = JSON.stringify(next);
       try {
-        window.localStorage.setItem(storageKey(tableId), JSON.stringify(next));
+        window.localStorage.setItem(storageKey(tableId), serialized);
+        sessionPrefs.delete(tableId);
       } catch {
-        // Private mode / quota: the table still works, it just won't remember.
+        sessionPrefs.set(tableId, serialized);
       }
       // Notify this tab's subscribers (the `storage` event only fires for other
       // tabs).

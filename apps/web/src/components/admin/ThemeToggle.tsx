@@ -34,7 +34,10 @@ function applyTheme(theme: Theme) {
  * getServerSnapshot returns "light" so the static export hydrates cleanly. */
 const themeListeners = new Set<() => void>();
 
+let sessionTheme: Theme | undefined;
+
 function readStoredTheme(): Theme {
+  if (sessionTheme) return sessionTheme;
   try {
     const stored = localStorage.getItem(STORAGE_KEY);
     if (stored === "dark" || stored === "light") return stored;
@@ -57,8 +60,9 @@ function subscribeTheme(onChange: () => void) {
 function writeTheme(next: Theme) {
   try {
     localStorage.setItem(STORAGE_KEY, next);
+    sessionTheme = undefined;
   } catch {
-    /* ignore persistence failures — the class still flips for this session */
+    sessionTheme = next;
   }
   applyTheme(next);
   for (const listener of themeListeners) listener();
@@ -74,6 +78,7 @@ export function ThemeToggle() {
   // Keep <html class="dark"> in sync with the chosen theme.
   useEffect(() => {
     applyTheme(theme);
+    return () => applyTheme("light");
   }, [theme]);
 
   function toggle() {

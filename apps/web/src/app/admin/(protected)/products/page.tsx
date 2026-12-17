@@ -34,7 +34,7 @@ import { useLoaderEffect } from "@/lib/useLoaderEffect";
  * real boundary is still the database's RLS.
  */
 
-import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useMemo, useState } from "react";
 import {
   AlertTriangle,
   ArrowDownUp,
@@ -45,7 +45,6 @@ import {
   ExternalLink,
   Eye,
   Grid3x3,
-  ImageOff,
   LayoutList,
   Loader2,
   Package,
@@ -62,6 +61,11 @@ import {
   Pencil,
   X,
 } from "lucide-react";
+import Link from "next/link";
+import SomaliaCollection, { PicksSwatches } from "@/components/admin/products/SomaliaCollection";
+import { SomaliaShelf } from "../SomaliaShelf";
+import type { SomaliaPick } from "@/lib/somaliaPicks";
+import styles from "@/components/admin/products/merchandise.module.css";
 import { supabase } from "@/lib/supabase";
 import { cn, formatCNY, formatUSD } from "@/lib/utils";
 import { useFx, roundCents, usdFromCny } from "@/lib/fx";
@@ -92,14 +96,12 @@ import {
 } from "@/lib/admin/productWrites";
 import {
   EMPTY_IMAGES,
-  FilterChips,
   PageGrid,
   PageHeader,
   SearchInput,
   SectionCard,
   SkeletonBlock,
   SkeletonTable,
-  StatCard,
   TableShell,
 } from "@/components/admin/ui";
 import ProductFormPanel from "@/components/admin/products/ProductFormPanel";
@@ -142,6 +144,9 @@ const FILTER_DEFAULTS: Record<string, string> = {
   cat: "All",
   sort: "newest",
   size: "24",
+  collection: "inventory",
+  group: "",
+  action: "",
   view: "table",
   page: "1",
 };
@@ -189,7 +194,7 @@ function pickView(raw: string): ViewMode {
  *    dollar figure that silently changes depending on a live rate with no label.
  */
 function priceView(p: CatalogProduct, fx: { cnyPerUsd: number }): { cny: string; usd: string | null; usdKind: "stored" | "converted" | null } {
-  const cny = p.priceCnyMin !== null ? formatCNY(p.priceCnyMin) : "No CNY price";
+  const cny = p.priceCnyMin !== null && p.priceCnyMin > 0 ? formatCNY(p.priceCnyMin) : "No CNY price";
   if (p.priceUsd !== null) return { cny, usd: formatUSD(p.priceUsd), usdKind: "stored" };
   if (p.priceCnyMin !== null && p.priceCnyMin > 0 && fx.cnyPerUsd > 0) {
     return { cny, usd: formatUSD(roundCents(usdFromCny(p.priceCnyMin, fx.cnyPerUsd))), usdKind: "converted" };
@@ -245,7 +250,7 @@ function ProductsConsole() {
   const toast = useToast();
   const fx = useFx();
   const perms = useAdminPermissions();
-  const { values, set, setMany, reset, isFiltered } = useUrlFilters(FILTER_DEFAULTS);
+  const { values, set, setMany, reset } = useUrlFilters(FILTER_DEFAULTS);
   const liveVersion = useLiveVersion(["source_products"]);
 
   // RBAC: deny writes while the check is loading or failed (browse-only otherwise).
@@ -260,6 +265,7 @@ function ProductsConsole() {
   const sort = pickSort(values.sort);
   const size = pickSize(values.size);
   const view = pickView(values.view);
+  const browsing = values.collection === "somalia";
   const page = clampInt(values.page, 1, 100000, 1);
 
   const commitSearch = useCallback((v: string) => setMany({ q: v, page: "" }), [setMany]);
@@ -284,9 +290,12 @@ function ProductsConsole() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [bulkBusy, setBulkBusy] = useState<null | string>(null);
   const [bulkNotice, setBulkNotice] = useState<string[]>([]);
+  const [bulkDeleteConfirm, setBulkDeleteConfirm] = useState(false);
 
   /* ── Panel (add / edit drawer) ── */
-  const [panelOpen, setPanelOpen] = useState(false);
+  const [editorOpen, setPanelOpen] = useState(false);
+  const [recommendation, setRecommendation] = useState<SomaliaPick | null>(null);
+  const panelOpen = editorOpen || (values.action === "new" && canEdit);
   const [panelProduct, setPanelProduct] = useState<CatalogProduct | null>(null);
   const [panelNonce, setPanelNonce] = useState(0);
 
@@ -319,6 +328,7 @@ function ProductsConsole() {
   /* ── Page read (server-side; NEVER client-side filtered) ── */
   useLoaderEffect(
     async ({ cancelled }) => {
+      if (browsing) return;
       setRowsLoading(true);
       setRowsError(null);
       const res = await fetchAdminProducts({
@@ -340,39 +350,43 @@ function ProductsConsole() {
       }
       setRowsLoading(false);
     },
-    [status, stock, app, category, values.q, sort, page, size, liveVersion, reloadToken]
+    [status, stock, app, category, values.q, sort, page, size, liveVersion, reloadToken, browsing]
   );
 
   /* ── KPI read (whole catalogue) ── */
   useLoaderEffect(
     async ({ cancelled }) => {
+      if (browsing) return;
       setKpiLoading(true);
       const k = await fetchCatalogKpis();
       if (cancelled()) return;
       setKpis(k);
       setKpiLoading(false);
     },
-    [liveVersion, reloadToken]
+    [liveVersion, reloadToken, browsing]
   );
 
   /* ── Categories + per-category counts ── */
-  const loadCategories = useCallback(() => {
-    fetchCategories({ includeInactive: true }).then(async (res) => {
-      if (!res.ok) {
-        setCategoriesError(res.reason);
-        return;
-      }
-      // A successful read (even a partial one) clears any earlier failure message.
-      setCategoriesError(null);
-      setCategories(res.data);
-      const counts = await fetchCategoryCounts(res.data);
-      setCategoryCounts(counts);
-    });
-  }, []);
+  const [countRequested, setCountRequested] = useState(false);
+  const needCategoryCounts = !browsing && countRequested;
+  useLoaderEffect(async ({ cancelled }) => {
+    const res = await fetchCategories({ includeInactive: true });
+    if (cancelled()) return;
+    if (!res.ok) {
+      setCategoriesError(res.reason);
+      return;
+    }
+    setCategoriesError(null);
+    setCategories(res.data);
+  }, [reloadToken]);
 
-  useEffect(() => {
-    loadCategories();
-  }, [loadCategories, liveVersion, reloadToken]);
+  // Count queries scale with the number of categories. Do not send them until
+  // the operator opens the category control or edits a listing.
+  useLoaderEffect(async ({ cancelled }) => {
+    if ((!needCategoryCounts && !panelOpen) || !categories.length) return;
+    const counts = await fetchCategoryCounts(categories);
+    if (!cancelled()) setCategoryCounts(counts);
+  }, [categories, liveVersion, needCategoryCounts, panelOpen]);
 
   /* ── Selection helpers ── */
   const currentRows = pageData?.products ?? [];
@@ -420,6 +434,10 @@ function ProductsConsole() {
     setPanelNonce((n) => n + 1);
     setPanelOpen(true);
   };
+  const openDraft = (pick: SomaliaPick) => {
+    setRecommendation(pick);
+    openAdd();
+  };
   const openEdit = (p: CatalogProduct) => {
     setPanelProduct(p);
     setPanelNonce((n) => n + 1);
@@ -428,62 +446,25 @@ function ProductsConsole() {
   const closePanel = useCallback(() => {
     setPanelOpen(false);
     setPanelProduct(null);
-  }, []);
+    setRecommendation(null);
+    if (values.action === "new") set("action", "");
+  }, [values.action, set]);
 
-  /**
-   * Esc closes the drawer.
-   *
-   * Declared AFTER `closePanel`, not before: the previous placement referenced
-   * the handler above its `const`, which the React compiler lint rejects as
-   * "cannot access variable before it is declared" and which would have been a
-   * real TDZ crash the moment the hook ran with the drawer already open.
-   */
-  useEffect(() => {
-    if (!panelOpen) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") closePanel();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [panelOpen, closePanel]);
-
-  /**
-   * An imported draft already exists in the table (status `draft`), so it may or
-   * may not match the current filter/page. Re-running the read is the only
-   * honest way to place it — guessing would put a row on a page it does not
-   * belong to.
-   */
+  // Inserts and changes to ordering or status can change which page a row
+  // belongs to. Re-read once and let the drawer own success messages.
   const handleImported = useCallback((saved: CatalogProduct) => {
-    // A draft may already be visible on this page; patch it in place so the row
-    // is not a phantom until the next refetch. The refetch still runs, because
-    // the new draft may equally belong on another page or match no filter.
     patchRow(saved.id, saved);
-    loadCategories();
     refresh();
-  }, [patchRow, refresh, loadCategories]);
+  }, [patchRow, refresh]);
 
-  /* ── onSaved: refresh the row in place ── */
-  const handleSaved = useCallback(
-    (saved: CatalogProduct, isNew: boolean) => {
-      if (!isNew) {
-        patchRow(saved.id, saved);
-        toast.success("Product updated");
-        refresh(); // KPIs + counts may have moved (status / category)
-        closePanel();
-        return;
-      }
-      // Create: the new row may sort into any page or match the current filters
-      // differently, so re-run the read rather than guessing where it lands.
-      toast.success("Product created");
-      loadCategories();
-      refresh();
-      if (panelOpen) {
-        // Keep the drawer open on a fresh empty form ("add another").
-        setPanelNonce((n) => n + 1);
-      }
-    },
-    [patchRow, toast, refresh, loadCategories, panelOpen, closePanel]
-  );
+  const handleSaved = (saved: CatalogProduct, isNew: boolean) => {
+    if (!isNew) patchRow(saved.id, saved);
+    closePanel();
+    refresh();
+    if (recommendation) {
+      setMany({ collection: "", group: "", status: "draft", stock: "", q: "", app: "", cat: "", sort: "", page: "", action: "" });
+    }
+  };
 
   /* ── Row actions ── */
   const handleDuplicate = async (p: CatalogProduct) => {
@@ -506,6 +487,7 @@ function ProductsConsole() {
       return;
     }
     patchRow(p.id, { status: next });
+    refresh();
     toast.success(next === "active" ? "Published (active)" : "Moved to draft");
   };
 
@@ -657,7 +639,6 @@ function ProductsConsole() {
       return;
     }
     setSyncApplied(res.data);
-    loadCategories();
     refresh();
   };
 
@@ -696,7 +677,15 @@ function ProductsConsole() {
   };
 
   /* ── Active-filter summary + reset ── */
-  const filtersActive = isFiltered;
+  const filtersActive = !!(values.q || category !== "All" || status !== "All" || stock !== "All" || app !== "All");
+  const metrics = [
+    { key: "total", label: "Total products", status: "All", stock: "All" },
+    { key: "active", label: "Active", status: "active", stock: "All" },
+    { key: "draft", label: "Drafts", status: "draft", stock: "All" },
+    { key: "archived", label: "Archived", status: "archived", stock: "All" },
+    { key: "lowStock", label: "Low stock", status: "All", stock: "low_stock" },
+    { key: "outOfStock", label: "Out of stock", status: "All", stock: "out_of_stock" },
+  ] as const;
   const clearFilters = () => {
     reset();
     setSearchDraft("");
@@ -711,9 +700,10 @@ function ProductsConsole() {
     <div className="space-y-6">
       <PageHeader
         title="Products"
-        subtitle="Every product synced from the Chinese marketplaces. All filtering runs server-side — this list is a page, not the whole catalogue."
+        subtitle="Manage listings, inventory and sourcing ideas."
         actions={
           <div className="flex flex-wrap items-center gap-2">
+            {!browsing && <>
             <button
               onClick={refresh}
               className="admin-btn-ghost h-9 px-3 text-xs"
@@ -729,9 +719,10 @@ function ProductsConsole() {
             {canEdit && (
               <button onClick={openSync} className="admin-btn-outline h-9 px-3 text-xs" title="Preview, then optionally apply, the category_id backfill">
                 <Link2 className="h-4 w-4" />
-                Wire categories
+                Match categories
               </button>
             )}
+            </>}
             {canEdit && (
               <button
                 onClick={() => setImportOpen(true)}
@@ -751,6 +742,18 @@ function ProductsConsole() {
           </div>
         }
       />
+
+      <div className={styles.nav}>
+        <div className={styles.sectionTabs} role="group" aria-label="Products sections">
+          <button aria-pressed={!browsing} onClick={() => set("collection", "")}>
+            <Package size={16} aria-hidden /> Catalogue
+          </button>
+          <button aria-pressed={browsing} onClick={() => set("collection", "somalia")}>
+            <PicksSwatches /> Somalia picks
+          </button>
+        </div>
+        <Link href="/admin/trending/"><Pin size={14} aria-hidden /> Manage trending</Link>
+      </div>
 
       {/* Browse-only banner when writes are gated off */}
       {!canEdit && (
@@ -772,15 +775,24 @@ function ProductsConsole() {
         </div>
       )}
 
-      {/* ── KPI strip: real catalogue-wide counts (null = "—", never 0) ── */}
-      <PageGrid className="grid-cols-2 lg:grid-cols-6">
-        <StatCard label="Total products" value={kpiCell(kpis?.total, kpiLoading)} icon={Package} tone="brand" delay={0} />
-        <StatCard label="Active" value={kpiCell(kpis?.active, kpiLoading)} icon={Check} tone="success" delay={1} />
-        <StatCard label="Draft" value={kpiCell(kpis?.draft, kpiLoading)} icon={Pencil} tone="info" delay={2} />
-        <StatCard label="Archived" value={kpiCell(kpis?.archived, kpiLoading)} icon={Eye} tone="violet" delay={3} />
-        <StatCard label="Low stock" value={kpiCell(kpis?.lowStock, kpiLoading)} icon={AlertTriangle} tone="warning" delay={4} />
-        <StatCard label="Out of stock" value={kpiCell(kpis?.outOfStock, kpiLoading)} icon={ImageOff} tone="error" delay={5} />
-      </PageGrid>
+      {browsing ? (
+        <SomaliaCollection category={values.group} onCategory={(slug) => set("group", slug)}
+          onDraft={openDraft} canEdit={canEdit} />
+      ) : <>
+      {!filtersActive && page === 1 && <SomaliaShelf compact />}
+      <div className={styles.metrics} role="group" aria-label="Filter by inventory status">
+        {metrics.map((metric) => (
+          <button key={metric.key}
+            aria-pressed={status === metric.status && stock === metric.stock && !values.q && category === "All" && app === "All"}
+            onClick={() => {
+              setSearchDraft("");
+              setMany({status: metric.status, stock: metric.stock, page: "", q: "", cat: "", app: ""});
+            }}>
+            <span>{metric.label}</span>
+            <strong>{kpiCell(kpis?.[metric.key], kpiLoading)}</strong>
+          </button>
+        ))}
+      </div>
 
       {kpiErrorLine && (
         <p className="-mt-3 flex items-start gap-1.5 text-[11px] text-dark-900/50 dark:text-neutral-400">
@@ -791,7 +803,7 @@ function ProductsConsole() {
 
       {/* ── Toolbar: search + server-side filters + view/paging ── */}
       <SectionCard bodyClassName="space-y-4">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
           <SearchInput
             value={searchDraft}
             onChange={(v) => setSearchDraft(v)}
@@ -799,7 +811,7 @@ function ProductsConsole() {
             className="w-full sm:max-w-xs"
           />
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
             {/* view toggle */}
             <div className="flex items-center gap-0.5 rounded-xl border border-dark-900/10 bg-white p-0.5 dark:border-white/10 dark:bg-dark-900">
               <button
@@ -859,36 +871,21 @@ function ProductsConsole() {
           </div>
         </div>
 
-        {/* status + stock chips */}
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
-          <div className="space-y-2">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-dark-900/40 dark:text-neutral-500">Lifecycle status</p>
-            <FilterChips<string>
-              options={STATUS_OPTIONS.map((s) => ({
-                value: s,
-                label: s === "All" ? "All statuses" : s,
-              }))}
-              value={status}
-              onChange={(v) => setMany({ status: v === "All" ? "" : v, page: "" })}
-            />
-          </div>
-          <div className="space-y-2">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-dark-900/40 dark:text-neutral-500">Stock</p>
-            <FilterChips<string>
-              options={STOCK_OPTIONS.map((s) => ({
-                value: s,
-                label: s === "All" ? "All stock" : s.replace(/_/g, " "),
-              }))}
-              value={stock}
-              onChange={(v) => setMany({ stock: v === "All" ? "" : v, page: "" })}
-            />
-          </div>
-        </div>
-
-        {/* marketplace + category selects */}
-        <div className="grid gap-3 sm:grid-cols-2">
-          <label className="space-y-1.5">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-dark-900/40 dark:text-neutral-500">Marketplace</span>
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <label className="min-w-0 space-y-1.5">
+            <span className="admin-label">Listing status</span>
+            <select value={status} onChange={(e) => setMany({ status: e.target.value, page: "" })} className="admin-input">
+              {STATUS_OPTIONS.map((v) => <option key={v} value={v}>{v === "All" ? "All statuses" : v[0].toUpperCase() + v.slice(1)}</option>)}
+            </select>
+          </label>
+          <label className="min-w-0 space-y-1.5">
+            <span className="admin-label">Stock</span>
+            <select value={stock} onChange={(e) => setMany({ stock: e.target.value, page: "" })} className="admin-input">
+              {STOCK_OPTIONS.map((v) => <option key={v} value={v}>{v === "All" ? "All stock" : v[0].toUpperCase() + v.slice(1).replace(/_/g, " ")}</option>)}
+            </select>
+          </label>
+          <label className="min-w-0 space-y-1.5">
+            <span className="admin-label">Marketplace</span>
             <select
               value={app}
               onChange={(e) => setMany({ app: e.target.value === "All" ? "" : e.target.value, page: "" })}
@@ -903,10 +900,11 @@ function ProductsConsole() {
             </select>
           </label>
 
-          <label className="space-y-1.5">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-dark-900/40 dark:text-neutral-500">Category</span>
+          <label className="min-w-0 space-y-1.5">
+            <span className="admin-label">Category</span>
             <select
               value={category}
+              onFocus={() => setCountRequested(true)}
               onChange={(e) => setMany({ cat: e.target.value === "All" ? "" : e.target.value, page: "" })}
               className="admin-input"
               disabled={!!categoriesError}
@@ -1000,7 +998,7 @@ function ProductsConsole() {
                 <PinOff className="h-3.5 w-3.5" /> Un-feature
               </button>
               <button
-                onClick={runBulkDelete}
+                onClick={() => setBulkDeleteConfirm(true)}
                 disabled={!!bulkBusy}
                 className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-error/30 bg-white px-3 text-xs font-semibold text-error hover:bg-error/5 disabled:opacity-50 dark:bg-dark-900"
               >
@@ -1033,7 +1031,7 @@ function ProductsConsole() {
         error={rowsError}
         errorRetry={refresh}
         hasData={currentRows.length > 0}
-        filtered={pageData ? pageData.total > 0 || isFiltered : isFiltered}
+        filtered={filtersActive || page > 1}
         emptyImage={EMPTY_IMAGES.products}
         emptyTitle="No products in the catalogue yet"
         emptySubtitle="Products synced from 1688, Taobao and the other marketplaces, or added by hand, appear here."
@@ -1049,7 +1047,7 @@ function ProductsConsole() {
       >
         {view === "table" ? (
           <div className="overflow-x-auto rounded-2xl border border-dark-900/[0.06] bg-white dark:border-white/[0.08] dark:bg-dark-900">
-            <table className="w-full min-w-[720px] text-left text-sm">
+            <table data-mobile-rows className="w-full min-w-[720px] text-left text-sm">
               <thead>
                 <tr className="border-b border-dark-900/[0.06] text-[11px] uppercase tracking-wider text-dark-900/45 dark:border-white/[0.08] dark:text-neutral-500">
                   {canEdit && (
@@ -1075,13 +1073,13 @@ function ProductsConsole() {
                   return (
                     <tr key={p.id} className={cn("hover:bg-warm-50 dark:hover:bg-white/[0.02]", isSelected && "bg-brand-500/[0.04]")}>
                       {canEdit && (
-                        <td className="px-4 py-3 align-top">
+                        <td data-label="Select" className="px-4 py-3 align-top">
                           <button onClick={() => toggleSelect(p.id)} className="text-dark-900/40 hover:text-brand-500 dark:text-neutral-500" aria-label={`Select ${primary}`}>
                             {isSelected ? <CheckSquare className="h-4 w-4 text-brand-500" /> : <Square className="h-4 w-4" />}
                           </button>
                         </td>
                       )}
-                      <td className="px-4 py-3">
+                      <td data-label="Product" className="group/photo px-4 py-3">
                         <div className="flex items-start gap-3">
                           <div className="relative shrink-0">
                             <TrendingThumb product={p} className="h-12 w-12" rounded="rounded-lg" alt={primary} />
@@ -1093,6 +1091,7 @@ function ProductsConsole() {
                           </div>
                           <div className="min-w-0">
                             <p className="truncate font-semibold text-dark-900 dark:text-neutral-100 max-w-[240px]">{primary}</p>
+                            <span className="hidden text-xs text-[var(--admin-text-muted)] group-has-[[data-illustration]]/photo:inline">Illustration</span>
                             {secondary && <p className="truncate text-xs text-dark-900/45 dark:text-neutral-500 max-w-[240px]">{secondary}</p>}
                             <p className="mt-0.5 flex items-center gap-1.5 text-[11px] text-dark-900/40 dark:text-neutral-500">
                               <span className={cn("rounded-full border px-1.5 py-px font-semibold", MARKETPLACE_TINT[p.marketplace ?? ""] ?? "border-dark-900/10 bg-dark-50 text-dark-900/55 dark:bg-white/5 dark:text-neutral-400")}>
@@ -1103,7 +1102,7 @@ function ProductsConsole() {
                           </div>
                         </div>
                       </td>
-                      <td className="px-4 py-3 align-top">
+                      <td data-label="Price" className="px-4 py-3 align-top">
                         <p className="font-semibold text-dark-900 dark:text-neutral-100">{money.cny}</p>
                         {money.usd && (
                           <p className="text-[11px] text-dark-900/50 dark:text-neutral-400">
@@ -1111,16 +1110,16 @@ function ProductsConsole() {
                           </p>
                         )}
                       </td>
-                      <td className="px-4 py-3 align-top">
+                      <td data-label="Stock" className="px-4 py-3 align-top">
                         <StatusChip value={p.stock_status ?? "unknown"} />
                       </td>
-                      <td className="px-4 py-3 align-top">
+                      <td data-label="Status" className="px-4 py-3 align-top">
                         <StatusChip value={p.status ?? "unknown"} lifecycle />
                       </td>
-                      <td className="px-4 py-3 align-top text-dark-900/60 dark:text-neutral-400">
+                      <td data-label="Category" className="px-4 py-3 align-top text-dark-900/60 dark:text-neutral-400">
                         {p.categoryName ?? <span className="text-dark-900/35 italic dark:text-neutral-600">uncategorised</span>}
                       </td>
-                      <td className="px-4 py-3 align-top">
+                      <td data-label="Actions" className="px-4 py-3 align-top">
                         <RowActions
                           product={p}
                           canEdit={canEdit}
@@ -1197,6 +1196,7 @@ function ProductsConsole() {
           </div>
         </div>
       </TableShell>
+      </>}
 
       {/* ── Add / Edit drawer (remounts per product via key) ── */}
       <ImportStudio
@@ -1212,6 +1212,7 @@ function ProductsConsole() {
         <ProductFormPanel
           key={panelNonce}
           product={panelProduct}
+          recommendation={recommendation}
           categories={categories}
           categoryCounts={categoryCounts}
           categoriesError={categoriesError}
@@ -1235,6 +1236,20 @@ function ProductsConsole() {
         loading={deleting}
         onCancel={() => setDeleteTarget(null)}
         onConfirm={confirmDelete}
+      />
+
+      {/* ── Bulk delete confirm ── */}
+      <ConfirmDialog
+        open={bulkDeleteConfirm}
+        title="Delete selected products"
+        message={`Permanently delete ${formatNumber(ids.length)} selected product${ids.length === 1 ? "" : "s"}? This cannot be undone.`}
+        confirmText="Delete"
+        loading={bulkBusy === "delete"}
+        onCancel={() => setBulkDeleteConfirm(false)}
+        onConfirm={async () => {
+          setBulkDeleteConfirm(false);
+          await runBulkDelete();
+        }}
       />
 
       {/* ── Category wiring dialog ── */}
@@ -1298,7 +1313,7 @@ function RowActions({
   const btn = "inline-flex h-8 w-8 items-center justify-center rounded-lg text-dark-900/45 transition-colors hover:bg-dark-900/5 hover:text-dark-900 dark:text-neutral-500 dark:hover:bg-white/10 dark:hover:text-neutral-200";
   return (
     <div className={cn("flex shrink-0 items-center", compact ? "gap-0.5" : "justify-end gap-0.5")}>
-      {product.source_url ? (
+      {product.source_url && /^https?:\/\//i.test(product.source_url) && !product.source_url.startsWith("https://manual.chinasuuq.com/") ? (
         <a href={product.source_url} target="_blank" rel="noopener noreferrer" className={btn} title="Open the source listing">
           <ExternalLink className="h-4 w-4" />
         </a>
@@ -1319,13 +1334,13 @@ function RowActions({
           >
             {product.status === "active" ? <Eye className="h-4 w-4" /> : <Check className="h-4 w-4" />}
           </button>
-          <button
+          {(product.status === "active" || featured) && <button
             onClick={onFeature}
             className={cn(btn, featured && "text-brand-500 hover:text-brand-600 dark:text-brand-400")}
             title={featured ? "Remove from Trending" : "Pin to Trending as a staff pick"}
           >
             {featured ? <PinOff className="h-4 w-4" /> : <Pin className="h-4 w-4" />}
-          </button>
+          </button>}
           <button onClick={onDuplicate} className={btn} title="Duplicate as a draft">
             <Copy className="h-4 w-4" />
           </button>
@@ -1401,8 +1416,32 @@ function CategorySyncDialog({
             )}
 
             {applied ? (
-              <div className="rounded-xl border border-success/30 bg-success/5 px-3 py-2.5 text-sm text-success">
-                Applied — {formatNumber(applied.linked)} product{applied.linked === 1 ? "" : "s"} linked now. {applied.unmatched.length ? `${formatNumber(applied.unmatched.length)} still unmatched.` : "Nothing left unmatched."}
+              <div className="space-y-2">
+                <div
+                  className={cn(
+                    "rounded-xl border px-3 py-2.5 text-sm",
+                    applied.writeFailures.length > 0
+                      ? "border-warning/30 bg-warning/5 text-dark-900 dark:text-neutral-200"
+                      : "border-success/30 bg-success/5 text-success"
+                  )}
+                >
+                  {applied.writeFailures.length > 0
+                    ? `${formatNumber(applied.linked)} linked, but the server refused ${formatNumber(applied.writeFailures.length)} — your role cannot update those products, or they were deleted mid-run. They are still unlinked.`
+                    : `Applied — ${formatNumber(applied.linked)} product${applied.linked === 1 ? "" : "s"} linked now. ${
+                        applied.unmatched.length
+                          ? `${formatNumber(applied.unmatched.length)} still unmatched (no category text matches).`
+                          : "Nothing left unmatched."
+                      }`}
+                </div>
+                {applied.writeFailures.length > 0 && (
+                  <ul className="max-h-40 space-y-1 overflow-y-auto rounded-xl border border-warning/20 bg-warning/5 p-3 text-xs text-dark-900/70 dark:text-neutral-400">
+                    {applied.writeFailures.map((u, i) => (
+                      <li key={i} className="truncate">
+                        <span className="font-semibold">“{u.text}”</span> — {u.product}
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </div>
             ) : preview.linked > 0 ? (
               <div className="flex items-center justify-between gap-3 pt-1">

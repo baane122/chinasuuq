@@ -19,10 +19,8 @@ type Failure = "read" | "ai" | null;
 
 /** The order columns this panel reads; RLS decides what a guest can see. */
 interface TrackedOrder {
-  id: string;
   status?: string;
   shipping_method?: string;
-  total_usd?: number;
   payment_status?: string;
 }
 
@@ -55,8 +53,7 @@ async function readCollection<T>(url: string): Promise<{ ok: true; rows: T[] } |
 
 /**
  * AI Shipment Concierge — explains the tracked shipment in plain EN or SO.
- * Fetches nothing itself: the parent passes the reference, we pull the
- * tracking timeline client-side and let the AI narrate it.
+ * Refresh the same public status that the visitor can see on this page.
  */
 export default function AiShipmentConcierge({ orderReference }: Props) {
   const { locale } = useI18n();
@@ -71,35 +68,21 @@ export default function AiShipmentConcierge({ orderReference }: Props) {
     setFailure(null);
     setAnswer(null);
     try {
-      // Resolve the order by reference first (tracking_events FK needs the UUID)
       const orderRead = await readCollection<TrackedOrder>(
-        `${process.env.NEXT_PUBLIC_SUPABASE_URL}/rest/v1/orders?reference=eq.${orderReference}&select=id,status,shipping_method,total_usd,payment_status`
+        `${process.env.NEXT_PUBLIC_SUPABASE_URL}/rest/v1/order_tracking_public?order_number=eq.${encodeURIComponent(orderReference)}&select=status,shipping_method,payment_status`
       );
       if (!orderRead.ok) {
-        // We could not ask the server at all — say so instead of prompting the model.
         setFailure("read");
         return;
       }
-      const orderRow = orderRead.rows[0] ?? null;
-      let events: unknown = null;
-      if (orderRow?.id) {
-        const eventsRead = await readCollection<Record<string, unknown>>(
-          `${process.env.NEXT_PUBLIC_SUPABASE_URL}/rest/v1/tracking_events?order_id=eq.${orderRow.id}&select=status,location,message,created_at&order=created_at.desc&limit=5`
-        );
-        if (!eventsRead.ok) {
-          // The order was read but its timeline was not. Narrating a status the
-          // unread timeline may contradict is the same invention in a nicer
-          // costume, so this is a failure too.
-          setFailure("read");
-          return;
-        }
-        events = eventsRead.rows;
+      if (orderRead.rows.length !== 1 || !orderRead.rows[0].status) {
+        setFailure("read");
+        return;
       }
-      // A genuinely absent order (an empty array, not a failed read) still
-      // reaches the model, which may say plainly that it cannot find it.
+      const { status, shipping_method, payment_status } = orderRead.rows[0];
       const prompt =
-        `You are ChinaSuuq support. Shipment data JSON:\n${JSON.stringify({ order: orderRow, events })}\n` +
-        `Explain the current shipment status simply in ${language === "so" ? "Somali (af-Soomaali)" : "English"}, ` +
+        `You are ChinaSuuq support. Shipment data JSON:\n${JSON.stringify({ status, shipping_method, payment_status })}\n` +
+        `Use only these fields. Never infer locations, dates, fees or events. Explain the current shipment status simply in ${language === "so" ? "Somali (af-Soomaali)" : "English"}, ` +
         `max 3 sentences, then one line 'Next step: ...'.`;
       const result = await aiChat({ messages: [{ role: "user", content: prompt }], tier: "fast", timeoutMs: 30_000 });
       if (result) setAnswer(result);
@@ -128,7 +111,7 @@ export default function AiShipmentConcierge({ orderReference }: Props) {
         className="flex w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-brand-500/40 bg-brand-500/[0.04] px-4 py-3 text-sm font-semibold text-brand-600 transition hover:bg-brand-500/10"
       >
         <Sparkles className="h-4 w-4" />
-        Ask AI about this shipment
+        {locale === "so" ? "AI weydii shixnaddan" : "Ask AI about this shipment"}
       </button>
     );
   }
@@ -137,7 +120,7 @@ export default function AiShipmentConcierge({ orderReference }: Props) {
     <div className="rounded-2xl border border-brand-500/20 bg-brand-500/[0.04] p-4">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2 text-sm font-bold text-dark-900">
-          <Sparkles className="h-4 w-4 text-brand-500" /> AI explanation
+          <Sparkles className="h-4 w-4 text-brand-500" /> {locale === "so" ? "Sharaxaadda AI" : "AI explanation"}
         </div>
         <div className="flex items-center gap-1 rounded-lg border border-dark-900/10 bg-white p-0.5">
           {(["en", "so"] as const).map((l) => (
@@ -157,7 +140,7 @@ export default function AiShipmentConcierge({ orderReference }: Props) {
 
       {loading && (
         <div className="mt-3 flex items-center gap-2 text-xs text-dark-900/50">
-          <Loader2 className="h-3.5 w-3.5 animate-spin text-brand-500" /> Reading your shipment…
+          <Loader2 className="h-3.5 w-3.5 animate-spin text-brand-500" /> {locale === "so" ? "Xogta ayaa la akhrinayaa…" : "Reading your shipment…"}
         </div>
       )}
 
@@ -165,14 +148,13 @@ export default function AiShipmentConcierge({ orderReference }: Props) {
         <div className="mt-3 flex items-start gap-2 text-xs text-dark-900/60">
           <AlertTriangle className="mt-0.5 h-3.5 w-3.5 text-amber-500" />
           <span>
-            We couldn’t reach the server, so your shipment was never read — this is a connection
-            problem, not a missing parcel. Nothing was guessed.
+            {locale === "so" ? "Xogta shixnadda lama xaqiijin." : "We couldn’t confirm the latest shipment status."}
             <button
               onClick={() => ask(lang)}
               disabled={loading}
               className="ml-1.5 font-semibold text-brand-600 underline disabled:opacity-50"
             >
-              Try again
+              {locale === "so" ? "Isku day mar kale" : "Try again"}
             </button>
           </span>
         </div>
@@ -181,13 +163,13 @@ export default function AiShipmentConcierge({ orderReference }: Props) {
       {failure === "ai" && (
         <div className="mt-3 flex items-start gap-2 text-xs text-dark-900/60">
           <AlertTriangle className="mt-0.5 h-3.5 w-3.5 text-amber-500" />
-          AI is unavailable right now — for urgent questions, contact support below.
+          {locale === "so" ? "AI hadda lama heli karo. La xiriir taageerada." : "AI is unavailable right now — for urgent questions, contact support below."}
         </div>
       )}
 
       {answer && <p className="mt-3 whitespace-pre-wrap text-sm leading-relaxed text-dark-900/80">{answer}</p>}
 
-      <p className="mt-3 text-[10px] text-dark-900/40">AI-generated — verify with support for anything critical.</p>
+      <p className="mt-3 text-[10px] text-dark-900/40">{locale === "so" ? "Jawaabta AI ka xaqiiji kooxda taageerada." : "AI-generated — verify with support for anything critical."}</p>
     </div>
   );
 }

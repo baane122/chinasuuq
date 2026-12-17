@@ -40,6 +40,7 @@ import {
 import { probeImageUrl, uploadProductImage, PRODUCT_IMAGE_BUCKET } from "@/lib/catalog";
 import { useToast } from "@/components/admin/Toast";
 import { cn } from "@/lib/utils";
+import { previewImage, publishedImage } from "./recommendations";
 import AiImageStudio from "@/components/admin/products/AiImageStudio";
 
 /** Same ceiling as `normalizeImages` in lib/catalog.ts — never accept more. */
@@ -76,6 +77,7 @@ function isAcceptableUrl(raw: string): boolean {
 
 export default function ImageManager({
   images,
+  reference,
   onChange,
   productId,
   productTitle,
@@ -84,6 +86,7 @@ export default function ImageManager({
   disabled = false,
 }: {
   images: string[];
+  reference?: string;
   onChange: (next: string[]) => void;
   productId: string | null;
   /** Product name the AI photo prompt is built from ("" while a draft is blank). */
@@ -198,8 +201,7 @@ export default function ImageManager({
         </button>
       </div>
       <p className="mb-3 text-[11px] leading-snug text-dark-900/45 dark:text-neutral-400">
-        This order IS the customer-facing order: image 1 is the cover photo on the shop card.
-        Reorder with the arrows or drag a thumbnail onto another.
+        Your first photo is the cover. Use the arrows or drag thumbnails to reorder them.
       </p>
 
       {/* AI photo — the honest fallback for an expired 1688/Taobao CDN photo. */}
@@ -218,9 +220,21 @@ export default function ImageManager({
         />
       </div>
 
-      {images.length === 0 ? (
+      {!images.length && reference ? (
+        <div className="mb-3 flex flex-wrap items-center gap-3 rounded-xl border border-[var(--admin-border)] p-3">
+          <img src={reference} alt={productTitle} className="h-20 w-20 rounded-lg object-cover" />
+          <div className="min-w-[130px] flex-1">
+            <strong className="text-sm">Reference illustration</strong>
+            <p className="mt-1 text-xs text-[var(--admin-text-muted)]">
+              This example appears on the listing until you add a product photo.
+            </p>
+            {!disabled && <button type="button" className="admin-btn-outline mt-2 text-xs"
+              onClick={() => onChange([publishedImage(reference)])}>Use as cover</button>}
+          </div>
+        </div>
+      ) : images.length === 0 ? (
         <div className="mb-3 flex items-center gap-2 rounded-xl border border-dashed border-dark-900/15 px-4 py-5 text-sm text-dark-900/40 dark:border-white/15 dark:text-neutral-500">
-          <ImageOff className="h-4 w-4" /> No images on this product yet — the shop shows a placeholder.
+          <ImageOff className="h-4 w-4" /> Add a photo to give this listing a cover.
         </div>
       ) : (
         <ul className="mb-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
@@ -245,7 +259,7 @@ export default function ImageManager({
               >
                 <div className="relative">
                   <img
-                    src={url}
+                    src={previewImage(url)}
                     alt={`Image ${i + 1}`}
                     className="h-20 w-full rounded-lg object-cover"
                     onError={(e) => {

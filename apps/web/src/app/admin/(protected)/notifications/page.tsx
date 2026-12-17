@@ -11,23 +11,34 @@
  * fall back to the legacy shape on a missing-column error, so the send lands
  * whichever way this project's database is currently shaped.
  *
- * HONEST BACKEND GAP (documented, no migration written here)
- *  - Sending works: the `notifications` table has an admin INSERT policy
- *    (insert_admin, "is_staff_or_admin").
- *  - A DURABLE sent-history / delete does NOT exist yet: the table has no
- *    column recording WHO sent a message, RLS only lets staff read their OWN
- *    inbox (select_own), and there is no staff DELETE policy. So the list below
- *    is a session-local log of the sends YOU just performed — removing an entry
- *    only clears it from this log, it cannot recall a delivered message. To make
- *    this a real audit trail + recall, the backend needs: (a) a `created_by`
- *    column, (b) a staff SELECT policy over sent rows, and (c) a staff DELETE
- *    policy.
+ * SEND HISTORY AND RECALL ARE REAL (verified 2026-11-13 against pg_policies).
+ * The screen used to keep a session-local array and admit it could not recall
+ * anything. Production now has:
+ *   notifications_select_staff  SELECT  is_staff_or_admin()
+ *   notifications_delete_staff  DELETE  is_staff_or_admin()
+ * so this screen lists what was actually sent and can delete it for real.
+ *
+ * WHAT MAKES A SEND ADDRESSABLE
+ * A broadcast is many rows (one per recipient), so grouping them by `created_at`
+ * would be wrong — each row gets its own timestamp. Every row instead carries a
+ * `data.broadcast_id` (plus the audience label and the attempted/failed counts),
+ * written into the existing `data jsonb` column the mobile inbox ignores. That is
+ * what the panel groups on, so "delete this send" removes exactly the rows that
+ * send created — not a time window that might catch someone else's message.
+ *
+ * WHAT THE MIGRATION ADDS
+ * `created_by` does not exist on every deployment. When present it records the
+ * author (DEFAULT auth.uid(), so it cannot be spoofed from the browser) and the
+ * panel can say who sent a message; when absent the panel still lists and deletes
+ * staff-visible rows, it just cannot attribute them. See
+ * supabase/migrations/202611130001_notification_send_provenance.sql.
  */
 
 import { useCallback, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
+import { useLoaderEffect } from "@/lib/useLoaderEffect";
 import { cn } from "@/lib/utils";
-import { isMissingColumnError, sanitizeOrFilter } from "@/lib/admin/supabase-data";
+import { adminErrorMessage, isMissingColumnError, sanitizeOrFilter } from "@/lib/admin/supabase-data";
 import type { LucideIcon } from "lucide-react";
 
 /**
@@ -47,6 +58,7 @@ type NotificationInsertRow = {
   type: string;
   read: boolean;
   created_at: string;
+  data?: { broadcast_id: string; audience: string; attempted: number };
 };
 import {
   PageHeader,
@@ -69,6 +81,7 @@ import {
   Check,
   KeyRound,
   AlertTriangle,
+  RefreshCw,
 } from "lucide-react";
 
 type Audience = "all" | "customer" | "id";
@@ -96,23 +109,35 @@ const TYPES: { value: string; label: string }[] = [
  */
 const RECIPIENT_READ_CAP = 5000;
 
+/**
+ * How many notification rows one history read pulls. Each row is one delivered
+ * copy, so this is a real ceiling on what the panel can show — a send that
+ * reached more recipients than this would be counted short. It is stated in the
+ * UI when hit rather than silently truncating a count.
+ */
+const HISTORY_READ_CAP = 2000;
+
 interface CustomerHit {
   id: string;
   full_name: string | null;
   email: string | null;
 }
 
+/** One broadcast, reconstructed from the rows it actually wrote. */
 interface SentLog {
+  /** `data.broadcast_id` written into every row — the recall key. */
   id: string;
   at: string;
   title: string;
   body: string;
   type: string;
   audience: string;
+  /** Rows that exist in the table right now, not the number claimed at send time. */
   delivered: number;
-  failed: number;
-  /** Non-null when the recipient read was capped — the log row must keep saying so. */
-  cappedNote: string | null;
+  /** Author recorded by `created_by`; null when the column is absent or the writer had no JWT. */
+  sentBy: string | null;
+  /** True for broadcasts written before broadcast_id existed (grouped by timestamp). */
+  legacy: boolean;
 }
 
 export default function NotificationsComposerPage() {
@@ -131,6 +156,14 @@ export default function NotificationsComposerPage() {
 
   const [sending, setSending] = useState(false);
   const [log, setLog] = useState<SentLog[]>([]);
+  /** True while the history is being re-read; the panel must not show "No sends
+   *  yet" until a read has actually answered. */
+  const [logLoading, setLogLoading] = useState(true);
+  /** Non-null when the history read FAILED — "empty" and "unreadable" are
+   *  different statements about the same blank panel. */
+  const [logError, setLogError] = useState<string | null>(null);
+  const [logRefreshKey, setLogRefreshKey] = useState(0);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   // Set when "All customers" could not enumerate the whole audience (read cap),
   // so the send is reported as partial instead of looking complete.
   const [capNotice, setCapNotice] = useState<string | null>(null);
@@ -141,6 +174,137 @@ export default function NotificationsComposerPage() {
     (audience === "all" ||
       (audience === "customer" && !!selectedCustomer) ||
       (audience === "id" && profileId.trim().length > 0));
+
+  /**
+   * Rebuild the send history from the rows themselves.
+   *
+   * A broadcast is N rows sharing `data.broadcast_id`; rows written before that
+   * key existed (or by a writer that omits `data`) fall back to grouping on
+   * `created_at`, and are flagged `legacy` so the panel can admit the grouping is
+   * a time window rather than a real batch identity.
+   *
+   * The count shown is rows that exist NOW — not the tally the send reported. If
+   * someone deleted half a broadcast, the panel must show what is left.
+   */
+  const loadHistory = useCallback(async () => {
+    setLogLoading(true);
+    setLogError(null);
+    try {
+      // `created_by` only exists once the provenance migration has run. A
+      // database without it must still list and recall sends, so the author
+      // column is optional: a missing-column error retries without it rather
+      // than turning a working history into a failed read.
+      const base = "id, title, body, type, created_at, data";
+      // The two selects infer different row shapes, so the result is widened to
+      // the fields both can supply; `created_by` is read as optional.
+      let res: { data: unknown[] | null; error: { code?: string; message?: string } | null } =
+        await supabase
+          .from("notifications")
+          .select(`${base}, created_by`)
+          .order("created_at", { ascending: false })
+          .limit(HISTORY_READ_CAP);
+      if (res.error && isMissingColumnError(res.error)) {
+        res = await supabase
+          .from("notifications")
+          .select(base)
+          .order("created_at", { ascending: false })
+          .limit(HISTORY_READ_CAP);
+      }
+      if (res.error) throw res.error;
+      const data = res.data;
+
+      const rows = (data ?? []) as unknown as {
+        id: string;
+        title: string | null;
+        body: string | null;
+        type: string | null;
+        created_at: string;
+        created_by?: string | null;
+        data: { broadcast_id?: string; audience?: string; attempted?: number } | null;
+      }[];
+
+      const groups = new Map<string, SentLog>();
+      for (const row of rows) {
+        const meta = row.data ?? {};
+        const key = meta.broadcast_id ?? `legacy:${row.created_at}`;
+        const existing = groups.get(key);
+        if (existing) {
+          existing.delivered += 1;
+          continue;
+        }
+        groups.set(key, {
+          id: key,
+          at: row.created_at,
+          title: row.title ?? "",
+          body: row.body ?? "",
+          type: row.type ?? "system",
+          audience: meta.audience ?? (meta.broadcast_id ? "—" : "Unknown audience"),
+          delivered: 1,
+          sentBy: row.created_by ?? null,
+          legacy: !meta.broadcast_id,
+        });
+      }
+
+      setLog([...groups.values()]);
+    } catch (e) {
+      setLog([]);
+      setLogError(adminErrorMessage(e, "Could not read the sent history"));
+    } finally {
+      setLogLoading(false);
+    }
+  }, []);
+
+  useLoaderEffect(() => loadHistory(), [loadHistory, logRefreshKey]);
+
+  /**
+   * Recall one broadcast. Deletes by `broadcast_id` so the exact rows that send
+   * wrote are the rows that go — never a time window that could take someone
+   * else's message with it. A legacy group has no id to match on, so it is
+   * deleted by its exact timestamp instead, and the confirm copy says so.
+   *
+   * `.select("id")` is what makes the result trustworthy: a delete that matched
+   * zero rows is not a recall, and a refused delete must not disappear from the
+   * list as though it worked.
+   */
+  const handleDelete = useCallback(
+    async (entry: SentLog) => {
+      const appliesTo =
+        entry.delivered === 1 ? "1 customer" : `${entry.delivered} customers`;
+      const confirmed = window.confirm(
+        entry.legacy
+          ? `Delete this message from ${appliesTo}?\n\nThis entry has no batch id (it was sent before sends were grouped), so it is matched by its exact timestamp. The message disappears from those customers' inboxes. This cannot be undone.`
+          : `Recall this message from ${appliesTo}?\n\nThe message disappears from those customers' inboxes. This cannot be undone.`
+      );
+      if (!confirmed) return;
+
+      setDeletingId(entry.id);
+      try {
+        const query = supabase.from("notifications").delete();
+        const scoped = entry.legacy
+          ? query.eq("created_at", entry.at)
+          : query.eq("data->>broadcast_id", entry.id);
+        const { data, error } = await scoped.select("id");
+        if (error) throw error;
+
+        const removed = data?.length ?? 0;
+        if (removed === 0) {
+          // Zero rows means RLS refused it or the rows are already gone — either
+          // way nothing was recalled, and saying "deleted" would be a lie.
+          toastError("Nothing was deleted — the server removed no rows. Reload and check.");
+          return;
+        }
+        success(
+          `Recalled from ${removed} customer${removed === 1 ? "" : "s"}.`
+        );
+        await loadHistory();
+      } catch (e) {
+        toastError(adminErrorMessage(e, "Could not delete that send"));
+      } finally {
+        setDeletingId(null);
+      }
+    },
+    [loadHistory, success, toastError]
+  );
 
   const searchCustomers = useCallback(async () => {
     const q = customerSearch.trim();
@@ -164,7 +328,7 @@ export default function NotificationsComposerPage() {
       // A failed search must not leave the PREVIOUS matches on screen under the
       // new query — staff would send to whoever is still listed.
       setCustomerResults([]);
-      toastError(e instanceof Error ? e.message : "Customer search failed");
+      toastError(adminErrorMessage(e, "Customer search failed"));
     } finally {
       setCustomerSearching(false);
     }
@@ -175,15 +339,20 @@ export default function NotificationsComposerPage() {
    * the mobile inbox reads and falling back to the legacy migration shape.
    */
   /* Row builders — preferring the live column shape the mobile inbox reads,
-   * with a legacy fallback for schemas the migrations don't carry. */
+   * with a legacy fallback for schemas the migrations don't carry.
+   *
+   * The live row carries `data.broadcast_id` so this send is recallable as one
+   * unit later. The mobile inbox selects explicit columns and never reads
+   * `data`, so this is invisible to customers. */
   const buildLiveRow = useCallback(
-    (recipientId: string) => ({
+    (recipientId: string, broadcastId: string, audienceLabel: string, attempted: number) => ({
       user_id: recipientId,
       title: title.trim(),
       body: body.trim(),
       type,
       read: false,
       created_at: new Date().toISOString(),
+      data: { broadcast_id: broadcastId, audience: audienceLabel, attempted },
     }),
     [title, body, type]
   );
@@ -257,7 +426,7 @@ export default function NotificationsComposerPage() {
       }
     } catch (e) {
       setSending(false);
-      toastError(e instanceof Error ? e.message : "Couldn't resolve recipients.");
+      toastError(adminErrorMessage(e, "Couldn't resolve recipients."));
       return;
     }
 
@@ -274,6 +443,12 @@ export default function NotificationsComposerPage() {
     let delivered = 0;
     let failed = 0;
     let firstError: string | undefined;
+    // Every row this send writes carries this id, so the history panel can group
+    // the broadcast and recall exactly these rows later.
+    const broadcastId =
+      typeof crypto !== "undefined" && "randomUUID" in crypto
+        ? crypto.randomUUID()
+        : `b-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
     // Resolved from the first batch: "live" columns, or "legacy" if the live
     // schema is missing one this project's migrations don't carry.
     let shape: "live" | "legacy" = "live";
@@ -285,7 +460,7 @@ export default function NotificationsComposerPage() {
         // overload doesn't have to widen a live|legacy union it can't check.
         let rows: NotificationInsertRow[] =
           shape === "live"
-            ? chunk.map(buildLiveRow)
+            ? chunk.map((id) => buildLiveRow(id, broadcastId, audienceLabel, recipients.length))
             : (chunk.map(buildLegacyRow) as unknown as NotificationInsertRow[]);
         let res = await supabase.from("notifications").insert(rows).select("id");
 
@@ -304,8 +479,7 @@ export default function NotificationsComposerPage() {
           // single bad recipient can't hide the other 199, counting each honestly.
           const perRow = await Promise.all(
             rows.map((row) => supabase.from("notifications").insert(row).select("id"))
-          );
-          for (const r of perRow) {
+          );          for (const r of perRow) {
             if (r.error) {
               failed++;
               if (!firstError) firstError = r.error.message;
@@ -326,32 +500,17 @@ export default function NotificationsComposerPage() {
       // escape the whole function, leaving the send button spinning forever with
       // no result either way. Count everything we did not account for as failed
       // — an unverified write is never a delivered one.
-      if (!firstError) firstError = e instanceof Error ? e.message : "The send request never completed.";
+      if (!firstError) firstError = adminErrorMessage(e, "The send request never completed.");
       const unaccounted = recipients.length - delivered - failed;
       if (unaccounted > 0) failed += unaccounted;
     } finally {
       setSending(false);
     }
 
-    if (delivered > 0) {
-      setLog((prev) => [
-        {
-          id:
-            typeof crypto !== "undefined" && "randomUUID" in crypto
-              ? crypto.randomUUID()
-              : String(Date.now() + Math.random()),
-          at: new Date().toISOString(),
-          title: title.trim(),
-          body: body.trim(),
-          type,
-          audience: audienceLabel,
-          delivered,
-          failed,
-          cappedNote,
-        },
-        ...prev,
-      ]);
-    }
+    // Re-read from the table rather than pushing a local object: the panel is a
+    // report on rows that exist, so it must show the server's answer (including
+    // any row a policy silently filtered out) instead of our own tally.
+    if (delivered > 0) setLogRefreshKey((k) => k + 1);
 
     if (failed === 0 && !cappedNote) {
       success(`Sent to ${delivered} recipient${delivered === 1 ? "" : "s"}.`);
@@ -375,8 +534,11 @@ export default function NotificationsComposerPage() {
           : "Send refused by the server. The notifications INSERT policy may be missing."
       );
     }
-  }, [canSend, audience, selectedCustomer, profileId, buildLiveRow, buildLegacyRow, title, body, type, success, toastError, info]);
-
+    // title/body/type are deliberately NOT listed: buildLiveRow and buildLegacyRow
+    // are the only readers of them, and their own useCallback deps already change
+    // identity whenever those three change — so this callback is still re-created
+    // correctly, without depending on state it never reads itself.
+  }, [canSend, audience, selectedCustomer, profileId, buildLiveRow, buildLegacyRow, success, toastError, info]);
   const audienceTabs: { value: Audience; label: string; icon: LucideIcon }[] = useMemo(
     () => [
       { value: "all", label: "All customers", icon: Users },
@@ -393,14 +555,15 @@ export default function NotificationsComposerPage() {
         subtitle="Push an in-app message into the customer mobile inbox"
       />
 
-      {/* Honest scope note */}
+      {/* Scope note — what this screen can and cannot do */}
       <div className="flex items-start gap-3 rounded-xl border border-info/25 bg-info/5 px-4 py-3 text-sm text-info dark:border-info/30 dark:bg-info/10">
         <Info className="mt-0.5 h-4 w-4 shrink-0" />
         <p className="leading-relaxed">
-          Delivery channel is <strong>in-app</strong> (the mobile inbox). The send log below is
-          session-local: the notifications table has no <code>created_by</code> column and staff
-          can’t read or delete others’ rows under current RLS, so entries can’t be recalled from
-          here. See the file header for the backend grants a durable audit trail needs.
+          Delivery channel is <strong>in-app</strong> (the mobile inbox). The send history below is
+          read from the <code>notifications</code> table and deleting an entry removes it from those
+          customers&apos; inboxes for real. It shows every notification row, not only the ones sent from
+          this screen, and is capped at the {HISTORY_READ_CAP} newest rows — a very large broadcast can
+          push older sends out of view.
         </p>
       </div>
 
@@ -555,17 +718,56 @@ export default function NotificationsComposerPage() {
           </div>
         </SectionCard>
 
-        {/* Session send log */}
+        {/* Send history — read from the table, recallable for real */}
         <SectionCard
-          title="Sent this session"
-          subtitle="Local log of the sends you just performed — not a durable server audit trail"
+          title="Send history"
+          subtitle="Read from the notifications table, newest first. Deleting a row here removes the message from that customer's inbox."
+          actions={
+            <button
+              onClick={() => setLogRefreshKey((k) => k + 1)}
+              disabled={logLoading}
+              className="admin-btn-outline h-8 px-3 text-xs"
+              title="Re-read the sent history"
+            >
+              {logLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+              Refresh
+            </button>
+          }
         >
-          {log.length === 0 ? (
+          {logLoading && log.length === 0 ? (
+            <div className="space-y-2">
+              {Array.from({ length: 3 }).map((_, i) => (
+                <div
+                  key={i}
+                  className="h-20 animate-pulse rounded-xl bg-dark-900/[0.04] dark:bg-white/[0.06]"
+                />
+              ))}
+            </div>
+          ) : logError ? (
+            // A failed read must never wear the empty state's clothes: "no sends
+            // yet" would tell staff their broadcasts never happened.
+            <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-3 text-sm text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">
+              <p className="flex items-start gap-2 font-semibold">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                The sent history could not be read
+              </p>
+              <p className="mt-1 pl-6 font-mono text-[11px] leading-relaxed">{logError}</p>
+              <p className="mt-1 pl-6 text-[11px] leading-relaxed">
+                This is a failed read, not an empty history — messages may exist.
+              </p>
+              <button
+                onClick={() => setLogRefreshKey((k) => k + 1)}
+                className="admin-btn-outline mt-2 ml-6 h-8 px-3 text-xs"
+              >
+                <RefreshCw className="h-3.5 w-3.5" /> Retry
+              </button>
+            </div>
+          ) : log.length === 0 ? (
             <EmptyState
               image={EMPTY_IMAGES.generic}
               compact
-              title="No sends yet"
-              subtitle="Messages you deliver in this session appear here so you can review or clear them from the log."
+              title="No notifications sent yet"
+              subtitle="Every message delivered from this screen appears here, newest first, and can be recalled."
             />
           ) : (
             <div className="space-y-3">
@@ -580,12 +782,17 @@ export default function NotificationsComposerPage() {
                       <p className="mt-0.5 line-clamp-2 text-xs text-dark-900/55 dark:text-neutral-400">{entry.body}</p>
                     </div>
                     <button
-                      onClick={() => setLog((prev) => prev.filter((l) => l.id !== entry.id))}
-                      className="shrink-0 rounded-lg p-1.5 text-dark-900/40 transition hover:bg-rose-50 hover:text-rose-600 dark:text-neutral-500 dark:hover:bg-rose-500/10"
-                      title="Remove from this log (does not recall the message)"
-                      aria-label="Remove from log"
+                      onClick={() => void handleDelete(entry)}
+                      disabled={deletingId === entry.id}
+                      className="shrink-0 rounded-lg p-1.5 text-dark-900/40 transition hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50 dark:text-neutral-500 dark:hover:bg-rose-500/10"
+                      title="Delete this message from the customers' inboxes"
+                      aria-label="Delete this notification"
                     >
-                      <Trash2 className="h-4 w-4" />
+                      {deletingId === entry.id ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <Trash2 className="h-4 w-4" />
+                      )}
                     </button>
                   </div>
                   <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-dark-900/50 dark:text-neutral-500">
@@ -593,15 +800,15 @@ export default function NotificationsComposerPage() {
                       {entry.audience}
                     </span>
                     <span>· {new Date(entry.at).toLocaleString()}</span>
-                    <span className={cn(entry.failed > 0 ? "text-rose-600 dark:text-rose-400" : "text-emerald-600 dark:text-emerald-400", "font-semibold")}>
-                      · {entry.delivered} delivered{entry.failed > 0 ? `, ${entry.failed} failed` : ""}
+                    <span>· {entry.sentBy ? `sent by ${entry.sentBy.slice(0, 8)}…` : "sent by system"}</span>
+                    <span className="font-semibold">
+                      · {entry.delivered} {entry.delivered === 1 ? "copy" : "copies"} in the inbox
                     </span>
-                    {/* A capped broadcast must stay marked as partial in the log,
-                        so re-reading it tomorrow can't recall it as "everyone". */}
-                    {entry.cappedNote && (
-                      <span className="flex w-full items-start gap-1.5 rounded-lg bg-amber-50 px-2 py-1 font-semibold text-amber-700 dark:bg-amber-500/10 dark:text-amber-400">
-                        <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
-                        {entry.cappedNote}
+                    {entry.legacy && (
+                      <span className="flex w-full items-start gap-1.5 rounded-lg bg-slate-100 px-2 py-1 text-slate-600 dark:bg-white/5 dark:text-neutral-400">
+                        <Info className="mt-0.5 h-3 w-3 shrink-0" />
+                        Sent before sends were grouped by batch — this entry is one timestamp, not a
+                        verified broadcast, so its count is a time-window match.
                       </span>
                     )}
                   </div>

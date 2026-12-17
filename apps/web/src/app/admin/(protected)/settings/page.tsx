@@ -1,14 +1,15 @@
 "use client";
 
 import { useLoaderEffect } from "@/lib/useLoaderEffect";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
+import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 import { cn } from "@/lib/utils";
 import { Loader2, Save, RefreshCw, CheckCircle2, AlertCircle } from "lucide-react";
 import { z } from "zod";
 import { AiSettingsTab } from "@/components/admin/AiSettingsTab";
 import { PageHeader, SectionCard, Field } from "@/components/admin/ui";
-import { saveExchangeRate } from "@/lib/admin/supabase-data";
+import { adminErrorMessage, saveExchangeRate } from "@/lib/admin/supabase-data";
 import {
   DEFAULT_CNY_PER_USD,
   DEFAULT_SOS_PER_USD,
@@ -29,7 +30,7 @@ const exchangeRateSchema = z.object({
   cny_per_usd: z
     .number()
     .positive("Enter how many CNY make 1 USD")
-    .refine((v) => normalizeCnyPerUsd(v) !== null, "Must be between 2 and 20 CNY per 1 USD (today 6.66)"),
+    .refine((v) => normalizeCnyPerUsd(v) !== null, "Must be between 2 and 20 CNY per 1 USD"),
 });
 
 type ExchangeRateData = z.infer<typeof exchangeRateSchema>;
@@ -43,6 +44,7 @@ const shippingMethods = [
 export default function SettingsPage() {
   const [activeTab, setActiveTab] = useState<string>("General");
   const [isSaving, setIsSaving] = useState(false);
+  const feedback = useRef<HTMLDivElement>(null);
   const [saveMessage, setSaveMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
   // General settings
@@ -50,6 +52,10 @@ export default function SettingsPage() {
   const [supportEmail, setSupportEmail] = useState("support@chinasuuq.com");
   const [whatsappNumber, setWhatsappNumber] = useState("+86 152 7707 4143");
   const [defaultLanguage, setDefaultLanguage] = useState("en");
+  // The four keys above used to be hardcoded: the tab never read `settings`, so
+  // it always showed (and then re-saved) the defaults over whatever was stored.
+  const [isLoadingGeneral, setIsLoadingGeneral] = useState(true);
+  const [generalError, setGeneralError] = useState<string | null>(null);
 
   // The one editable rate (CNY per 1 USD) plus the SOS row read for display.
   // Only `exchangeRates` is ever written back.
@@ -58,10 +64,16 @@ export default function SettingsPage() {
   });
   const [sosPerUsd, setSosPerUsd] = useState(DEFAULT_SOS_PER_USD);
   const [rateErrors, setRateErrors] = useState<Partial<Record<keyof ExchangeRateData, string>>>({});
-  const [isLoadingRates, setIsLoadingRates] = useState(false);
+  const [isLoadingRates, setIsLoadingRates] = useState(true);
+  // False when no live CNY→USD row was read (unreachable table, or only an
+  // implausible row) — the number on screen is a default, not the stored rate.
+  const [rateFromLiveRow, setRateFromLiveRow] = useState(true);
 
   // Shipping settings
   const [methods, setMethods] = useState(shippingMethods);
+  const [isLoadingShipping, setIsLoadingShipping] = useState(true);
+  const latestShipping = useRef(0);
+  const [shippingError, setShippingError] = useState<string | null>(null);
 
   // Staff — there is no `staff` table: staff is staff_profiles joined to
   // profiles. profiles has no email column, so this list cannot show one.
@@ -141,16 +153,25 @@ export default function SettingsPage() {
     }
     setIsUpdatingPassword(true);
     setSaveMessage(null);
-    const { error } = await supabase.auth.updateUser({ password: newPassword });
-    setIsUpdatingPassword(false);
-    if (error) {
-      setSaveMessage({ type: "error", text: `Password update failed: ${error.message}` });
-    } else {
+    try {
+      const { error } = await supabase.auth.updateUser({ password: newPassword });
+      if (error) throw error;
       setNewPassword("");
       setConfirmPassword("");
       setSaveMessage({ type: "success", text: "Admin password updated successfully." });
+    } catch (err) {
+      setSaveMessage({ type: "error", text: adminErrorMessage(err, "Password update failed. Please retry.") });
+    } finally {
+      setIsUpdatingPassword(false);
     }
   };
+
+  useEffect(() => {
+    if (saveMessage) feedback.current?.scrollIntoView({ block: "nearest" });
+    if (saveMessage?.type !== "success") return;
+    const timer = setTimeout(() => setSaveMessage(null), 5000);
+    return () => clearTimeout(timer);
+  }, [saveMessage]);
 
   // Deep link from /admin/rates ("?tab=currency"). location.search is read on the
   // client instead of useSearchParams so the static prerender of this route does
@@ -174,8 +195,39 @@ export default function SettingsPage() {
       const fx = await getFxRates();
       setExchangeRates({ cny_per_usd: fx.cnyPerUsd });
       setSosPerUsd(fx.sosPerUsd);
+      // A default/last-known number is fine to SHOW, never to present as the
+      // stored rate: without this the tab displays 6.66 as if it were live and
+      // the operator can save it back, overwriting a real row with a guess.
+      setRateFromLiveRow(fx.fromLiveRow);
     } finally {
       setIsLoadingRates(false);
+    }
+  };
+
+  const fetchGeneral = async () => {
+    setIsLoadingGeneral(true);
+    setGeneralError(null);
+    try {
+      const { data, error } = await supabase
+        .from("settings")
+        .select("key, value")
+        .in("key", ["store_name", "support_email", "whatsapp_number", "default_language"]);
+      if (error) {
+        // Say so instead of rendering defaults as if they were the stored values.
+        setGeneralError(adminErrorMessage(error, "Failed to load the general settings."));
+        return;
+      }
+      for (const row of data || []) {
+        const value = typeof row.value === "string" ? row.value : String(row.value ?? "");
+        if (row.key === "store_name" && value) setStoreName(value);
+        if (row.key === "support_email" && value) setSupportEmail(value);
+        if (row.key === "whatsapp_number") setWhatsappNumber(value);
+        if (row.key === "default_language" && value) setDefaultLanguage(value);
+      }
+    } catch (err) {
+      setGeneralError(adminErrorMessage(err, "Failed to load the general settings."));
+    } finally {
+      setIsLoadingGeneral(false);
     }
   };
 
@@ -197,7 +249,7 @@ export default function SettingsPage() {
         setStaffList((data as unknown as typeof staffList) || []);
       }
     } catch (err) {
-      setStaffError(err instanceof Error ? err.message : "Failed to load staff members.");
+      setStaffError(adminErrorMessage(err, "Failed to load staff members."));
       setStaffList([]);
     } finally {
       setIsLoadingStaff(false);
@@ -205,13 +257,33 @@ export default function SettingsPage() {
   };
 
   const handleSaveGeneral = async () => {
+    /* Refuse to write until the stored values have actually been read.
+     *
+     * The four inputs are seeded with built-in defaults and only overwritten when
+     * the `settings` read comes back. Allowing Save during that window (or after
+     * the read failed) writes ChinaSuuq/support@chinasuuq.com/the default number
+     * over whatever the operator had stored — an upsert cannot tell "unchanged"
+     * from "not loaded yet". `generalError` already warns in that case; this stops
+     * the click as well, because a warning above a live Save button is not a fix. */
+    if (isLoadingGeneral) return;
+    if (generalError) {
+      setSaveMessage({
+        type: "error",
+        text: "Refusing to save: the stored settings could not be read, so saving would overwrite them with defaults.",
+      });
+      return;
+    }
+    if (!storeName.trim() || !z.string().email().safeParse(supportEmail.trim()).success) {
+      setSaveMessage({ type: "error", text: "Enter a store name and a valid support email." });
+      return;
+    }
     setIsSaving(true);
     setSaveMessage(null);
     try {
       const settings = [
-        { key: "store_name", value: storeName },
-        { key: "support_email", value: supportEmail },
-        { key: "whatsapp_number", value: whatsappNumber },
+        { key: "store_name", value: storeName.trim() },
+        { key: "support_email", value: supportEmail.trim() },
+        { key: "whatsapp_number", value: whatsappNumber.trim() },
         { key: "default_language", value: defaultLanguage },
       ];
 
@@ -223,18 +295,23 @@ export default function SettingsPage() {
           supabase
             .from("settings")
             .upsert({ key, value }, { onConflict: "key" })
-            .then(({ error }) => {
+            .select("key")
+            .then(({ data, error }) => {
               if (error) throw error;
+              // An upsert that hits an existing row and is refused by RLS answers
+              // 204/0 rows with no error, so the row must come back to count.
+              if (!data || data.length === 0) {
+                throw new Error(`"${key}" was not saved — your role cannot write settings.`);
+              }
             })
         )
       );
 
       setSaveMessage({ type: "success", text: "General settings saved successfully" });
     } catch (err) {
-      setSaveMessage({ type: "error", text: err instanceof Error ? err.message : "Failed to save" });
+      setSaveMessage({ type: "error", text: adminErrorMessage(err, "Failed to save") });
     } finally {
       setIsSaving(false);
-      setTimeout(() => setSaveMessage(null), 3000);
     }
   };
 
@@ -269,12 +346,12 @@ export default function SettingsPage() {
       if (!saved.ok) throw new Error(saved.error || "Failed to save exchange rate");
 
       invalidateFx();
+      setRateFromLiveRow(true);
       setSaveMessage({ type: "success", text: "Rate updated — every screen now uses it" });
     } catch (err) {
-      setSaveMessage({ type: "error", text: err instanceof Error ? err.message : "Failed to save" });
+      setSaveMessage({ type: "error", text: adminErrorMessage(err, "Failed to save") });
     } finally {
       setIsSaving(false);
-      setTimeout(() => setSaveMessage(null), 3000);
     }
   };
 
@@ -282,32 +359,39 @@ export default function SettingsPage() {
   // General & Currency tabs (key "shipping_methods"), so a save survives a
   // reload instead of resetting to the defaults baked into the file.
   const fetchShipping = async () => {
+    const request = ++latestShipping.current;
+    setIsLoadingShipping(true);
+    setShippingError(null);
     try {
       const { data, error } = await supabase
         .from("settings")
         .select("value")
         .eq("key", "shipping_methods")
         .maybeSingle();
-      if (error || !data?.value) return; // first run: no row yet, keep defaults
-      const parsed = typeof data.value === "string" ? JSON.parse(data.value) : data.value;
-      if (Array.isArray(parsed)) {
-        setMethods((prev) =>
-          prev.map((m) => {
-            const saved = parsed.find(
-              (s: { id?: string; baseRate?: unknown; estimatedDays?: unknown }) => s?.id === m.id
-            );
-            return saved
-              ? {
-                  ...m,
-                  baseRate: Number(saved.baseRate) || m.baseRate,
-                  estimatedDays: saved.estimatedDays ?? m.estimatedDays,
-                }
-              : m;
-          })
-        );
+      if (request !== latestShipping.current) return;
+      if (error) throw error;
+      if (!data) {
+        setMethods(shippingMethods);
+        return;
       }
-    } catch {
-      // Malformed stored value — leave the defaults untouched.
+      const stored = typeof data.value === "string" ? JSON.parse(data.value) : data.value;
+      const parsed = z.array(z.object({
+        id: z.string(),
+        baseRate: z.union([z.number(), z.string().trim().min(1)]).pipe(z.coerce.number().finite().nonnegative()),
+        estimatedDays: z.string().trim().min(1),
+      }).passthrough()).safeParse(stored);
+      if (!parsed.success || parsed.data.some(row => !shippingMethods.some(method => method.id === row.id))) {
+        throw new Error("Check the stored shipping methods before changing rates.");
+      }
+      setMethods(shippingMethods.map(method => {
+        const saved = parsed.data.find(row => row.id === method.id);
+        return saved ? { ...saved, ...method, baseRate: saved.baseRate, estimatedDays: saved.estimatedDays } : method;
+      }));
+    } catch (err) {
+      if (request !== latestShipping.current) return;
+      setShippingError(adminErrorMessage(err, "Could not load the stored shipping methods."));
+    } finally {
+      if (request === latestShipping.current) setIsLoadingShipping(false);
     }
   };
 
@@ -317,28 +401,38 @@ export default function SettingsPage() {
    * effects fire post-render, and any future call outside an effect would have
    * thrown ReferenceError. */
   useLoaderEffect(() => {
+    if (activeTab === "General") return fetchGeneral();
     if (activeTab === "Currency") return fetchExchangeRate();
     if (activeTab === "Staff") return fetchStaff();
     if (activeTab === "Shipping") return fetchShipping();
   }, [activeTab]);
 
   const handleSaveShipping = async () => {
+    if (isLoadingShipping || shippingError || isSaving) return;
+    const invalid = methods.find(m => !Number.isFinite(m.baseRate) || m.baseRate < 0 || !m.estimatedDays.trim());
+    if (invalid) {
+      setSaveMessage({ type: "error", text: "Enter a non-negative rate and delivery estimate for " + invalid.label + "." });
+      return;
+    }
     setIsSaving(true);
     setSaveMessage(null);
     try {
-      const { error } = await supabase
+      const { data: saved, error } = await supabase
         .from("settings")
         .upsert(
           { key: "shipping_methods", value: JSON.stringify(methods) },
           { onConflict: "key" }
-        );
+        )
+        .select("key");
       if (error) throw error;
+      if (!saved || saved.length === 0) {
+        throw new Error("Shipping methods were not saved — your role cannot write settings.");
+      }
       setSaveMessage({ type: "success", text: "Shipping methods saved" });
     } catch (err) {
-      setSaveMessage({ type: "error", text: err instanceof Error ? err.message : "Failed to save" });
+      setSaveMessage({ type: "error", text: adminErrorMessage(err, "Failed to save") });
     } finally {
       setIsSaving(false);
-      setTimeout(() => setSaveMessage(null), 3000);
     }
   };
 
@@ -364,11 +458,10 @@ export default function SettingsPage() {
     } catch (err) {
       setSaveMessage({
         type: "error",
-        text: err instanceof Error ? err.message : "Failed to fetch live rates",
+        text: adminErrorMessage(err, "Failed to fetch live rates"),
       });
     } finally {
       setIsLoadingRates(false);
-      setTimeout(() => setSaveMessage(null), 3000);
     }
   };
 
@@ -377,17 +470,20 @@ export default function SettingsPage() {
       <PageHeader title="Settings" subtitle="Platform configuration and preferences" />
 
       {/* Tabs */}
-      <div className="flex flex-wrap items-center gap-1 rounded-full bg-dark-50 p-1.5">
+      <div className="admin-segment flex-wrap" role="group" aria-label="Settings sections">
         {tabs.map((tab) => (
           <button
             key={tab}
-            onClick={() => setActiveTab(tab)}
-            className={cn(
-              "rounded-full px-4 py-2 text-sm font-semibold transition-all",
-              activeTab === tab
-                ? "bg-dark-900 text-white shadow-sm"
-                : "text-dark-900/50 hover:bg-dark-900/5 hover:text-dark-900"
-            )}
+            aria-pressed={activeTab === tab}
+            onClick={() => {
+              if (tab === activeTab) return;
+              setActiveTab(tab);
+              setSaveMessage(null);
+              const url = new URL(window.location.href);
+              if (tab === "General") url.searchParams.delete("tab");
+              else url.searchParams.set("tab", tab.toLowerCase());
+              window.history.replaceState(null, "", url);
+            }}
           >
             {tab}
           </button>
@@ -396,7 +492,7 @@ export default function SettingsPage() {
 
       {/* Save message */}
       {saveMessage && (
-        <div
+        <div ref={feedback} role={saveMessage.type === "error" ? "alert" : "status"}
           className={cn(
             "flex items-center gap-2.5 rounded-xl border px-4 py-3 text-sm font-medium",
             saveMessage.type === "success"
@@ -420,7 +516,14 @@ export default function SettingsPage() {
           subtitle="Store identity and contact details"
           bodyClassName="space-y-6"
         >
-          <div className="grid gap-x-5 gap-y-1 sm:grid-cols-2">
+          {generalError && (
+            <div className="flex items-start gap-2 rounded-xl border border-error/25 bg-error/5 px-4 py-3 text-sm text-dark-900/70">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-error" />
+              <span>{generalError} Reload settings before saving.</span>
+              <button className="admin-btn-outline shrink-0" onClick={fetchGeneral}>Retry</button>
+            </div>
+          )}
+          <fieldset disabled={isLoadingGeneral || !!generalError || isSaving} className="grid min-w-0 gap-x-5 gap-y-1 sm:grid-cols-2">
             <Field label="Store Name">
               <input
                 type="text"
@@ -456,16 +559,27 @@ export default function SettingsPage() {
                 <option value="zh">Chinese</option>
               </select>
             </Field>
-          </div>
+          </fieldset>
 
           <div className="flex justify-end border-t border-dark-900/[0.06] pt-4">
             <button
               onClick={handleSaveGeneral}
-              disabled={isSaving}
+              disabled={isSaving || isLoadingGeneral || !!generalError}
+              title={
+                generalError
+                  ? "The stored settings could not be read — fix that first or a save would overwrite them with defaults"
+                  : isLoadingGeneral
+                    ? "Reading the stored settings…"
+                    : undefined
+              }
               className="admin-btn-primary"
             >
-              {isSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-              Save Changes
+              {isSaving || isLoadingGeneral ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Save className="h-4 w-4" />
+              )}
+              {isLoadingGeneral ? "Loading…" : "Save Changes"}
             </button>
           </div>
         </SectionCard>
@@ -480,7 +594,7 @@ export default function SettingsPage() {
           actions={
             <button
               onClick={handleRefreshRate}
-              disabled={isLoadingRates}
+              disabled={isLoadingRates || isSaving}
               className="admin-btn-outline h-9"
             >
               <RefreshCw className={cn("h-4 w-4", isLoadingRates && "animate-spin")} />
@@ -488,6 +602,15 @@ export default function SettingsPage() {
             </button>
           }
         >
+          {!rateFromLiveRow && (
+            <div className="flex items-start gap-2 rounded-xl border border-warning/30 bg-warning/5 px-4 py-3 text-sm text-dark-900/70">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
+              <span>
+                The live CNY→USD rate could not be read, so the number below is the last known
+                or offline default — not what the app is pricing with. Verify before saving.
+              </span>
+            </div>
+          )}
           <div className="max-w-sm">
             <Field
               label="CNY per 1 USD — how many ¥ make $1"
@@ -498,6 +621,9 @@ export default function SettingsPage() {
               <input
                 type="number"
                 step="0.0001"
+                disabled={isLoadingRates || isSaving}
+                aria-label="CNY per 1 USD — how many ¥ make $1"
+                aria-invalid={!!rateErrors.cny_per_usd}
                 value={exchangeRates.cny_per_usd}
                 onChange={(e) => setExchangeRates((prev) => ({ ...prev, cny_per_usd: parseFloat(e.target.value) || 0 }))}
                 className={cn(
@@ -523,24 +649,21 @@ export default function SettingsPage() {
               {derivedReadout(exchangeRates.cny_per_usd, sosPerUsd)}
             </p>
             <p className="mt-2 text-xs text-dark-900/55">
-              Shilling is not an editable rate: checkout shows Somali prices at the fixed{" "}
-              {sosPerUsd} SOS per $1 the database already holds.
+              Checkout uses a separate fixed rate of {sosPerUsd} SOS per $1.
             </p>
           </div>
 
           <div className="rounded-xl border border-warning/20 bg-warning/5 p-4">
             <p className="text-sm text-dark-900/60">
-              <strong className="font-semibold text-dark-900">Note:</strong> the box means{" "}
-              <strong className="font-semibold text-dark-900">how many yuan equal one US dollar</strong>{" "}
-              — today 6.66. Saving replaces the live rate for sourcing, quotes, orders, the customer
-              app and the AI price reader at once. Always verify the readout above before saving.
+              Check the conversion before saving. This rate applies to sourcing, quotes, orders,
+              the customer app and the AI price reader.
             </p>
           </div>
 
           <div className="flex justify-end border-t border-dark-900/[0.06] pt-4">
             <button
               onClick={handleSaveCurrency}
-              disabled={isSaving}
+              disabled={isSaving || isLoadingRates}
               className="admin-btn-primary"
             >
               {isSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
@@ -557,6 +680,13 @@ export default function SettingsPage() {
           subtitle="Base rates applied to orders at checkout"
           bodyClassName="space-y-4"
         >
+          {shippingError && (
+            <div className="flex items-start gap-2 rounded-xl border border-warning/30 bg-warning/5 px-4 py-3 text-sm text-dark-900/70">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
+              <span>{shippingError} Reload rates before saving.</span>
+              <button className="admin-btn-outline shrink-0" onClick={fetchShipping}>Retry</button>
+            </div>
+          )}
           {methods.map((method) => (
             <div
               key={method.id}
@@ -573,26 +703,27 @@ export default function SettingsPage() {
                   </p>
                 </div>
               </div>
-              <div className="flex items-center gap-4">
-                <div className="w-28">
-                  <label className="admin-label">Rate ($/kg)</label>
-                  <input
+              <fieldset disabled={isSaving || isLoadingShipping || !!shippingError} className="grid min-w-0 grid-cols-2 gap-3 sm:max-w-72">
+                <div className="min-w-0">
+                  <label htmlFor={`shipping-rate-${method.id}`} className="admin-label">Rate ($/kg)</label>
+                  <input id={`shipping-rate-${method.id}`}
                     type="number"
-                    step="0.1"
-                    value={method.baseRate}
+                    min="0"
+                    step="0.01"
+                    value={Number.isFinite(method.baseRate) ? method.baseRate : ""}
                     onChange={(e) => {
                       setMethods((prev) =>
                         prev.map((m) =>
-                          m.id === method.id ? { ...m, baseRate: parseFloat(e.target.value) || 0 } : m
+                          m.id === method.id ? { ...m, baseRate: e.target.valueAsNumber } : m
                         )
                       );
                     }}
                     className="admin-input h-9 px-3 text-right"
                   />
                 </div>
-                <div className="w-32">
-                  <label className="admin-label">Est. Days</label>
-                  <input
+                <div className="min-w-0">
+                  <label htmlFor={`shipping-days-${method.id}`} className="admin-label">Est. Days</label>
+                  <input id={`shipping-days-${method.id}`}
                     type="text"
                     value={method.estimatedDays}
                     onChange={(e) => {
@@ -605,19 +736,17 @@ export default function SettingsPage() {
                     className="admin-input h-9 px-3 text-right"
                   />
                 </div>
-              </div>
+              </fieldset>
             </div>
           ))}
 
-          <div className="flex items-center justify-between gap-3 border-t border-dark-900/[0.06] pt-4">
-            <p className="text-[11px] leading-relaxed text-dark-900/45">
-              Saved to the settings table (key <span className="font-mono">shipping_methods</span>) —
-              the same store as General &amp; Currency — so rates survive a reload. Checkout and the
-              quote flow read these base rates.
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-dark-900/[0.06] pt-4">
+            <p className="text-xs leading-relaxed text-dark-900/60">
+              These rates apply to checkout and new quotes.
             </p>
             <button
               onClick={handleSaveShipping}
-              disabled={isSaving}
+              disabled={isSaving || isLoadingShipping || !!shippingError}
               className="admin-btn-primary h-9 shrink-0"
             >
               {isSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
@@ -631,6 +760,7 @@ export default function SettingsPage() {
       {activeTab === "Staff" && (
         <SectionCard
           title="Staff Members"
+          actions={<Link href="/admin/staff/" className="admin-btn-outline">Manage staff</Link>}
           subtitle="Team members with dashboard access"
           bodyClassName="space-y-4"
         >
@@ -651,12 +781,12 @@ export default function SettingsPage() {
           ) : staffList.length === 0 ? (
             <div className="rounded-xl bg-dark-50 p-8 text-center">
               <p className="text-sm text-dark-900/45">
-                No staff members found. Staff can be added through the Supabase dashboard or a future UI.
+                No staff members yet. Open Manage staff to invite a teammate.
               </p>
             </div>
           ) : (
             <div className="overflow-x-auto rounded-xl border border-dark-900/[0.06]">
-              <table className="admin-table w-full">
+              <table data-mobile-rows className="admin-table w-full">
                 <thead>
                   <tr>
                     <th>Name</th>
@@ -667,9 +797,9 @@ export default function SettingsPage() {
                 <tbody>
                   {staffList.map((staff) => (
                     <tr key={staff.id}>
-                      <td className="font-medium">{staff.profiles?.full_name || "—"}</td>
-                      <td className="text-dark-900/60">{staff.department || "—"}</td>
-                      <td>
+                      <td data-label="Name" className="font-medium">{staff.profiles?.full_name || "—"}</td>
+                      <td data-label="Department" className="text-dark-900/60">{staff.department || "—"}</td>
+                      <td data-label="Role">
                         <span className="inline-flex items-center rounded-full bg-brand-50 px-2.5 py-0.5 text-xs font-semibold text-brand-600 capitalize">
                           {staff.role.replace(/_/g, " ")}
                         </span>
@@ -732,7 +862,7 @@ export default function SettingsPage() {
             </div>
 
             <div className="overflow-hidden rounded-2xl border border-dark-900/[0.06]">
-              <table className="admin-table w-full">
+              <table data-mobile-rows className="admin-table w-full">
                 <thead>
                   <tr>
                     <th>Table</th>
@@ -749,8 +879,8 @@ export default function SettingsPage() {
                   ) : (
                     Object.entries(health.counts).map(([label, count]) => (
                       <tr key={label}>
-                        <td className="font-medium text-dark-900">{label}</td>
-                        <td className={cn("font-bold", count === "err" ? "text-error" : "text-dark-900")}>
+                        <td data-label="Table" className="font-medium text-dark-900">{label}</td>
+                        <td data-label="Rows" className={cn("font-bold", count === "err" ? "text-error" : "text-dark-900")}>
                           {count === "err" ? "unavailable" : (count as number).toLocaleString()}
                         </td>
                       </tr>

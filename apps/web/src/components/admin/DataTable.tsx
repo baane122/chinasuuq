@@ -1,6 +1,5 @@
 "use client";
 import { useState, useMemo, useCallback, ReactNode } from "react";
-import { motion, AnimatePresence } from "framer-motion";
 import {
   Search,
   Download,
@@ -9,6 +8,7 @@ import {
   ChevronLeft,
   ChevronRight,
 } from "lucide-react";
+import { downloadCsv, stamp, toCsv } from "@/lib/admin/csv";
 import { cn } from "@/lib/utils";
 import type { Density } from "@/components/admin/useTablePrefs";
 
@@ -18,6 +18,7 @@ export interface Column<T> {
   render?: (row: T, index: number) => ReactNode;
   className?: string;
   sortable?: boolean;
+  sortValue?: (row: T) => string | number;
   hideOnMobile?: boolean;
   /** true = never offered for hiding (e.g. the row's identifying column). */
   fixed?: boolean;
@@ -28,7 +29,7 @@ const PAGE_SIZES = [25, 50, 100] as const;
 
 export function DataTable<T extends { id: string }>({
   columns, data, searchKeys, onRowClick, actions, emptyMessage = "No data found",
-  search, onSearchChange, density = "comfortable", hiddenKeys, toolbar, exportRows,
+  search, hideSearch = false, onSearchChange, density = "comfortable", hiddenKeys, toolbar, exportRows,
 }: {
   columns: Column<T>[];
   data: T[];
@@ -39,6 +40,7 @@ export function DataTable<T extends { id: string }>({
   /** Controlled search: pass both to keep the query in the URL. Omit them and
    *  the table keeps its own local search exactly as it did before. */
   search?: string;
+  hideSearch?: boolean;
   onSearchChange?: (value: string) => void;
   density?: Density;
   hiddenKeys?: Set<string>;
@@ -58,21 +60,17 @@ export function DataTable<T extends { id: string }>({
   const setSearchValue = controlled ? onSearchChange! : setInternalSearch;
 
   const handleSort = useCallback((key: string) => {
-    setSortKey((prev) => {
-      if (prev === key) {
-        setSortDir((d) => (d === "asc" ? "desc" : "asc"));
-        return key;
-      }
-      setSortDir("asc");
-      return key;
-    });
-  }, []);
+    setSortDir(sortKey === key && sortDir === "asc" ? "desc" : "asc");
+    setSortKey(key);
+    setPage(1);
+  }, [sortKey, sortDir]);
 
   const visibleColumns = useMemo(
     () => (hiddenKeys ? columns.filter((c) => c.fixed || !hiddenKeys.has(c.key)) : columns),
     [columns, hiddenKeys]
   );
 
+  const sortValue = visibleColumns.find((col) => col.key === sortKey)?.sortValue;
   const filtered = useMemo(() => {
     let rows = data;
     if (searchValue && searchKeys?.length) {
@@ -86,14 +84,14 @@ export function DataTable<T extends { id: string }>({
     }
     if (sortKey) {
       rows = [...rows].sort((a, b) => {
-        const av = (a as Record<string, unknown>)[sortKey];
-        const bv = (b as Record<string, unknown>)[sortKey];
+        const av = sortValue ? sortValue(a) : (a as Record<string, unknown>)[sortKey];
+        const bv = sortValue ? sortValue(b) : (b as Record<string, unknown>)[sortKey];
         const cmp = typeof av === "number" && typeof bv === "number" ? av - bv : String(av ?? "").localeCompare(String(bv ?? ""));
         return sortDir === "asc" ? cmp : -cmp;
       });
     }
     return rows;
-  }, [data, searchValue, searchKeys, sortKey, sortDir]);
+  }, [data, searchValue, searchKeys, sortKey, sortDir, sortValue]);
 
   /* ─── Pagination ───────────────────────────────────────────────
    * Purely client-side: it slices `filtered` so sorting, column prefs and the
@@ -120,43 +118,39 @@ export function DataTable<T extends { id: string }>({
 
   const handleExport = useCallback(() => {
     if (exportRows) return exportRows();
-    const header = visibleColumns.filter((c) => c.sortable !== false).map((c) => c.label).join(",");
-    const rows = filtered.map((row) =>
-      visibleColumns.filter((c) => c.sortable !== false).map((c) => {
-        const val = (row as Record<string, unknown>)[c.key];
-        return typeof val === "string" ? `"${val.replace(/"/g, '""')}"` : String(val ?? "");
-      }).join(",")
-    );
-    const csv = [header, ...rows].join("\n");
-    const blob = new Blob([csv], { type: "text/csv" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `export-${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    const fields = visibleColumns.filter((column) => column.sortable !== false).map((column) => ({
+      header: column.label,
+      value: (row: T) => (row as Record<string, unknown>)[column.key],
+    }));
+    downloadCsv(`export-${stamp()}`, toCsv(fields, filtered));
   }, [filtered, visibleColumns, exportRows]);
 
   const pad = density === "compact" ? "px-3 py-1.5" : "px-4 py-3";
 
   return (
-    <div className="rounded-2xl border border-dark-900/5 bg-white shadow-sm dark:border-white/[0.08] dark:bg-dark-900">
+    <div className="admin-card desk-table">
       {/* Toolbar */}
-      <div className="flex flex-col gap-3 border-b border-dark-900/5 p-4 dark:border-white/[0.08] sm:flex-row sm:items-center sm:justify-between">
-        <div className="relative max-w-xs flex-1">
-          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-dark-900/30 dark:text-neutral-500" />
+      <div className="flex flex-col gap-3 border-b border-[var(--admin-border)] p-3.5 sm:flex-row sm:items-center sm:justify-between">
+        <div hidden={hideSearch} className="relative max-w-xs flex-1">
+          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--admin-text-faint)]" />
           <input
             value={searchValue}
-            onChange={(e) => setSearchValue(e.target.value)}
-            placeholder="Search..."
-            className="h-10 w-full rounded-xl border border-dark-900/10 bg-dark-50 pl-9 pr-3 text-sm text-dark-900 placeholder:text-dark-900/30 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20 dark:border-white/10 dark:bg-dark-950 dark:text-neutral-100 dark:placeholder:text-neutral-500"
+            aria-label="Search table"
+            onChange={(e) => { setPage(1); setSearchValue(e.target.value); }}
+            placeholder="Search…"
+            className="admin-input pl-10"
           />
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {toolbar}
           {actions}
-          <button onClick={handleExport} className="inline-flex h-10 items-center gap-2 rounded-xl border border-dark-900/10 bg-white px-3 text-sm font-medium text-dark-900/70 transition hover:bg-dark-50 hover:text-dark-900 dark:border-white/10 dark:bg-dark-900 dark:text-neutral-300 dark:hover:bg-white/5 dark:hover:text-neutral-100">
-            <Download className="h-4 w-4" />
+          <button
+            onClick={handleExport}
+            className="admin-btn-outline h-9 px-3 text-[12.5px]"
+            aria-label="Export the filtered rows to CSV"
+            title="Export the filtered rows to CSV"
+          >
+            <Download className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">Export</span>
           </button>
         </div>
@@ -164,63 +158,90 @@ export function DataTable<T extends { id: string }>({
 
       {/* Table */}
       <div className="overflow-x-auto">
-        <table className={cn("w-full text-left text-sm", density === "compact" && "text-[13px]")}>
+        <table data-mobile-rows className={cn("w-full text-left", density === "compact" ? "text-[12.5px]" : "text-[13px]")}>
           <thead>
-            <tr className="border-b border-dark-900/5 bg-dark-50/50 text-xs font-semibold uppercase tracking-wider text-dark-900/40 dark:border-white/[0.08] dark:bg-dark-950/40 dark:text-neutral-500">
-              {visibleColumns.map((col) => (
-                <th
-                  key={col.key}
-                  onClick={() => col.sortable !== false && handleSort(col.key)}
-                  className={cn(
-                    pad,
-                    col.sortable !== false && "cursor-pointer select-none hover:text-dark-900/60 dark:hover:text-neutral-300",
-                    col.className,
-                    col.hideOnMobile && "hidden lg:table-cell"
-                  )}
-                >
-                  <span className="inline-flex items-center gap-1">
-                    {col.label}
-                    {sortKey === col.key && (sortDir === "asc" ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />)}
-                  </span>
-                </th>
-              ))}
+            <tr className="border-b border-[var(--admin-border)] bg-[var(--admin-surface-2)]">
+              {visibleColumns.map((col) => {
+                const sorted = sortKey === col.key;
+                const canSort = col.sortable !== false;
+                return (
+                  <th
+                    key={col.key}
+                    scope="col"
+                    aria-sort={sorted ? (sortDir === "asc" ? "ascending" : "descending") : undefined}
+                    className={cn(
+                      "whitespace-nowrap text-[10.5px] font-bold uppercase tracking-[0.09em] text-[var(--admin-text-faint)]",
+                      pad,
+                      canSort && "cursor-pointer select-none transition-colors hover:text-[var(--admin-text-muted)]",
+                      col.className,
+                      col.hideOnMobile && "hidden lg:table-cell"
+                    )}
+                  >
+                    {canSort ? <button type="button" onClick={() => handleSort(col.key)} className="group inline-flex items-center gap-1 uppercase tracking-[inherit]">
+                      {col.label}
+                      <span
+                        className={cn(
+                          "transition-opacity",
+                          sorted ? "text-brand-500 opacity-100" : "opacity-0 group-hover:opacity-40"
+                        )}
+                      >
+                        {sorted && sortDir === "desc" ? (
+                          <ChevronDown className="h-3 w-3" />
+                        ) : (
+                          <ChevronUp className="h-3 w-3" />
+                        )}
+                      </span>
+                    </button> : col.label}
+                  </th>
+                );
+              })}
             </tr>
           </thead>
-          <tbody className="divide-y divide-dark-900/5 dark:divide-white/[0.08]">
-            <AnimatePresence>
+          <tbody className="divide-y divide-[var(--admin-border)]">
               {paged.map((row, i) => (
-                <motion.tr
+                <tr
                   key={row.id}
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  transition={{ delay: Math.min(i * 0.015, 0.3) }}
-                  onClick={() => onRowClick?.(row)}
+                  onClick={(event) => {
+                    if (!(event.target as Element).closest("button, a, input, select, textarea, label")) onRowClick?.(row);
+                  }}
+                  tabIndex={onRowClick ? 0 : undefined}
+                  onKeyDown={(event) => {
+                    if (event.target === event.currentTarget && event.key === "Enter") onRowClick?.(row);
+                  }}
                   className={cn(
-                    "transition hover:bg-dark-50/50 dark:hover:bg-white/5",
+                    "group/row transition-colors hover:bg-[var(--admin-row-hover)]",
                     onRowClick && "cursor-pointer"
                   )}
                 >
                   {visibleColumns.map((col) => (
-                    <td key={col.key} className={cn(pad, "text-dark-900 dark:text-neutral-100", col.className, col.hideOnMobile && "hidden lg:table-cell")}>
+                    <td data-label={typeof col.label === "string" ? col.label : ""}
+                      key={col.key}
+                      className={cn(
+                        pad,
+                        "align-middle text-[var(--admin-text)]",
+                        col.className,
+                        col.hideOnMobile && "hidden lg:table-cell"
+                      )}
+                    >
                       {col.render ? col.render(row, i) : String((row as Record<string, unknown>)[col.key] ?? "")}
                     </td>
                   ))}
-                </motion.tr>
+                </tr>
               ))}
-            </AnimatePresence>
           </tbody>
         </table>
       </div>
 
       {/* Footer */}
       {total === 0 && (
-        <div className="py-12 text-center text-sm text-dark-900/40 dark:text-neutral-500">{emptyMessage}</div>
+        <div className="py-12 text-center text-[13px] text-[var(--admin-text-faint)]">{emptyMessage}</div>
       )}
       {total > 0 && (
-        <div className="flex flex-col items-center justify-between gap-3 border-t border-dark-900/5 px-4 py-3 text-xs text-dark-900/50 dark:border-white/[0.08] dark:text-neutral-400 sm:flex-row">
+        <div className="flex flex-col items-center justify-between gap-3 border-t border-[var(--admin-border)] bg-[var(--admin-surface-2)]/40 px-4 py-2.5 text-[11.5px] text-[var(--admin-text-muted)] sm:flex-row">
           <div className="flex items-center gap-3">
-            <span className="tabular-nums">
-              Showing {rangeStart}–{rangeEnd} of {total}
+            <span className="admin-num">
+              <span className="font-semibold text-[var(--admin-text)]">{rangeStart}–{rangeEnd}</span> of{" "}
+              <span className="font-semibold text-[var(--admin-text)]">{total}</span>
             </span>
             <label className="flex items-center gap-1.5">
               <span className="hidden sm:inline">Rows</span>
@@ -230,7 +251,7 @@ export function DataTable<T extends { id: string }>({
                   setPageSize(Number(e.target.value));
                   setPage(1);
                 }}
-                className="h-7 rounded-lg border border-dark-900/10 bg-white px-1.5 text-xs font-medium text-dark-900/70 focus:border-brand-500 focus:outline-none dark:border-white/10 dark:bg-dark-950 dark:text-neutral-300"
+                className="admin-num h-7 rounded-lg border border-[var(--admin-border)] bg-[var(--admin-surface)] px-1.5 text-[11.5px] font-semibold text-[var(--admin-text-muted)] focus:border-brand-500 focus:outline-none"
                 aria-label="Rows per page"
               >
                 {PAGE_SIZES.map((s) => (
@@ -245,20 +266,20 @@ export function DataTable<T extends { id: string }>({
           {totalPages > 1 && (
             <div className="flex items-center gap-1">
               <button
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                onClick={() => setPage(safePage - 1)}
                 disabled={safePage <= 1}
-                className="inline-flex h-7 items-center gap-0.5 rounded-lg border border-dark-900/10 px-2 font-medium transition hover:bg-dark-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-white/10 dark:hover:bg-white/5"
+                className="inline-flex h-7 items-center gap-0.5 rounded-lg border border-[var(--admin-border)] px-2 font-semibold transition-colors hover:bg-[var(--admin-hover)] disabled:cursor-not-allowed disabled:opacity-40"
                 aria-label="Previous page"
               >
                 <ChevronLeft className="h-3.5 w-3.5" /> Prev
               </button>
-              <span className="px-2 tabular-nums">
+              <span className="admin-num px-2 font-medium">
                 Page {safePage} / {totalPages}
               </span>
               <button
-                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                onClick={() => setPage(safePage + 1)}
                 disabled={safePage >= totalPages}
-                className="inline-flex h-7 items-center gap-0.5 rounded-lg border border-dark-900/10 px-2 font-medium transition hover:bg-dark-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-white/10 dark:hover:bg-white/5"
+                className="inline-flex h-7 items-center gap-0.5 rounded-lg border border-[var(--admin-border)] px-2 font-semibold transition-colors hover:bg-[var(--admin-hover)] disabled:cursor-not-allowed disabled:opacity-40"
                 aria-label="Next page"
               >
                 Next <ChevronRight className="h-3.5 w-3.5" />

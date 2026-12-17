@@ -2,15 +2,12 @@
 
 import { useLoaderEffect } from "@/lib/useLoaderEffect";
 /**
- * Trending — Mission Control.
+ * Staff picks and customer behaviour are separate signals.
  *
- * WHAT THIS SCREEN IS
- * The customer home shelf is built by `fetchTrendingFeed()` in `src/lib/catalog.ts`
- * in one fixed order: staff pins (rank order) → the behaviour ranking from
+ * The feed itself is built by `fetchTrendingFeed()` in `src/lib/catalog.ts` in one
+ * fixed order: staff pins (rank order) → the behaviour ranking from
  * `fn_trending_products` → and only if both are empty, products ordered by
- * `sales_count`. This screen is the only place where a human can affect the first
- * of those three buckets, see the second, and read the third for what it actually
- * is. Four panels, one truth:
+ * `sales_count`. Four panels, one truth:
  *
  *   1. SHELF     — the exact ordered list customers see. Reorder with the arrows
  *                  (or drag), pin/unpin, edit the internal note. Writes through
@@ -21,7 +18,7 @@ import { useLoaderEffect } from "@/lib/useLoaderEffect";
  *   2. BEHAVIOUR — the real ranking over `product_events`, with the scoring formula
  *                  written out instead of an opaque number.
  *   3. LEDGER    — the raw `admin_product_events_view` rows behind that score.
- *   4. PREVIEW   — the same `fetchTrendingFeed()` call the home page makes, so the
+ *   4. PREVIEW   — the same `fetchTrendingFeed()` call a shelf would make, so the
  *                  owner sees the served shelf before closing the tab.
  *
  * HONESTY RULES THIS PAGE IS BUILT AROUND
@@ -45,8 +42,10 @@ import { useLoaderEffect } from "@/lib/useLoaderEffect";
  * Everything else refreshes through the explicit buttons.
  */
 
-import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useState, useRef } from "react";
 import Link from "next/link";
+import { PicksSwatches } from "@/components/admin/products/SomaliaCollection";
+import { useAdminPermissions } from "@/lib/admin/permissions";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -119,7 +118,7 @@ const FILTER_DEFAULTS: Record<string, string> = {
   lang: "en",
 };
 
-/** The home section's own settings — the preview states when it differs. */
+/** The shelf size the removed home section used — kept as the preview default. */
 const HOME_LIMIT = 12;
 
 const TABS: { value: Tab; label: string; icon: typeof Pin; hint: string }[] = [
@@ -127,7 +126,7 @@ const TABS: { value: Tab; label: string; icon: typeof Pin; hint: string }[] = [
   { value: "behaviour", label: "Behaviour", icon: Flame, hint: "The live ranking over product_events" },
   { value: "insights", label: "Insights", icon: TrendingUp, hint: "Fill, demand mix and momentum, from the same rows" },
   { value: "ledger", label: "Event ledger", icon: ListChecks, hint: "Raw recorded customer actions" },
-  { value: "preview", label: "Publish preview", icon: Eye, hint: "Exactly what the home page renders now" },
+  { value: "preview", label: "Publish preview", icon: Eye, hint: "What the stored pins would render as a shelf" },
 ];
 
 function clampDays(raw: string): number {
@@ -141,7 +140,7 @@ function clampLimit(raw: string): number {
   return Math.max(1, Math.min(n, 60));
 }
 
-/** The short customer-facing line a pinned card carries on the home shelf. */
+/** The short customer-facing line a pinned card carried on the removed home shelf. */
 function homeLabel(item: TrendingItem): string {
   if (item.source === "pinned") return "Selected for you";
   if (item.source === "bestseller") {
@@ -177,6 +176,10 @@ export default function AdminTrendingPage() {
 
 function TrendingScreen() {
   const toast = useToast();
+  const permissions = useAdminPermissions();
+  const canEdit = !permissions.loading && !permissions.checksFailed;
+  const pinsRequest = useRef(0);
+  const feedRequest = useRef(0);
   const { values, set } = useUrlFilters(FILTER_DEFAULTS);
 
   const tab = (TABS.some((t) => t.value === values.tab) ? values.tab : "shelf") as Tab;
@@ -201,7 +204,7 @@ function TrendingScreen() {
   const [behaviourTop, setBehaviourTop] = useState<{ name: string; score: number } | null>(null);
   const [behaviourError, setBehaviourError] = useState<string | null>(null);
 
-  /** The merged feed the home page would serve with these settings. */
+  /** The merged feed these settings would produce. */
   const [feed, setFeed] = useState<TrendingFeed | null>(null);
   const [feedLoading, setFeedLoading] = useState(true);
   const [feedError, setFeedError] = useState<string | null>(null);
@@ -216,18 +219,20 @@ function TrendingScreen() {
 
   /* ─── Reads ───────────────────────────────────────────────────── */
   const loadPins = useCallback(async (lang: Locale) => {
+    const request = ++pinsRequest.current;
     setPinsLoading(true);
     const found = await fetchPinnedProducts(lang);
     // `fetchPinnedProducts` swallows its error and returns [] — which would let a
     // dead read wear the same face as "nobody has pinned anything". Ask the same
     // table a question that can report failure, and only then trust an empty list.
-    const probe = await supabase
+    const probe = found.length ? null : await supabase
       .from("source_products")
       .select("id", { count: "exact", head: true })
       .eq("status", "active");
+    if (request !== pinsRequest.current) return;
     setPins(found);
     setPinsError(
-      probe.error && found.length === 0
+      probe?.error && found.length === 0
         ? `The shelf could not be read (${probe.error.message}). This is a failed read, not an empty shelf — check your connection and retry.`
         : null
     );
@@ -280,12 +285,14 @@ function TrendingScreen() {
     [days, refreshKey]
   );
 
-  /* The served shelf. Same call, same settings as the home section, so the
+  /* The served shelf. Same call, same settings as the removed home section, so the
    * Publish preview below and the KPI strip cannot disagree with each other. */
   const loadFeed = useCallback(async () => {
+    const request = ++feedRequest.current;
     setFeedLoading(true);
     setFeedError(null);
     const res = await fetchTrendingFeed({ days, limit, locale });
+    if (request !== feedRequest.current) return;
     setFeedLoading(false);
     if (!res.ok) {
       setFeed(null);
@@ -295,7 +302,7 @@ function TrendingScreen() {
     setFeed(res.data);
   }, [days, limit, locale]);
 
-  useLoaderEffect(() => loadFeed(), [loadFeed, refreshKey]);
+  useLoaderEffect(() => loadFeed(), [loadFeed, refreshKey, liveVersion]);
 
   /* ─── Writes ──────────────────────────────────────────────────── */
   const pinnedRank = useMemo(() => {
@@ -306,7 +313,11 @@ function TrendingScreen() {
 
   const handlePin = useCallback(
     async (product: CatalogProduct) => {
-      const rank = pins.length + 1;
+      if (!canEdit || product.status !== "active" || pinnedRank.has(product.id)) {
+        toast.error("Only active, unpinned products can be added by staff.");
+        return false;
+      }
+      const rank = Math.max(pins.length, ...pinnedRank.values()) + 1;
       const res = await writeTrendingCuration(product.id, { featured: true, rank }, pinnedBy);
       if (!res.ok) {
         toast.error(res.reason);
@@ -317,7 +328,7 @@ function TrendingScreen() {
       void loadFeed();
       return true;
     },
-    [pins.length, pinnedBy, locale, loadPins, loadFeed, toast]
+    [pins.length, pinnedBy, locale, loadPins, loadFeed, toast, canEdit, pinnedRank]
   );
 
   /**
@@ -348,7 +359,9 @@ function TrendingScreen() {
   );
 
   const handleUnpin = useCallback(
-    async (id: string) => {      const name = pins.find((p) => p.id === id);
+    async (id: string) => {
+      if (!canEdit) return false;
+      const name = pins.find((p) => p.id === id);
       const res = await writeTrendingCuration(id, { featured: false }, pinnedBy);
       if (!res.ok) {
         toast.error(res.reason);
@@ -361,11 +374,12 @@ function TrendingScreen() {
       void loadFeed();
       return true;
     },
-    [pins, pinnedBy, locale, loadPins, loadFeed, toast]
+    [pins, pinnedBy, locale, loadPins, loadFeed, toast, canEdit]
   );
 
   const handleSaveNote = useCallback(
     async (id: string, note: string) => {
+      if (!canEdit) return false;
       const res = await writeTrendingCuration(id, { note: note || null }, pinnedBy);
       if (!res.ok) {
         toast.error(res.reason);
@@ -375,12 +389,13 @@ function TrendingScreen() {
       await loadPins(locale);
       return true;
     },
-    [pinnedBy, locale, loadPins, toast]
+    [pinnedBy, locale, loadPins, toast, canEdit]
   );
 
   /** Resolves to the ids whose rank write FAILED, so the shelf can list them. */
   const handlePersist = useCallback(
     async (orderedIds: string[]): Promise<string[]> => {
+      if (!canEdit) return orderedIds;
       setWorking(true);
       try {
         const res = await reorderPinnedProducts(orderedIds, pinnedBy);
@@ -401,26 +416,23 @@ function TrendingScreen() {
         setWorking(false);
       }
     },
-    [pinnedBy, locale, loadPins, loadFeed, toast]
+    [pinnedBy, locale, loadPins, loadFeed, toast, canEdit]
   );
 
   /* ─── Derived honesty flags ───────────────────────────────────── */
   const feedItems = feed?.items ?? [];
-  const behaviourCards = feedItems.filter((i) => i.source === "behaviour").length;
-  const bestsellerCards = feedItems.filter((i) => i.source === "bestseller").length;
-  const shelfEmpty = !pinsLoading && !pinsError && pins.length === 0;
-  const shareLabel = feed
-    ? `${feed.pinnedCount} / ${Math.max(feedItems.length - feed.pinnedCount, 0)}`
-    : "—";
+  const staffCards = feedItems.filter((item) => item.source === "pinned").length;
+  const shareLabel = feed ? `${staffCards} / ${feedItems.length - staffCards}` : "—";
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Trending"
-        subtitle="The customer home shelf: staff picks first, then the live behaviour ranking, then marketplace best sellers. A pin is a human choice and is never shown as organic demand."
+        subtitle="Arrange staff picks and compare them with customer activity."
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <button
+              disabled={!canEdit || pinsLoading || !!pinsError}
               onClick={() => {
                 setPickerOpen(true);
                 if (tab !== "shelf") set("tab", "shelf");
@@ -453,38 +465,10 @@ function TrendingScreen() {
         }
       />
 
-      {/* ─── Empty-shelf warning: what the home page will do instead ─── */}
-      {shelfEmpty && (
-        <div
-          role="status"
-          className="flex flex-wrap items-start gap-3 rounded-2xl border border-warning/30 bg-warning/5 px-4 py-3.5 text-sm text-warning"
-        >
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-          <div className="flex-1">
-            <p className="font-semibold">Nothing is pinned — the home shelf falls back.</p>
-            <p className="mt-0.5 text-[13px] leading-relaxed">
-              {behaviourCards === 0 && bestsellerCards === 0
-                ? "No staff picks and no recorded customer activity, so the home page will show its own empty state."
-                : bestsellerCards > 0
-                  ? `No staff picks, and the behaviour ranking has nothing in ${windowCaption(
-                      days
-                    )}, so the home page is currently serving ${bestsellerCards} card${
-                      bestsellerCards === 1 ? "" : "s"
-                    } ordered by sales_count — a number copied from the Chinese marketplace that means "sold there", not ChinaSuuq demand.`
-                  : `No staff picks, so the home page is leading with the behaviour ranking for ${windowCaption(
-                      days
-                    )}. Pins you add go in front of it.`}
-            </p>
-          </div>
-          <button
-            onClick={() => {
-              setPickerOpen(true);
-              set("tab", "shelf");
-            }}
-            className="admin-btn-outline h-8 shrink-0 px-3 text-xs"
-          >
-            <Pin className="h-3.5 w-3.5" /> Pin products
-          </button>
+      {permissions.checksFailed && (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-warning/30 bg-warning/5 px-4 py-2 text-sm">
+          Staff permissions could not be verified. Editing is paused.
+          <button className="admin-btn-outline" onClick={permissions.reload}>Retry</button>
         </div>
       )}
 
@@ -496,7 +480,6 @@ function TrendingScreen() {
           <button
             onClick={() => {
               setRefreshKey((k) => k + 1);
-              void loadPins(locale);
             }}
             className="admin-btn-outline h-8 shrink-0 px-3 text-xs"
           >
@@ -509,7 +492,7 @@ function TrendingScreen() {
       <PageGrid className="grid-cols-2 lg:grid-cols-4">
         <StatCard
           label="Pins on the shelf"
-          value={pinsError ? "—" : pins.length}
+          value={pinsError || pinsLoading ? "—" : pins.length}
           icon={Pin}
           tone={pins.length > 0 ? "brand" : "warning"}
           delay={0}
@@ -572,7 +555,7 @@ function TrendingScreen() {
         {behaviourError && (
           <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-error">
             <AlertTriangle className="h-3.5 w-3.5" />
-            The trending ranking RPC failed to answer — that is a dead read, not zero activity.
+            Customer activity is unavailable. Refresh to try again.
           </span>
         )}
       </div>
@@ -580,21 +563,21 @@ function TrendingScreen() {
       {/* ─── SHELF ────────────────────────────────────────────────── */}
       {tab === "shelf" && (
         <SectionCard
-          title="The shelf customers see"
-          subtitle="Position 1 is the first card on the home page. Order saves in one pass; a pin is stored in the product's internal metadata, never as a product spec."
+          title="Staff picks"
+          subtitle="Move cards to set their order. Save when the sequence looks right."
           actions={
-            <button onClick={() => setPickerOpen(true)} className="admin-btn-outline h-8 px-3 text-xs">
-              <Plus className="h-3.5 w-3.5" /> Add picks
-            </button>
+            <Link href="/admin/products/?collection=somalia" className="admin-btn-outline text-xs">
+              <PicksSwatches /> Explore Somalia picks
+            </Link>
           }
         >
           <TrendingShelf
             items={pins}
+            canEdit={canEdit}
             loading={pinsLoading}
             error={pinsError}
             onRetry={() => {
               setRefreshKey((k) => k + 1);
-              void loadPins(locale);
             }}
             onPersist={handlePersist}
             onUnpin={handleUnpin}
@@ -617,7 +600,7 @@ function TrendingScreen() {
       {tab === "behaviour" && (
         <SectionCard
           title="Live behaviour ranking"
-          subtitle={`fn_trending_products over product_events — ${windowCaption(days)}. Every number here is customer activity, not a staff choice. Pinning a row moves it onto the staff shelf, where it is labelled as a human pick.`}
+          subtitle={`Ranked by customer activity over ${windowCaption(days)}. Pin an active product to add it to staff picks.`}
         >
           <BehaviourLeaderboard
             days={days}
@@ -654,7 +637,7 @@ function TrendingScreen() {
       {tab === "ledger" && (
         <SectionCard
           title="Event ledger"
-          subtitle="One row per recorded customer action, newest first. The website and the app write these through record_product_event (once per product and action per 60 seconds, enforced in the database)."
+          subtitle="Recent customer actions, newest first. Repeat actions on the same product are counted once per minute."
         >
           <EventLedger
             refreshKey={refreshKey}
@@ -668,7 +651,7 @@ function TrendingScreen() {
       {tab === "preview" && (
         <SectionCard
           title="Publish preview"
-          subtitle="The same feed call the home section makes, so this order is the order a customer gets."
+          subtitle="See how product order and copy change with the language, time range and card count."
         >
           <PublishPreview
             days={days}
@@ -711,7 +694,7 @@ function TrendingScreen() {
       />
 
       {/* ─── Customer card preview ────────────────────────────────── */}
-      <Modal open={previewItem !== null} onClose={() => setPreviewItem(null)} title="How this card reaches the customer" maxWidth="max-w-md">
+      <Modal open={previewItem !== null} onClose={() => setPreviewItem(null)} title="Product preview" maxWidth="max-w-md">
         {previewItem && (
           <div>
             <div className="mx-auto w-56">
@@ -742,6 +725,11 @@ function TrendingScreen() {
             </div>
 
             <dl className="mt-5 space-y-2 text-[13px]">
+              {!previewItem.product.images.length && previewItem.product.primaryImage && (
+                <div className="flex items-center justify-between gap-3">
+                  <dt>Image</dt><dd>Reference illustration</dd>
+                </div>
+              )}
               <div className="flex items-center justify-between gap-3">
                 <dt className="text-dark-900/45 dark:text-neutral-500">Why it is here</dt>
                 <dd>
@@ -793,25 +781,12 @@ function TrendingScreen() {
             )}
 
             <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
-              <a
-                href={`/product/?id=${encodeURIComponent(previewItem.product.id)}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="admin-btn-primary h-9 px-3.5 text-xs"
-              >
-                <ExternalLink className="h-4 w-4" /> Open the real product page
-              </a>
-              <Link
-                href={`/admin/products?q=${encodeURIComponent(previewItem.product.title || previewItem.product.id)}`}
-                className="admin-btn-ghost h-9 px-3 text-xs"
-              >
-                Edit in Products
+              <button className="admin-btn-ghost h-9 px-3 text-xs" onClick={() => setPreviewItem(null)}>Close</button>
+              <Link href={`/admin/products/?q=${encodeURIComponent(previewItem.product.title || "")}`}
+                className="admin-btn-primary h-9 px-3.5 text-xs">
+                View in Products <ExternalLink size={15} aria-hidden />
               </Link>
             </div>
-            <p className="mt-2 text-[11px] leading-relaxed text-dark-900/45 dark:text-neutral-500">
-              Opening the customer page records a real view event, exactly like a customer visit would — that
-              is how the behaviour ranking gets its data.
-            </p>
           </div>
         )}
       </Modal>
@@ -836,7 +811,7 @@ function TrendingScreen() {
       {tab === "shelf" && pins.length > 0 && !working && (
         <p className="flex items-center gap-2 text-[11px] text-dark-900/40 dark:text-neutral-500">
           <CheckCircle2 className="h-3.5 w-3.5 text-success" />
-          {pins.length} pin{pins.length === 1 ? "" : "s"} currently published to the home shelf.
+          {pins.length} pin{pins.length === 1 ? "" : "s"} stored, in published order.
         </p>
       )}
 
