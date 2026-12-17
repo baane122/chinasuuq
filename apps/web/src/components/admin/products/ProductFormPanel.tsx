@@ -19,6 +19,9 @@
  */
 
 import { useState } from "react";
+import Image from "next/image";
+import type { SomaliaPick } from "@/lib/somaliaPicks";
+import { pickDraft, publishedImage } from "./recommendations";
 import { Loader2, Sparkles } from "lucide-react";
 import { edgeFetch } from "@/lib/supabase";
 import { formatUSD, cn } from "@/lib/utils";
@@ -83,17 +86,21 @@ function TextField({
       {textarea ? (
         <textarea
           id={name}
+          aria-label={label}
+          aria-describedby={error ? name + "-error" : undefined}
           value={value}
           rows={rows}
           disabled={disabled}
           placeholder={placeholder}
           onChange={(e) => onChange(e.target.value)}
-          className={cn("admin-input resize-none", error && "border-error/60 focus:ring-error/30")}
+          className={cn("admin-input h-auto min-h-20 resize-y py-2", error && "border-error/60 focus:ring-error/30")}
           aria-invalid={!!error}
         />
       ) : (
         <input
           id={name}
+          aria-label={label}
+          aria-describedby={error ? name + "-error" : undefined}
           type={type}
           value={value}
           disabled={disabled}
@@ -106,7 +113,7 @@ function TextField({
           aria-invalid={!!error}
         />
       )}
-      {error && <p className="mt-1 text-xs text-error">{error}</p>}
+      {error && <p id={name + "-error"} className="mt-1 text-xs text-error">{error}</p>}
     </Field>
   );
 }
@@ -127,6 +134,7 @@ function SelectField({
   return (
     <Field label={label}>
       <select
+        aria-label={label}
         value={value}
         disabled={disabled}
         onChange={(e) => onChange(e.target.value)}
@@ -146,6 +154,7 @@ function SelectField({
 
 export default function ProductFormPanel({
   product,
+  recommendation,
   categories,
   categoryCounts,
   categoriesError,
@@ -156,6 +165,7 @@ export default function ProductFormPanel({
 }: {
   /** null → create. The page remounts the panel (key=) per product. */
   product: CatalogProduct | null;
+  recommendation?: SomaliaPick | null;
   categories: CategoryRow[];
   categoryCounts: Record<string, number | null>;
   categoriesError: string | null;
@@ -171,7 +181,7 @@ export default function ProductFormPanel({
   const readOnly = !canEdit || !!restrictedNotice;
 
   const [form, setForm] = useState<ProductFormValues>(
-    product ? productFormFromCatalog(product) : EMPTY_PRODUCT_FORM
+    () => product ? productFormFromCatalog(product) : recommendation ? { ...EMPTY_PRODUCT_FORM, ...pickDraft(recommendation, categories) } : EMPTY_PRODUCT_FORM
   );
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
@@ -285,16 +295,21 @@ export default function ProductFormPanel({
   };
 
   const handleSave = async () => {
+    if (readOnly || saving || aiBusy) return;
     const errs = validateProductForm(form);
     setErrors(errs);
     if (Object.keys(errs).length > 0) {
       setSaveFailed(null);
-      return; // field-level errors are the message; no generic toast
+      requestAnimationFrame(() => document.querySelector<HTMLElement>('[role="dialog"] [aria-invalid="true"]')?.focus());
+      return;
     }
     setSaving(true);
     setSaveFailed(null);
     try {
-      const { payload, attributesVisible } = buildProductPayload(form, product, categories);
+      // A merchandising idea always enters the catalogue as a draft. An editor
+      // must explicitly review the saved row before making it visible.
+      const values = recommendation ? { ...form, status: "draft", images: form.images.map(publishedImage) } : form;
+      const { payload, attributesVisible } = buildProductPayload(values, product, categories);
       const res = product
         ? await updateProduct(product.id, payload, attributesVisible)
         : await createProduct(payload);
@@ -303,7 +318,7 @@ export default function ProductFormPanel({
         toastError(res.reason);
         return;
       }
-      success(product ? "Product updated" : "Product created");
+      success(product ? "Product updated" : values.status === "draft" ? "Draft saved" : "Product created");
       onSaved(res.data, !product);
     } catch (e) {
       const reason = e instanceof Error ? e.message : "Failed to save product";
@@ -325,15 +340,15 @@ export default function ProductFormPanel({
     <SidePanel
       open
       onClose={readOnly ? onClose : saving ? () => undefined : onClose}
-      title={product ? "Edit Product" : "Add Product"}
+      title={product ? "Edit product" : recommendation ? "Create a draft" : "Add product"}
       subtitle={
         product
-          ? `${product.title || product.id} — every stored column is editable below`
-          : "One shape: the live source_products columns, verified 2026-10-16"
+          ? product.title || product.id
+          : recommendation ? "Review the details before saving. Drafts are private." : "Add product details, supplier information and photos."
       }
       width="max-w-2xl"
       footer={
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0 text-xs">
             {restrictedNotice ? (
               <span className="text-warning">{restrictedNotice}</span>
@@ -345,14 +360,14 @@ export default function ProductFormPanel({
               <span className="text-error">{saveFailed}</span>
             ) : null}
           </div>
-          <div className="flex shrink-0 items-center gap-3">
-            <button onClick={onClose} className="admin-btn-ghost">
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            <button onClick={onClose} disabled={saving} className="admin-btn-ghost">
               {readOnly ? "Close" : "Cancel"}
             </button>
             {!readOnly && (
-              <button onClick={handleSave} disabled={saving} className="admin-btn-primary">
+              <button onClick={handleSave} disabled={saving || aiBusy} className="admin-btn-primary">
                 {saving && <Loader2 className="h-4 w-4 animate-spin" />}
-                {product ? "Save changes" : "Create product"}
+                {product ? "Save changes" : form.status === "draft" ? "Save draft" : "Create product"}
               </button>
             )}
           </div>
@@ -362,8 +377,18 @@ export default function ProductFormPanel({
       <div className="space-y-4">
         {restrictedNotice && <PermissionNotice required={restrictedNotice} className="mb-2" />}
 
+        {recommendation && (
+          <div className="flex items-center gap-4 rounded-2xl border border-[var(--admin-border)] bg-[var(--admin-surface)] p-3">
+            {form.images.includes(recommendation.image) && <Image unoptimized src={recommendation.image} width={82} height={82} alt={recommendation.title} className="max-w-[32%] rounded-xl" />}
+            <div className="min-w-0">
+              <p className="admin-eyebrow">Somalia picks</p>
+              <p className="mt-1 text-sm font-semibold text-[var(--admin-text)]">{recommendation.title}</p>
+              <p className="mt-1 text-xs leading-relaxed text-[var(--admin-text-muted)]">Confirm the example image, price and availability before publishing.</p>
+            </div>
+          </div>
+        )}
         {/* AI Extract (new products only) */}
-        {!product && !readOnly && (
+        {!product && !recommendation && !readOnly && (
           <div className="rounded-xl border border-brand-200 bg-brand-50/60 p-4 dark:border-brand-500/30 dark:bg-brand-500/10">
             <div className="flex items-center gap-2 text-sm font-semibold text-brand-700 dark:text-brand-300">
               <Sparkles className="h-4 w-4" />
@@ -398,7 +423,7 @@ export default function ProductFormPanel({
           <div className="grid gap-4 sm:grid-cols-3">
             <TextField label="Title (English)" name="title_english" value={form.title_english} onChange={(v) => set("title_english", v)} error={errors.title_english} placeholder="English name" disabled={readOnly} />
             <TextField label="Title (Somali)" name="title_somali" value={form.title_somali} onChange={(v) => set("title_somali", v)} error={errors.title_somali} placeholder="Magaca Soomaaliga" disabled={readOnly} />
-            <TextField label="Title (Original)" name="title_original" value={form.title_original} onChange={(v) => set("title_original", v)} error={errors.title_original} placeholder="中文/原語 title" hint="NOT NULL in the live table — falls back to English." disabled={readOnly} />
+            <TextField label="Title (Original)" name="title_original" value={form.title_original} onChange={(v) => set("title_original", v)} error={errors.title_original} placeholder="中文/原語 title" hint="Leave blank to use the translated title." disabled={readOnly} />
           </div>
         </div>
 
@@ -407,14 +432,14 @@ export default function ProductFormPanel({
           <p className="mb-3 text-xs font-semibold uppercase tracking-wider text-dark-400">Descriptions</p>
           <div className="space-y-4">
             <TextField label="Description (English)" name="description_english" value={form.description_english} onChange={(v) => set("description_english", v)} textarea rows={3} placeholder="What the customer reads…" disabled={readOnly} />
-            <TextField label="Description (Somali)" name="description_somali" value={form.description_somali} onChange={(v) => set("description_somali", v)} textarea rows={3} placeholder="Sharafka macaamiisha…" disabled={readOnly} />
+            <TextField label="Description (Somali)" name="description_somali" value={form.description_somali} onChange={(v) => set("description_somali", v)} textarea rows={3} placeholder="Faahfaahinta alaabta…" disabled={readOnly} />
             <TextField label="Description (Original)" name="description_original" value={form.description_original} onChange={(v) => set("description_original", v)} textarea rows={2} placeholder="原文 description (supplier text)" disabled={readOnly} />
           </div>
         </div>
 
         {/* Classification */}
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Category" hint={categoriesError ? undefined : "Writes category_id AND keeps the legacy text column in sync."}>
+          <Field label="Category" hint={categoriesError ? undefined : "Choose where shoppers will find the product."}>
             <CategoryPicker
               categories={categories}
               counts={categoryCounts}
@@ -440,7 +465,7 @@ export default function ProductFormPanel({
             label="Listing status"
             value={form.status}
             onChange={(v) => set("status", v)}
-            disabled={readOnly}
+            disabled={readOnly || !!recommendation}
             options={PRODUCT_STATUSES.map((s) => ({ value: s, label: s.charAt(0) + s.slice(1) }))}
           />
           <SelectField
@@ -456,10 +481,10 @@ export default function ProductFormPanel({
         <div className="rounded-xl bg-dark-50/60 p-4 dark:bg-white/[0.03]">
           <p className="mb-3 text-xs font-semibold uppercase tracking-wider text-dark-400">Pricing (supplier side)</p>
           <div className="grid gap-4 sm:grid-cols-2">
-            <TextField label="Price CNY — min" name="price_cny_min" type="number" value={form.price_cny_min} onChange={(v) => set("price_cny_min", v)} error={errors.price_cny_min} min={0} step="0.01" placeholder="0.00" disabled={readOnly} hint="Blank writes 0 — 'no price captured'." />
+            <TextField label="Price CNY — min" name="price_cny_min" type="number" value={form.price_cny_min} onChange={(v) => set("price_cny_min", v)} error={errors.price_cny_min} min={0} step="0.01" placeholder="0.00" disabled={readOnly} hint="Leave blank if the price is unconfirmed." />
             <TextField label="Price CNY — max" name="price_cny_max" type="number" value={form.price_cny_max} onChange={(v) => set("price_cny_max", v)} error={errors.price_cny_max} min={0} step="0.01" placeholder="0.00" disabled={readOnly} />
             <TextField
-              label="Price USD (STORED ESTIMATE)"
+              label="Estimated price (USD)"
               name="price_usd_estimated"
               type="number"
               value={form.price_usd_estimated}
@@ -470,8 +495,8 @@ export default function ProductFormPanel({
               disabled={readOnly}
               hint={
                 derivedUsd
-                  ? `Saved exactly as typed — this screen never recomputes it. (At 1 USD = ${fx.cnyPerUsd} CNY the min CNY price converts to ~${derivedUsd} — reference only.)`
-                  : "Saved exactly as typed — this screen never recomputes it."
+                  ? `Set the estimate manually. (At 1 USD = ${fx.cnyPerUsd} CNY the min CNY price converts to ~${derivedUsd} — reference only.)`
+                  : "Set the estimate manually."
               }
             />
             <TextField label="Domestic shipping CNY" name="domestic_shipping_cny" type="number" value={form.domestic_shipping_cny} onChange={(v) => set("domestic_shipping_cny", v)} error={errors.domestic_shipping_cny} min={0} step="0.01" placeholder="China-side freight" disabled={readOnly} />
@@ -500,7 +525,7 @@ export default function ProductFormPanel({
             <TextField label="Weight kg" name="weight_kg" type="number" value={form.weight_kg} onChange={(v) => set("weight_kg", v)} error={errors.weight_kg} min={0} step="0.001" placeholder="0.5" disabled={readOnly} hint="Per-unit estimate used for shipping quotes." />
             <TextField label="Data confidence" name="data_confidence" type="number" value={form.data_confidence} onChange={(v) => set("data_confidence", v)} error={errors.data_confidence} min={0} max={1} step="0.05" placeholder="0.0–1.0" disabled={readOnly} hint="How much the enricher trusted the captured data." />
             <TextField label="Acquisition method" name="acquisition_method" value={form.acquisition_method} onChange={(v) => set("acquisition_method", v)} placeholder="e.g. bulk import, manual, AI extract" disabled={readOnly} />
-            <div className="flex items-end gap-6 pb-1">
+            <div className="flex flex-wrap items-end gap-4 pb-1">
               <label className="flex cursor-pointer items-center gap-2 text-sm text-dark-700 dark:text-neutral-300">
                 <input type="checkbox" checked={form.is_verified} disabled={readOnly} onChange={(e) => set("is_verified", e.target.checked)} className="h-4 w-4 accent-brand-500" />
                 Supplier verified
@@ -528,10 +553,10 @@ export default function ProductFormPanel({
               disabled={readOnly}
               hint={
                 form.source_product_id.trim()
-                  ? "NOT NULL live. Copies carry a -copy- suffix so they are never mistaken for an import."
+                  ? "Use the identifier from the supplier listing."
                   : deriveSourceId(form.source_url)
                     ? `Blank falls back to ${deriveSourceId(form.source_url)} from the URL.`
-                    : "Blank for a hand-added product writes manual-<timestamp> — no invented marketplace id."
+                    : "A unique reference is assigned to manual entries."
               }
             />
             <TextField label="Source seller id" name="source_seller_id" value={form.source_seller_id} onChange={(v) => set("source_seller_id", v)} disabled={readOnly} />

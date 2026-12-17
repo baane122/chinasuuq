@@ -240,7 +240,8 @@ function OrdersPageContent() {
       return;
     }
     const openId = searchParams.get("open");
-    if (!openId || loading) return;
+    if (!openId) { handledOpen.current = null; return; }
+    if (loading) return;
     if (handledOpen.current === openId) return;
     let match = orders.find(o => o.id === openId);
     if (!match) {
@@ -489,16 +490,16 @@ function OrdersPageContent() {
 
   const columns: Column<OrderShape>[] = [
     {
-      key: "reference",
-      label: "Order",
-      sortable: true,
+      key: "selection",
+      label: "Select",
       fixed: true,
+      sortable: false,
+      className: "w-10 !pr-0",
       render: (r) => (
-        <div className="flex items-center gap-2">
           <button
             aria-label={`Select ${orderRef(r)}`} aria-pressed={selectedIds.has(r.id)}
             onClick={(e) => { e.stopPropagation(); toggleSelect(r.id); }}
-            className="shrink-0"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md hover:bg-[var(--admin-hover)]"
           >
             {selectedIds.has(r.id) ? (
               <CheckSquare className="h-4 w-4 text-brand-500" />
@@ -506,9 +507,14 @@ function OrdersPageContent() {
               <Square className="h-4 w-4 text-dark-300 hover:text-dark-500" />
             )}
           </button>
-          <span className="font-semibold text-dark-900">{orderRef(r)}</span>
-        </div>
       ),
+    },
+    {
+      key: "reference",
+      label: "Order",
+      sortable: true,
+      sortValue: orderRef,
+      render: (r) => <span className="font-semibold text-dark-900">{orderRef(r)}</span>,
     },
     {
       key: "customer_name",
@@ -535,8 +541,6 @@ function OrdersPageContent() {
     {
       key: "apps",
       label: "Bought in",
-      className: "hidden lg:table-cell",
-      fixed: true,
       render: (r) => {
         const apps: string[] = Array.isArray(r.apps) ? r.apps : [];
         if (apps.length === 0) {
@@ -577,11 +581,11 @@ function OrdersPageContent() {
       key: "shipping_method",
       label: "Mode",
       sortable: true,
-      className: "hidden lg:table-cell",
       render: (r) => <StatusBadge status={r.shipping_method} />,
     },
     {
       key: "total_usd",
+      sortValue: orderTotal,
       label: "Total",
       sortable: true,
       render: (r) => <span className="font-semibold text-dark-900">{formatUSD(orderTotal(r))}</span>,
@@ -611,14 +615,12 @@ function OrdersPageContent() {
       key: "payment_status",
       label: "Payment",
       sortable: true,
-      className: "hidden lg:table-cell",
       render: (r) => <StatusBadge status={r.payment_status} />,
     },
     {
       key: "created_at",
       label: "Created",
       sortable: true,
-      className: "hidden xl:table-cell",
       render: (r) => (
         <span className="text-dark-900/50 text-xs">
           {r.created_at

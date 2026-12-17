@@ -3,6 +3,7 @@
 import "./workspace.css";
 
 import { useEffect, useState, useRef } from "react";
+import { useLoaderEffect } from "@/lib/useLoaderEffect";
 import { usePathname, useRouter } from "next/navigation";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import type { LucideIcon } from "lucide-react";
@@ -139,9 +140,19 @@ export default function ProtectedLayout({
   // staff member back through the login screen.
   const [roleError, setRoleError] = useState<string | null>(null);
   const roleRetryRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [online, setOnline] = useState(true);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [railCollapsed, setCollapsed] = useState(false);
   const collapsed = railCollapsed && !sidebarOpen;
+  useLoaderEffect(() => {
+    try { setCollapsed(localStorage.getItem("cs-admin-rail") === "collapsed"); } catch { /* use default width */ }
+    setOnline(navigator.onLine);
+  }, []);
+
+  function toggleRail() {
+    setCollapsed(!collapsed);
+    try { localStorage.setItem("cs-admin-rail", collapsed ? "expanded" : "collapsed"); } catch { /* session only */ }
+  }
   const menuButton = useRef<HTMLButtonElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const content = useRef<HTMLElement>(null);
@@ -175,7 +186,6 @@ export default function ProtectedLayout({
   const [adminName, setAdminName] = useState("Admin");
   const [adminEmail, setAdminEmail] = useState("");
   const [adminRole, setAdminRole] = useState("admin");
-  const [online, setOnline] = useState(true);
   const liveConnected = useLiveConnected();
   const liveVersion = useLiveVersion(
     ["orders", "payments", "sourcing_requests", "shipments", "notifications"]
@@ -364,24 +374,23 @@ export default function ProtectedLayout({
     liveLayoutMounts += 1;
 
     if (!liveChannel) {
-      let channel = supabase.channel(LIVE_CHANNEL_NAME);
+      const channel = supabase.channel(LIVE_CHANNEL_NAME);
       liveChannel = channel;
 
       for (const table of LIVE_TABLES) {
-        for (const event of ["INSERT", "UPDATE"] as const) {
-          channel = channel.on(
-            "postgres_changes",
-            { event, schema: "public", table },
-            () => bumpLive([table])
-          );
-        }
+        channel.on(
+          "postgres_changes",
+          { event: "*", schema: "public", table },
+          () => bumpLive([table])
+        );
       }
 
       channel.subscribe((status) => {
+        if (liveChannel !== channel) return;
         // A dropped socket must flip the indicator off; only acking SUBSCRIBED
         // left "Live" glowing over a dead channel.
         if (status !== "SUBSCRIBED") {
-          if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") setLiveConnected(false);
+          setLiveConnected(false);
           return;
         }
         setLiveConnected(true);
@@ -409,6 +418,7 @@ export default function ProtectedLayout({
   /* ─── Fetch badge counts & notifications ─────────────────── */
   useEffect(() => {
     if (!isAuthenticated) return;
+    let disposed = false;
 
     (async () => {
       try {
@@ -458,6 +468,7 @@ export default function ProtectedLayout({
             console.warn(`[admin badges] ${label} count failed:`, res.error.message);
         }
 
+        if (disposed) return;
         setNotifCount(notifRes.error ? 0 : (notifRes.count ?? 0));
 
         const badgeMap: Record<string, number> = {};
@@ -477,29 +488,33 @@ export default function ProtectedLayout({
           }))
         );
       } catch (err) {
+        if (disposed) return;
         console.warn("[admin badges] count fetch failed:", err);
         setNavItems(
           NAV_ITEMS_BASE.map((item) => ({ ...item, badge: null }))
         );
       }
     })();
+    return () => { disposed = true; };
     // Nav badges used to be computed once at mount, so "3 pending orders"
     // stayed on screen all day. liveVersion only moves while connected.
   }, [isAuthenticated, liveVersion]);
 
   /* ─── Notification badge: polled only as the no-Realtime fallback ── */
   useEffect(() => {
-    if (!isAuthenticated || liveConnected) return;
+    if (!isAuthenticated || !online || liveConnected) return;
+    let disposed = false;
     const interval = setInterval(async () => {
       const { count, error } = await supabase
         .from("notifications")
         .select("id", { count: "exact", head: true })
         .eq("read", false);
+      if (disposed) return;
       if (error) console.warn("[admin badges] notification poll failed:", error.message);
       setNotifCount(error ? 0 : (count ?? 0));
     }, 30000);
-    return () => clearInterval(interval);
-  }, [isAuthenticated, liveConnected]);
+    return () => { disposed = true; clearInterval(interval); };
+  }, [isAuthenticated, liveConnected, online]);
 
   /* Search now lives in the ⌘K command palette (components/admin/CommandPalette),
    * which owns its own query state and ranks across pages AND actions. The old
@@ -597,6 +612,7 @@ export default function ProtectedLayout({
       <div className="admin-shell flex h-dvh overflow-hidden bg-[var(--admin-canvas)] text-[var(--admin-text)]">
         {/* ─── Sidebar ──────────────────────────────────────── */}
         <aside
+          id="admin-rail"
           className={cn(
             "fixed inset-y-0 left-0 z-50 flex shrink-0 flex-col bg-[var(--admin-rail)] text-white transition-[width,transform] duration-300 ease-[var(--ease-out-quint)] md:static",
             collapsed ? "w-[76px]" : "w-[230px]",
@@ -701,7 +717,7 @@ export default function ProtectedLayout({
           {/* ─── Bottom: collapse toggle + sign out ─────────── */}
           <div className="space-y-0.5 border-t border-white/[0.07] p-2.5">
             <button
-              onClick={() => setCollapsed(!collapsed)}
+              onClick={toggleRail}
               className={cn(
                 "hidden w-full items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-[12.5px] font-medium text-white/60 transition-all hover:bg-white/[0.05] hover:text-white/80 md:flex",
                 collapsed && "justify-center px-0"
@@ -745,6 +761,7 @@ export default function ProtectedLayout({
           <header className="sticky top-0 z-30 flex h-16 items-center gap-3 border-b border-[var(--admin-border)] bg-[var(--admin-glass)] px-4 backdrop-blur-xl backdrop-saturate-150 md:gap-4 md:px-7">
             <button
               ref={menuButton}
+              aria-controls="admin-rail"
               aria-expanded={sidebarOpen}
               onClick={() => setSidebarOpen(true)}
               className="admin-icon-btn -ml-1.5 shrink-0 md:hidden"
@@ -803,7 +820,7 @@ export default function ProtectedLayout({
               >
                 <Bell className="h-[18px] w-[18px]" />
                 {notifCount > 0 && (
-                  <span className="admin-num absolute -right-0.5 -top-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-brand-500 px-1 text-[9px] font-bold text-white ring-2 ring-[var(--admin-glass)]">
+                  <span className="admin-num absolute -right-0.5 -top-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-brand-500 px-1 text-[9px] font-bold text-dark-950 ring-2 ring-[var(--admin-glass)]">
                     {notifCount > 99 ? "99+" : notifCount}
                   </span>
                 )}
@@ -832,6 +849,11 @@ export default function ProtectedLayout({
             </div>
           </header>
 
+          {!online && (
+            <div role="status" className="bg-amber-100 px-4 py-2 text-center text-xs font-medium text-amber-900">
+              Offline. Check your connection before saving changes.
+            </div>
+          )}
           {/* Page content */}
           <div className="admin-body mx-auto w-full max-w-[1600px] px-4 py-5 sm:px-6 md:px-7 md:py-7">
             {children}

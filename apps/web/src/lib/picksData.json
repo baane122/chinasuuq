@@ -1,0 +1,576 @@
+[
+  {
+    "id": "pick-earbuds",
+    "slug": "electronics",
+    "category": "Electronics",
+    "categorySo": "Elektaroonigga",
+    "title": "Wireless earbuds",
+    "titleSo": "Sameecado bilaa fiilo ah",
+    "description": "In-ear pair with a charging case for calls and music. Specify the charging port and colour.",
+    "descriptionSo": "Laba sameecadood iyo sanduuq lagu dallaco. Sheeg midabka iyo nooca fiilada dallacaadda.",
+    "alias": "Wireless Earbuds Pro"
+  },
+  {
+    "id": "pick-abaya",
+    "slug": "fashion",
+    "category": "Fashion",
+    "categorySo": "Dharka",
+    "title": "Embroidered abaya",
+    "titleSo": "Cabaayad daabacan",
+    "description": "A flowing black abaya with embroidered cuffs. Choose your length and sleeve detail.",
+    "descriptionSo": "Cabaayad madow oo gacmaha laga daabacay. Dooro dhererka iyo naqshadda gacmaha."
+  },
+  {
+    "id": "pick-pots",
+    "slug": "home-kitchen",
+    "category": "Home & Kitchen",
+    "categorySo": "Guriga iyo jikada",
+    "title": "Nesting cookware set",
+    "titleSo": "Digsiyo is dhex gala",
+    "description": "Lidded pots for rice, sauces and stews. Tell us the sizes and number of pots you need.",
+    "descriptionSo": "Digsiyo dabool leh oo bariiska iyo suugada lagu kariyo. Sheeg tirada iyo cabbirrada aad rabto."
+  },
+  {
+    "id": "pick-serum",
+    "slug": "beauty",
+    "category": "Beauty",
+    "categorySo": "Quruxda",
+    "title": "Vitamin C facial serum",
+    "titleSo": "Seeramka fitamiin C",
+    "description": "Dropper bottles for beauty counters. Request the ingredient list, volume and expiry date before ordering.",
+    "descriptionSo": "Dhalooyin dhibciye leh oo loogu talagalay dukaamada quruxda. Hubi maaddooyinka, mugga iyo taariikhda dhicitaanka.",
+    "alias": "Facial Serum Vitamin C"
+  },
+  {
+    "id": "pick-backpack",
+    "slug": "baby-toys",
+    "category": "Baby & Toys",
+    "categorySo": "Dhallaanka iyo alaabta ciyaarta",
+    "title": "Kids’ school backpack",
+    "titleSo": "Boorso dugsi oo carruureed",
+    "description": "A colourful school bag with a front pocket. Choose the size to fit your books and lunch box.",
+    "descriptionSo": "Boorso midab leh oo jeeb hore leh. Dooro cabbir ku filan buugaagta iyo sanduuqa qadada.",
+    "alias": "Kids Cartoon Backpack"
+  },
+  {
+    "id": "pick-drill",
+    "slug": "tools-hardware",
+    "category": "Tools & Hardware",
+    "categorySo": "Qalabka shaqada",
+    "title": "Cordless drill kit",
+    "titleSo": "Dalooliye baytari ku shaqeeya",
+    "description": "A drill for repairs and fittings. Specify the chuck size, battery count and charger plug.",
+    "descriptionSo": "Dalooliye loogu talagalay dayactirka. Sheeg cabbirka afka, tirada baytariyada iyo nooca bareesada."
+  },
+  {
+    "id": "pick-sneakers",
+    "slug": "shoes-bags",
+    "category": "Shoes & Bags",
+    "categorySo": "Kabaha iyo boorsooyinka",
+    "title": "Everyday sneakers",
+    "titleSo": "Kabo isboorti",
+    "description": "Low-top lace-up shoes in neutral tones. Send the size range and quantity for each size.",
+    "descriptionSo": "Kabo gaaban oo xarig leh. Soo dir cabbirrada aad rabto iyo tirada lammaane ee cabbir kasta.",
+    "alias": "Mens Casual Sneakers"
+  },
+  {
+    "id": "pick-phone-mount",
+    "slug": "automotive",
+    "category": "Automotive",
+    "categorySo": "Qalabka gaadiidka",
+    "title": "Car phone holder",
+    "titleSo": "Qabtaha taleefanka gaariga",
+    "description": "An adjustable dashboard cradle for navigation. Share the phone width with its case on.",
+    "descriptionSo": "Qabte lagu rakibo gaariga si khariidadda loo arko. Sheeg ballaca taleefanka oo galka ku jira.",
+    "alias": "Phone Holder for Car"
+  },
+  {
+    "id": "pick-water-pump",
+    "slug": "machinery",
+    "category": "Machinery",
+    "categorySo": "Mashiinnada",
+    "title": "Electric water pump",
+    "titleSo": "Bamka biyaha",
+    "description": "A surface pump for moving water to a tank. Include lift height, pipe size and power supply.",
+    "descriptionSo": "Bam koronto oo biyaha haanta u gudbiya. Sheeg joogga haanta, cabbirka tuubada iyo korontada la heli karo."
+  },
+  {
+    "id": "pick-roofing",
+    "slug": "construction",
+    "category": "Construction",
+    "categorySo": "Dhismaha",
+    "title": "Corrugated roofing sheets",
+    "titleSo": "Jiingadaha saqafka",
+    "description": "For roofs and shop awnings. Request a quote by length, thickness, coating and sheet count.",
+    "descriptionSo": "Jiingado loogu talagalay saqafyada iyo daaradaha. Sheeg dhererka, dhumucda, dahaarka iyo tirada."
+  },
+  {
+    "id": "pick-paper-bags",
+    "slug": "packaging",
+    "category": "Packaging",
+    "categorySo": "Baakadaha",
+    "title": "Kraft shopping bags",
+    "titleSo": "Bacaha waraaqda ah",
+    "description": "Paper bags with carry handles for shops and cafés. Select the width, depth and print quantity.",
+    "descriptionSo": "Baco waraaq ah oo gacan leh, kuna habboon dukaamada iyo maqaaxiyaha. Sheeg cabbirka iyo tirada aad rabto in la daabaco."
+  },
+  {
+    "id": "pick-printer",
+    "slug": "business-supplies",
+    "category": "Business Supplies",
+    "categorySo": "Qalabka ganacsiga",
+    "title": "Thermal receipt printer",
+    "titleSo": "Daabacaha rasiidhada",
+    "description": "A compact printer for a shop counter. Match paper width and USB or Bluetooth connection to your till.",
+    "descriptionSo": "Daabace yar oo miiska dukaanka la saaro. Hubi ballaca waraaqda iyo in qalabkaagu adeegsado USB ama Bluetooth."
+  },
+  {
+    "id": "pick-bands",
+    "slug": "sports",
+    "category": "Sports",
+    "categorySo": "Isboortiga",
+    "title": "Resistance band set",
+    "titleSo": "Xargaha jimicsiga",
+    "description": "Loop bands in different resistance levels for home workouts. Choose material and number per pack.",
+    "descriptionSo": "Xargo jimicsi oo heerar kala duwan leh. Dooro maaddada iyo inta xabbo ee xirmada ku jirta.",
+    "alias": "Fitness Resistance Bands Set"
+  },
+  {
+    "id": "pick-lantern",
+    "slug": "electronics",
+    "category": "Electronics",
+    "categorySo": "Elektaroonigga",
+    "title": "Solar lantern kit",
+    "titleSo": "Faynuus ku shaqeeya cadceedda",
+    "description": "A portable LED lantern and folding solar panel. Request lighting modes and runtime for each setting.",
+    "descriptionSo": "Faynuus LED ah iyo loox cadceed oo la laabo. Weydii heerarka iftiinka iyo inta saac ee uu heer kastaa shaqeeyo."
+  },
+  {
+    "id": "pick-macawiis",
+    "slug": "fashion",
+    "category": "Fashion",
+    "categorySo": "Dharka",
+    "title": "Checked macawiis",
+    "titleSo": "Macawiis shax leh",
+    "description": "Plaid wrap fabric in mixed colourways. Specify the weave, length and number per bundle.",
+    "descriptionSo": "Macawiis shax leh oo midabbo kala duwan ah. Sheeg nooca tolmada, dhererka iyo tirada xirmadiiba."
+  },
+  {
+    "id": "pick-blender",
+    "slug": "home-kitchen",
+    "category": "Home & Kitchen",
+    "categorySo": "Guriga iyo jikada",
+    "title": "Portable juice blender",
+    "titleSo": "Qasaha casiirka ee la qaadi karo",
+    "description": "A single-serve blender for fruit drinks. Choose the cup capacity and charging connection.",
+    "descriptionSo": "Qase yar oo hal koob oo casiir ah diyaariya. Dooro mugga koobka iyo habka dallacaadda.",
+    "alias": "Mini Portable Juice Blender"
+  },
+  {
+    "id": "pick-brushes",
+    "slug": "beauty",
+    "category": "Beauty",
+    "categorySo": "Quruxda",
+    "title": "Makeup brush set",
+    "titleSo": "Burushyada isqurxinta",
+    "description": "Face and eye brushes in a matching holder. Select the brush count and handle colour.",
+    "descriptionSo": "Burushyo wajiga iyo indhaha ah oo weel leh. Dooro tirada iyo midabka gacanka."
+  },
+  {
+    "id": "pick-rompers",
+    "slug": "baby-toys",
+    "category": "Baby & Toys",
+    "categorySo": "Dhallaanka iyo alaabta ciyaarta",
+    "title": "Cotton baby rompers",
+    "titleSo": "Dharka suufka ee dhallaanka",
+    "description": "Soft one-piece outfits for babies. Request a mix by age, fabric weight and sleeve length.",
+    "descriptionSo": "Dharka dhallaanka oo isku tolan. Sheeg da’da, dhumucda marada iyo dhererka gacmaha."
+  },
+  {
+    "id": "pick-spanners",
+    "slug": "tools-hardware",
+    "category": "Tools & Hardware",
+    "categorySo": "Qalabka shaqada",
+    "title": "Workshop spanner set",
+    "titleSo": "Furayaasha boolasha",
+    "description": "An organised set for vehicle and workshop repairs. Specify metric sizes and the case style.",
+    "descriptionSo": "Furayaal loo adeegsado dayactirka gaadiidka. Sheeg cabbirrada millimitirka iyo nooca sanduuqa."
+  },
+  {
+    "id": "pick-handbag",
+    "slug": "shoes-bags",
+    "category": "Shoes & Bags",
+    "categorySo": "Kabaha iyo boorsooyinka",
+    "title": "Structured handbag",
+    "titleSo": "Shandad gacmeed",
+    "description": "A structured everyday bag with twin handles. Choose the finish, colour and strap option.",
+    "descriptionSo": "Shandad laba gacan leh oo maalinle ah. Dooro midabka, nooca dusha iyo suunka garabka."
+  },
+  {
+    "id": "pick-vacuum",
+    "slug": "automotive",
+    "category": "Automotive",
+    "categorySo": "Qalabka gaadiidka",
+    "title": "Handheld car vacuum",
+    "titleSo": "Boodhnuugaha gaariga",
+    "description": "A compact vacuum for seats and footwells. Choose battery power or a car socket and list the nozzles needed.",
+    "descriptionSo": "Boodhnuuge yar oo kuraasta iyo sagxadda gaariga ah. Sheeg habka korontada iyo afafka nadiifinta aad rabto.",
+    "alias": "Car Vacuum Cleaner Portable"
+  },
+  {
+    "id": "pick-generator",
+    "slug": "machinery",
+    "category": "Machinery",
+    "categorySo": "Mashiinnada",
+    "title": "Portable generator",
+    "titleSo": "Matoor koronto oo la qaadi karo",
+    "description": "A petrol generator in a steel frame. List the appliances and their wattage to size a quote.",
+    "descriptionSo": "Matoor baatrool ku shaqeeya oo bir ku wareegsan tahay. Soo qor qalabka iyo awoodda koronto ee uu u baahan yahay."
+  },
+  {
+    "id": "pick-tiles",
+    "slug": "construction",
+    "category": "Construction",
+    "categorySo": "Dhismaha",
+    "title": "Stone-look porcelain tiles",
+    "titleSo": "Foorno u eg dhagax",
+    "description": "A stone pattern for floors or walls. Specify finish, tile dimensions and area in square metres.",
+    "descriptionSo": "Foorno sagxadda ama gidaarka ah oo dhagax u eg. Sheeg cabbirka, oogada iyo inta mitir oo laba jibbaaran ee aad rabto."
+  },
+  {
+    "id": "pick-stretch-film",
+    "slug": "packaging",
+    "category": "Packaging",
+    "categorySo": "Baakadaha",
+    "title": "Carton wrap and tape",
+    "titleSo": "Caag iyo cajalad baakadeed",
+    "description": "Stretch film and packing tape for dispatch. Specify the roll width, weight and carton count.",
+    "descriptionSo": "Caag la kala jiidi karo iyo cajalad kartoonnada lagu xiro. Sheeg ballaca, miisaanka iyo tirada."
+  },
+  {
+    "id": "pick-scanner",
+    "slug": "business-supplies",
+    "category": "Business Supplies",
+    "categorySo": "Qalabka ganacsiga",
+    "title": "Countertop barcode scanner",
+    "titleSo": "Akhristaha summadda alaabta",
+    "description": "A handheld scanner with a desk stand. Check whether your shop needs barcodes, QR codes or both.",
+    "descriptionSo": "Qalab gacanta lagu qabto oo saldhig leh. Sheeg haddii aad rabto akhriska summadaha xariijimaha, QR ama labadaba."
+  },
+  {
+    "id": "pick-football",
+    "slug": "sports",
+    "category": "Sports",
+    "categorySo": "Isboortiga",
+    "title": "Training football",
+    "titleSo": "Kubbadda cagta",
+    "description": "A stitched football for school and club practice. Specify ball size and playing surface.",
+    "descriptionSo": "Kubad loogu tababarto dugsiyada iyo kooxaha. Sheeg cabbirka iyo nooca garoonka."
+  },
+  {
+    "id": "pick-led-strip",
+    "slug": "electronics",
+    "category": "Electronics",
+    "categorySo": "Elektaroonigga",
+    "title": "LED strip lights",
+    "titleSo": "Xarig nalal LED ah",
+    "description": "Flexible lighting for shelves and display counters. Specify length, light colour and power adapter.",
+    "descriptionSo": "Nalal dabacsan oo khaanadaha dukaanka lagu qurxiyo. Sheeg dhererka, midabka iftiinka iyo adabtarada.",
+    "alias": "LED Strip Lights 5m"
+  },
+  {
+    "id": "pick-hijabs",
+    "slug": "fashion",
+    "category": "Fashion",
+    "categorySo": "Dharka",
+    "title": "Chiffon hijab set",
+    "titleSo": "Xijaabyo shiifoon ah",
+    "description": "Lightweight scarves for mixing and matching. Pick individual shades or request a mixed-colour pack.",
+    "descriptionSo": "Xijaabyo khafiif ah oo la isku beddeli karo. Dooro hal midab ama xirmo midabbo kala duwan leh."
+  },
+  {
+    "id": "pick-solar-lights",
+    "slug": "home-kitchen",
+    "category": "Home & Kitchen",
+    "categorySo": "Guriga iyo jikada",
+    "title": "Solar garden lights",
+    "titleSo": "Nalalka cadceedda ee beerta",
+    "description": "Stake lights for paths and courtyards. Specify light colour, set size and runtime per charge.",
+    "descriptionSo": "Nalal dhulka lagu mudo oo ku habboon waddooyinka iyo deyrka. Sheeg midabka iyo tirada nalalka xirmo kasta.",
+    "alias": "Solar Garden Lights 4-Pack"
+  },
+  {
+    "id": "pick-perfume",
+    "slug": "beauty",
+    "category": "Beauty",
+    "categorySo": "Quruxda",
+    "title": "Perfume oil bottle",
+    "titleSo": "Dhalada cadarka saliidda ah",
+    "description": "Glass attar bottle with a decorative cap. Specify the scent and volume or request empty bottles.",
+    "descriptionSo": "Dhalo quraarad ah oo dabool qurxoon leh. Sheeg udgoonka iyo mugga ama codso dhalooyin madhan."
+  },
+  {
+    "id": "pick-rings",
+    "slug": "baby-toys",
+    "category": "Baby & Toys",
+    "categorySo": "Dhallaanka iyo alaabta ciyaarta",
+    "title": "Wooden stacking rings",
+    "titleSo": "Giraanno alwaax ah",
+    "description": "Colourful rings on a wooden base. Request age guidance and a sample of the finish.",
+    "descriptionSo": "Giraanno midabbo leh oo la is dul saaro. Weydii da’da ku habboon iyo muunadda dahaarka."
+  },
+  {
+    "id": "pick-tape",
+    "slug": "tools-hardware",
+    "category": "Tools & Hardware",
+    "categorySo": "Qalabka shaqada",
+    "title": "Retractable tape measure",
+    "titleSo": "Mitir is duuba",
+    "description": "A pocket tape measure for fitting work and carpentry. Choose the blade length and width.",
+    "descriptionSo": "Mitir jeebka la gelin karo oo ku habboon nijaarrada. Dooro dhererka iyo ballaca xarigga."
+  },
+  {
+    "id": "pick-sandals",
+    "slug": "shoes-bags",
+    "category": "Shoes & Bags",
+    "categorySo": "Kabaha iyo boorsooyinka",
+    "title": "Cross-strap sandals",
+    "titleSo": "Kabo sandal ah",
+    "description": "Open-toe sandals with crossed straps. Choose the upper material, sole and size mix.",
+    "descriptionSo": "Kabo furan oo xargo is dhaafsan leh. Dooro maaddada sare, ciribta iyo cabbirrada."
+  },
+  {
+    "id": "pick-inflator",
+    "slug": "automotive",
+    "category": "Automotive",
+    "categorySo": "Qalabka gaadiidka",
+    "title": "Portable tyre inflator",
+    "titleSo": "Bamka taayirrada",
+    "description": "A compact air compressor with a gauge and hose. Share tyre size and the available power socket.",
+    "descriptionSo": "Bamka hawada oo cabbire iyo tuubo leh. Sheeg cabbirka taayirka iyo nooca godka korontada."
+  },
+  {
+    "id": "pick-sewing",
+    "slug": "machinery",
+    "category": "Machinery",
+    "categorySo": "Mashiinnada",
+    "title": "Electric sewing machine",
+    "titleSo": "Mashiinka tolidda",
+    "description": "A tabletop sewing machine for garment repairs. Specify fabric type, stitches and power supply.",
+    "descriptionSo": "Mashiin miis oo dharka lagu tolo. Sheeg nooca marada, tolmada iyo korontada la heli karo."
+  },
+  {
+    "id": "pick-rebar",
+    "slug": "construction",
+    "category": "Construction",
+    "categorySo": "Dhismaha",
+    "title": "Steel reinforcement bars",
+    "titleSo": "Biraha shubka",
+    "description": "Ribbed steel bars for concrete work. Include the specified grade, diameter, bar length and tonnage.",
+    "descriptionSo": "Biro xariijimo leh oo shubka lagu xoojiyo. Sheeg heerka birta, dhexroorka, dhererka iyo tanaynta."
+  },
+  {
+    "id": "pick-takeaway",
+    "slug": "packaging",
+    "category": "Packaging",
+    "categorySo": "Baakadaha",
+    "title": "Kraft takeaway boxes",
+    "titleSo": "Sanduuqyada cuntada",
+    "description": "Fold-top cartons for restaurant orders. Specify food type, box volume and units per sleeve.",
+    "descriptionSo": "Sanduuqyo la laabo oo cuntada lagu qaato. Sheeg nooca cuntada, mugga sanduuqa iyo tirada xirmadiiba."
+  },
+  {
+    "id": "pick-scale",
+    "slug": "business-supplies",
+    "category": "Business Supplies",
+    "categorySo": "Qalabka ganacsiga",
+    "title": "Digital shop scale",
+    "titleSo": "Miisaanka dukaanka",
+    "description": "A flat platform scale for retail counters. Choose weighing capacity, accuracy and display layout.",
+    "descriptionSo": "Miisaan siman oo dukaamada ah. Dooro culayska uu qaadi karo, saxnaanta iyo qaabka shaashadda."
+  },
+  {
+    "id": "pick-dumbbells",
+    "slug": "sports",
+    "category": "Sports",
+    "categorySo": "Isboortiga",
+    "title": "Hex dumbbell pair",
+    "titleSo": "Laba culays oo jimicsi",
+    "description": "Two hand weights with flat-sided heads. Select the weight per piece and the handle finish.",
+    "descriptionSo": "Laba culays oo gacmaha lagu qaado. Dooro miisaanka xabbad kasta iyo nooca gacanka."
+  },
+  {
+    "id": "pick-speaker",
+    "slug": "electronics",
+    "category": "Electronics",
+    "categorySo": "Elektaroonigga",
+    "title": "Portable Bluetooth speaker",
+    "titleSo": "Sameecad Bluetooth ah",
+    "description": "A compact speaker with a carry strap. Request battery runtime and the water resistance rating.",
+    "descriptionSo": "Sameecad yar oo suun leh. Weydii muddada baytariga iyo heerka ay biyaha isaga celiso.",
+    "alias": "Bluetooth Speaker Waterproof"
+  },
+  {
+    "id": "pick-watch",
+    "slug": "fashion",
+    "category": "Fashion",
+    "categorySo": "Dharka",
+    "title": "Digital sports watch",
+    "titleSo": "Saacad dijitaal ah",
+    "description": "Digital wristwatch with a flexible strap. Choose the case size, strap colour and display style.",
+    "descriptionSo": "Saacad gacmeed xarig dabacsan leh. Dooro cabbirka, midabka xarigga iyo muuqaalka shaashadda.",
+    "alias": "Unisex Digital Sports Watch"
+  },
+  {
+    "id": "pick-thermos",
+    "slug": "home-kitchen",
+    "category": "Home & Kitchen",
+    "categorySo": "Guriga iyo jikada",
+    "title": "Insulated steel flask",
+    "titleSo": "Tarmuus bir ah",
+    "description": "A slim stainless steel thermos for tea or coffee. Specify the volume and lid type.",
+    "descriptionSo": "Tarmuus dhuuban oo shaah ama bun lagu qaato. Sheeg mugga iyo nooca daboolka.",
+    "alias": "Stainless Steel Thermos 500ml"
+  },
+  {
+    "id": "pick-clipper",
+    "slug": "beauty",
+    "category": "Beauty",
+    "categorySo": "Quruxda",
+    "title": "Cordless hair clipper",
+    "titleSo": "Mashiinka timo-jarista",
+    "description": "A rechargeable trimmer for barber shops. Request the comb sizes, spare blades and charger type.",
+    "descriptionSo": "Mashiin dib loo dallaco oo timo-jarayaasha ah. Sheeg cabbirrada shanlooyinka, biraha dheeraadka ah iyo dallacaha."
+  },
+  {
+    "id": "pick-changing-bag",
+    "slug": "baby-toys",
+    "category": "Baby & Toys",
+    "categorySo": "Dhallaanka iyo alaabta ciyaarta",
+    "title": "Baby changing bag",
+    "titleSo": "Boorsada xafaayadaha",
+    "description": "A padded bag with pockets for nappies and bottles. Choose a shoulder strap or backpack style.",
+    "descriptionSo": "Boorso jilicsan oo jeebab u leh xafaayadaha iyo dhalooyinka. Dooro mid garabka ama dhabarka lagu qaato."
+  },
+  {
+    "id": "pick-hammer",
+    "slug": "tools-hardware",
+    "category": "Tools & Hardware",
+    "categorySo": "Qalabka shaqada",
+    "title": "Claw hammer",
+    "titleSo": "Dubbe ciddi leh",
+    "description": "A steel hammer for carpentry and pulling nails. Choose head weight and grip material.",
+    "descriptionSo": "Dubbe bir ah oo lagu qodbo laguna bixiyo musmaarrada. Dooro miisaanka madaxa iyo nooca gacanka."
+  },
+  {
+    "id": "pick-duffel",
+    "slug": "shoes-bags",
+    "category": "Shoes & Bags",
+    "categorySo": "Kabaha iyo boorsooyinka",
+    "title": "Weekend travel bag",
+    "titleSo": "Boorso safar",
+    "description": "A soft-sided holdall with twin handles. Send your preferred dimensions and lining colour.",
+    "descriptionSo": "Boorso safar oo laba gacan leh. Sheeg cabbirka iyo midabka dahaarka gudaha aad rabto."
+  },
+  {
+    "id": "pick-oil-filter",
+    "slug": "automotive",
+    "category": "Automotive",
+    "categorySo": "Qalabka gaadiidka",
+    "title": "Engine oil filter",
+    "titleSo": "Shaandhada saliidda matoorka",
+    "description": "Match the filter by vehicle model, engine code and the part number printed on the old filter.",
+    "descriptionSo": "Nooca gaariga, summadda matoorka iyo lambarka shaandhadii hore ku raadi mid ku habboon."
+  },
+  {
+    "id": "pick-mill",
+    "slug": "machinery",
+    "category": "Machinery",
+    "categorySo": "Mashiinnada",
+    "title": "Electric grain mill",
+    "titleSo": "Mashiinka shiida badarka",
+    "description": "A tabletop grinder with a feed hopper. Specify grain type, fineness and kilograms per hour.",
+    "descriptionSo": "Mashiin badarka shiida. Sheeg nooca badarka, sida uu u shiidnaanayo iyo kiilooyinka saacaddii."
+  },
+  {
+    "id": "pick-pvc",
+    "slug": "construction",
+    "category": "Construction",
+    "categorySo": "Dhismaha",
+    "title": "PVC pipe fittings",
+    "titleSo": "Isku-xirayaasha tuubooyinka",
+    "description": "Elbows and couplers for plumbing. Match the pipe diameter, fitting angle and pressure rating.",
+    "descriptionSo": "Xusullo iyo isku-xirayaal tuubooyin biyo ah. Sheeg dhexroorka, xagasha iyo cadaadiska loo baahan yahay."
+  },
+  {
+    "id": "pick-cartons",
+    "slug": "packaging",
+    "category": "Packaging",
+    "categorySo": "Baakadaha",
+    "title": "Shipping cartons",
+    "titleSo": "Kartoonnada rarka",
+    "description": "Corrugated cartons for parcels and wholesale stock. Specify inside dimensions and wall thickness.",
+    "descriptionSo": "Kartoonno loogu talagalay baakadaha iyo alaabta jumlada ah. Sheeg cabbirka gudaha iyo dhumucda."
+  },
+  {
+    "id": "pick-rolls",
+    "slug": "business-supplies",
+    "category": "Business Supplies",
+    "categorySo": "Qalabka ganacsiga",
+    "title": "Receipt paper rolls",
+    "titleSo": "Duubabka waraaqda rasiidhada",
+    "description": "Thermal paper for shop tills. Measure the paper width, roll diameter and centre tube.",
+    "descriptionSo": "Waraaqda rasiidhada dukaanka. Cabbir ballaca waraaqda, dhexroorka duubka iyo daloolka dhexe."
+  },
+  {
+    "id": "pick-mat",
+    "slug": "sports",
+    "category": "Sports",
+    "categorySo": "Isboortiga",
+    "title": "Exercise mat with strap",
+    "titleSo": "Gogosha jimicsiga",
+    "description": "A roll-up workout mat with a carry strap. Choose the length, thickness and texture.",
+    "descriptionSo": "Gogol jimicsi oo la duubo, suunna leh. Dooro dhererka, dhumucda iyo nooca dusha."
+  },
+  {
+    "id": "pick-power-bank",
+    "slug": "electronics",
+    "category": "Electronics",
+    "categorySo": "Elektaroonigga",
+    "title": "Compact power bank",
+    "titleSo": "Baytari kayd ah",
+    "description": "A portable phone charger for travel or work. Specify capacity, ports and phone model.",
+    "descriptionSo": "Dallace la qaadan karo oo ku habboon safarka ama shaqada. Sheeg awoodda, dekedaha iyo nooca taleefanka."
+  },
+  {
+    "id": "pick-dirac",
+    "slug": "fashion",
+    "category": "Fashion",
+    "categorySo": "Dharka",
+    "title": "Floral dirac fabric",
+    "titleSo": "Maro dirac ubax leh",
+    "description": "A draping fabric with blue, coral and gold details. Select the length per cut and matching garbasaar.",
+    "descriptionSo": "Maro dirac ah oo buluug, casaan iyo dahab leh. Dooro dhererka goynta iyo garbasaar la jaanqaadaya."
+  },
+  {
+    "id": "pick-utensils",
+    "slug": "home-kitchen",
+    "category": "Home & Kitchen",
+    "categorySo": "Guriga iyo jikada",
+    "title": "Silicone utensil set",
+    "titleSo": "Qalabka karinta ee silikoonka",
+    "description": "Matching kitchen tools in a countertop holder. Choose the mix of spoons, spatulas and whisks.",
+    "descriptionSo": "Qalab jikada oo weel leh. Dooro qaadooyinka, rogooyinka iyo qasayaasha aad rabto.",
+    "alias": "Silicone Kitchen Utensil Set"
+  },
+  {
+    "id": "pick-rug",
+    "slug": "home-kitchen",
+    "category": "Home & Kitchen",
+    "categorySo": "Guriga iyo jikada",
+    "title": "Woven prayer mat",
+    "titleSo": "Salli lagu tukado",
+    "description": "A patterned prayer rug with a fringed edge. Choose the pile thickness, size and colour mix.",
+    "descriptionSo": "Salli naqshad iyo faraqyo leh. Dooro dhumucda, cabbirka iyo midabbada."
+  }
+]

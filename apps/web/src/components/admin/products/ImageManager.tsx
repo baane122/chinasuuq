@@ -40,6 +40,7 @@ import {
 import { probeImageUrl, uploadProductImage, PRODUCT_IMAGE_BUCKET } from "@/lib/catalog";
 import { useToast } from "@/components/admin/Toast";
 import { cn } from "@/lib/utils";
+import { previewImage } from "./recommendations";
 import AiImageStudio from "@/components/admin/products/AiImageStudio";
 
 /** Same ceiling as `normalizeImages` in lib/catalog.ts — never accept more. */
@@ -245,7 +246,7 @@ export default function ImageManager({
               >
                 <div className="relative">
                   <img
-                    src={url}
+                    src={previewImage(url)}
                     alt={`Image ${i + 1}`}
                     className="h-20 w-full rounded-lg object-cover"
                     onError={(e) => {

@@ -3,13 +3,6 @@
 /**
  * Publish preview — how the home trending shelf WOULD render with the current pins.
  *
- * The customer home shelf was removed on 2026-11-13, so nothing on the storefront
- * renders this feed today. The preview is kept as the only place the owner can see
- * what the stored pins and the behaviour ranking would produce, and it calls the
- * SAME `fetchTrendingFeed()` a shelf would call, so it is not a mock.
- * The historical home settings were days=7 and limit=12; the controls expose those
- * two knobs (plus locale) so staff can see how the shelf reads at other sizes.
- *
  * The card is a faithful-but-static preview. It deliberately does NOT reuse the
  * customer `ProductCard`, because that component records a `view` event every time
  * it scrolls into view — rendering it inside Mission Control would write fake
@@ -90,6 +83,7 @@ function PreviewCard({ item, index, locale }: { item: TrendingItem; index: numbe
           {approx && <span className="text-[10px] font-medium text-dark-900/40">CNY</span>}
         </div>
         <p className="mt-1.5 text-[10px] font-medium text-brand-600 dark:text-brand-400">{customerLabel(item)}</p>
+        {!product.images.length && product.primaryImage && <span className="text-[11px] text-[var(--admin-text-muted)]">Illustration</span>}
         {item.source === "behaviour" && item.score !== null && (
           <p className="mt-0.5 text-[10px] text-dark-900/45 dark:text-neutral-500" title="Weighted, decayed score from the event ledger">
             score {formatScore(item.score)}
@@ -201,10 +195,10 @@ export default function PublishPreview({
       </div>
       <p className="text-[11px] text-dark-900/45 dark:text-neutral-500">
         <span className="inline-flex items-center gap-1.5 text-warning">
-          <Eye className="h-3.5 w-3.5" /> The customer home no longer renders this shelf (removed 2026-11-13).
+          <Eye className="h-3.5 w-3.5" /> Preview only.
           {isLiveHomeDefaults
-            ? " These are the historical 7-day / 12-card defaults, kept so the stored pins stay inspectable."
-            : " Previewing at custom settings; the historical shelf defaults were 7 days / 12 cards."}
+            ? " Default settings use seven days and twelve cards."
+            : " Custom settings apply only to this view."}
         </span>
       </p>
 

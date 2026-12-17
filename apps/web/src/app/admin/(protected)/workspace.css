@@ -11,6 +11,9 @@
   background: var(--admin-canvas);
 }
 .dark .admin-shell {
+  color-scheme: dark;
+  --admin-text-muted: #cbc7c0;
+  --admin-text-faint: #aaa59d;
   --admin-canvas: #100f0e;
   --admin-surface: #1a1918;
   --admin-surface-2: #242220;
@@ -276,4 +279,73 @@
   .admin-shell .admin-body .admin-segment button,
   .admin-shell .admin-body .desk-filters button,
   .admin-body [data-mobile-rows] td[data-label="Actions"] :is(a,button) { min-width: 44px; min-height: 44px; }
+}
+
+/* Category photography stays on a single track so a larger collection
+   never pushes operational tables farther down the page. */
+.desk-picks { padding: 18px 20px 12px; }
+.desk-picks header { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+.desk-picks h2 { font-size: 16px; line-height: 1.4; font-weight: 650; }
+.desk-picks header p { margin-top: 2px; font-size: 12px; color: var(--admin-text-muted); }
+.desk-picks header a { color: var(--action); font-weight: 620; font-size: 13px; display: flex; align-items: center; gap: 5px; padding-right: 8px; min-height: 38px; }
+.desk-picks header a:hover { text-decoration: underline; }
+.desk-picks header button { border: 1px solid var(--admin-border); }
+.desk-picks-track {
+  display: grid; grid-auto-flow: column; grid-auto-columns: clamp(120px, 12.4cqi, 197px);
+  gap: 14px; padding: 4px 4px 9px; margin-inline: -4px; overflow-x: auto;
+  overscroll-behavior-inline: contain; scroll-snap-type: x mandatory;
+  scrollbar-width: thin; scrollbar-color: var(--admin-border-strong) transparent;
+}
+.desk-picks-track a { min-width: 0; scroll-snap-align: start; border-radius: 8px; }
+.desk-picks-track a > div { aspect-ratio: 1.36; overflow: hidden; background: var(--admin-surface-2); border-radius: 8px; }
+.desk-picks-track img { display: block; width: 100%; height: 100%; object-fit: cover; transition: scale .25s ease-out; }
+.desk-picks-track strong { display: block; margin-top: 8px; font-size: 13px; font-weight: 590; line-height: 1.3; }
+.desk-picks-track a:is(:hover,:focus-visible) { color: var(--action); }
+@media (prefers-reduced-motion: no-preference) {
+  .desk-picks-track a:is(:hover,:focus-visible) img { scale: 1.045; }
+}
+@container panels (max-width: 510px) {
+  .desk-picks { padding: 14px 14px 8px; }
+  .desk-picks header { margin-bottom: 6px; }
+  .desk-picks header > div:last-child { width: 100%; }
+  .desk-picks header a { margin-right: auto; }
+  .desk-picks header button { width: 42px; height: 42px; }
+  .desk-picks-track { grid-auto-columns: clamp(111px, 37cqi, 158px); gap: 11px; }
+}
+
+/* Editing and reviewing data on narrow screens */
+.admin-main { scroll-padding-top: 74px; }
+.admin-shell .admin-body .admin-input::placeholder { color: var(--admin-text-faint); }
+.admin-shell .admin-body .admin-label { font-size: 12px; letter-spacing: .01em; text-transform: none; }
+.admin-shell .desk-table tr:focus-visible { outline-offset: -3px; }
+.admin-shell .desk-table :is(th,td)[class~="w-10"] { width: 50px; }
+.admin-shell .desk-table > div:last-child { border-radius: 0 0 12px 12px; }
+.admin-shell .table-preferences { position: relative; }
+.admin-shell .table-preferences [role=checkbox] { font-size: 13px; padding-block: 8px; }
+.admin-shell .table-preferences [role=checkbox]:focus-visible { outline-offset: -2px; }
+.admin-shell .table-preferences .absolute { max-height: min(375px,55dvh); overflow-y: auto; overscroll-behavior: contain; }
+.admin-shell .row-window { gap: 10px; flex-wrap: wrap; }
+.admin-shell .row-window :is(button,select) { min-height: 34px; }
+.admin-shell .row-window button { min-width: 34px; display: grid; place-items: center; }
+.admin-shell .admin-table td .opacity-0:focus-within { opacity: 1; }
+@media (hover:none) {
+  .admin-shell .admin-table td .opacity-0:has(button,a) { opacity: 1; }
+}
+@container panels (max-width: 550px) {
+  .admin-shell .table-preferences > div:last-child { position: static; }
+  .admin-shell .table-preferences .absolute { width: min(260px,100%); }
+  .admin-shell .table-preferences [role=checkbox] { min-height: 42px; }
+  .admin-shell .table-preferences > div:last-child > button { min-height: 44px; padding-inline: 9px; }
+  .admin-shell .desk-table > div:first-child { padding: 12px; }
+  .admin-shell .desk-table :is(button[aria-label^="Select "], button[aria-label$=" page"]),
+  .admin-shell .row-window button { min-width: 42px; min-height: 42px; }
+  .admin-shell .row-window select { font-size: 14px; min-height: 42px; }
+  .admin-shell .row-window { padding-inline: 9px; }
+  .admin-shell .row-window > div { gap: 5px; }
+  .admin-shell .admin-table td[data-label] .truncate { white-space: normal; overflow-wrap: anywhere; }
+}
+@media (max-width: 767px) {
+  .admin-shell > aside button[aria-label="Close menu"] { width: 44px; height: 44px; display: grid; place-items: center; right: 6px; }
+  .admin-shell [aria-label="Command palette"] [role="option"] { min-height: 44px; }
+  .admin-shell [aria-label="Command palette"] input { min-width: 0; font-size: 16px; }
 }
