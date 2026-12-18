@@ -1,6 +1,7 @@
 # Vercel build config for ChinaSuuq web (apps/web)
-# Ignore the Expo mobile app — it's not part of the Vercel web deployment.
-apps/mobile
+# The download buttons read the signed APK version and size. Exclude the rest of the mobile project.
+apps/mobile/*
+!apps/mobile/apk-manifest.json
 packages/*/node_modules
 **/node_modules
 **/.next
