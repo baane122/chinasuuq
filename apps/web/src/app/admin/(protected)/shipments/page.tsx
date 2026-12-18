@@ -7,7 +7,7 @@ import { mutate } from "@/lib/admin/mutations";
 
 import { useLoaderEffect } from "@/lib/useLoaderEffect";
 import { useLiveVersion } from "@/lib/admin/live-store";
-import { useState, useMemo, useCallback } from "react";
+import { useState, useMemo, useCallback, useRef } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 import { cn, formatDate } from "@/lib/utils";
@@ -24,12 +24,14 @@ import { RowCapNotice } from "@/components/admin/RowCapNotice";
 import { RowWindowBar } from "@/components/admin/RowWindowBar";
 import { useRowWindow } from "@/lib/admin/useRowWindow";
 import { PartialJoinNotice } from "@/components/admin/PartialJoinNotice";
-import { adminErrorMessage, getOrderRefsByIds } from "@/lib/admin/supabase-data";
+import { adminErrorMessage, getOrderRefsByIds, type OrderRefRow } from "@/lib/admin/supabase-data";
+import { shipmentOrder } from "./shipmentOrder";
 import { motion, AnimatePresence } from "framer-motion";
 
 /* ── Constants ─────────────────────────────────────────────────── */
 
-const statusTabs = ["All", "Preparing", "Loaded", "In Transit", "Arrived", "Customs", "Delivered"] as const;
+const reviewTab = "Review orders";
+const statusTabs = ["All", "Preparing", "Loaded", "In Transit", "Arrived", "Customs", "Delivered", reviewTab] as const;
 
 const statusOptions: Shipment["status"][] = [
   "preparing", "loaded", "in_transit", "arrived", "customs", "delivered",
@@ -117,21 +119,24 @@ export default function ShipmentsPage() {
   const [deleting, setDeleting] = useState(false);
 
   // Detail view
-  const [selected, setSelected] = useState<Shipment | null>(null);
-  const detailRef = usePanelFocus<HTMLDivElement>(!!selected, () => setSelected(null));
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const selected = shipments.find(row => row.id === selectedId);
+  const detailRef = usePanelFocus<HTMLDivElement>(!!selected, () => setSelectedId(null));
 
-  const [orderRefs, setOrderRefs] = useState<Record<string, string>>({});
+  const [orderRefs, setOrderRefs] = useState<Record<string, OrderRefRow>>({});
+  const linkedOrder = selected && shipmentOrder(selected, orderRefs);
+  const latestFetch = useRef(0);
 
   // Set when a fetch returned a full 1000-row page — the read cap hides older rows.
   const [rowCapHit, setRowCapHit] = useState(false);
 
-  // Set when the order-reference join only partly resolved, so a blank Order
-  // link reads as "the lookup failed" instead of "this shipment has no order".
+  // A failed lookup must remain distinct from a shipment with no linked order.
   const [refJoinNotice, setRefJoinNotice] = useState<string | null>(null);
 
   /* ── Fetch ──────────────────────────────────────────────────── */
 
   const fetchShipments = useCallback(async () => {
+    const token = ++latestFetch.current;
     try {
       setError(null);
       setIsLoading(true);
@@ -145,11 +150,9 @@ export default function ShipmentsPage() {
         .select("id, reference, method, status, origin, destination, total_packages, departure_date, estimated_arrival, tracking_number, order_id, created_at, carrier, container_number, total_weight_kg, chargeable_weight_kg, total_cbm, freight_cost, notes")
         .order("created_at", { ascending: false })
         .limit(1000);
+      if (token !== latestFetch.current) return;
       if (fetchError) throw fetchError;
       const rows = (data as Shipment[]) || [];
-      setShipments(rows);
-      setRowCapHit(rows.length >= 1000);
-
 
       // Resolve order_id → order reference so the link shows a human ref and deep
       // links into the Orders console. Falls back to the base table if the admin
@@ -162,14 +165,11 @@ export default function ShipmentsPage() {
           // answered 400, the base-table retry failed on the same oversized URL,
           // and every shipment rendered with no order link at all.
           const { rows: ords, failedBatches, batches } = await getOrderRefsByIds(ids);
-          const map: Record<string, string> = {};
-          for (const o of ords) {
-            map[o.id] = o.order_number || o.reference || String(o.id).slice(0, 8);
-          }
-          setOrderRefs(map);
+          if (token !== latestFetch.current) return;
+          setOrderRefs(Object.fromEntries(ords.map(order => [order.id, order])));
           setRefJoinNotice(
             failedBatches
-              ? `Order references could not be loaded for ${failedBatches} of ${batches} groups, so some shipments show a blank Order link even though the order exists.`
+              ? `Order details failed to load for ${failedBatches} of ${batches} groups. Some customer stages and review counts may be incomplete.`
               : null
           );
         } else {
@@ -177,10 +177,12 @@ export default function ShipmentsPage() {
           setRefJoinNotice(null);
         }
       }
+      setShipments(rows);
+      setRowCapHit(rows.length >= 1000);
     } catch (err) {
-      setError(adminErrorMessage(err, "Failed to load shipments"));
+      if (token === latestFetch.current) setError(adminErrorMessage(err, "Failed to load shipments"));
     } finally {
-      setIsLoading(false);
+      if (token === latestFetch.current) setIsLoading(false);
     }
   }, []);
 
@@ -192,19 +194,23 @@ export default function ShipmentsPage() {
   /* ── Filter ─────────────────────────────────────────────────── */
 
   const filteredShipments = useMemo(() => {
+    const query = search.trim().toLowerCase();
     return shipments.filter((shipment) => {
+      const order = shipmentOrder(shipment, orderRefs);
       const matchesSearch =
-        search === "" ||
-        shipment.reference.toLowerCase().includes(search.toLowerCase()) ||
-        shipment.tracking_number?.toLowerCase().includes(search.toLowerCase()) ||
-        shipment.origin.toLowerCase().includes(search.toLowerCase()) ||
-        shipment.destination.toLowerCase().includes(search.toLowerCase());
+        !query ||
+        order?.reference.toLowerCase().includes(query) ||
+        shipment.reference.toLowerCase().includes(query) ||
+        shipment.tracking_number?.toLowerCase().includes(query) ||
+        shipment.origin.toLowerCase().includes(query) ||
+        shipment.destination.toLowerCase().includes(query);
       const matchesTab =
         activeTab === "All" ||
+        (activeTab === reviewTab && order?.review) ||
         shipment.status === activeTab.toLowerCase().replace(/\s+/g, "_");
       return matchesSearch && matchesTab;
     });
-  }, [shipments, search, activeTab]);
+  }, [shipments, orderRefs, search, activeTab]);
 
   /* Renders one window of rows; KPIs and the CSV export keep reading the
    * full `filteredShipments` list, so nothing they report changes. */
@@ -234,11 +240,12 @@ export default function ShipmentsPage() {
   const tabCounts = useMemo(() => {
     const counts: Record<string, number> = { All: shipments.length };
     shipments.forEach((s) => {
-      const key = s.status.charAt(0).toUpperCase() + s.status.slice(1).replace(/_/g, " ");
+      const key = s.status.replaceAll("_", " ").replace(/\b\w/g, letter => letter.toUpperCase());
+      if (shipmentOrder(s, orderRefs)?.review) counts[reviewTab] = (counts[reviewTab] || 0) + 1;
       counts[key] = (counts[key] || 0) + 1;
     });
     return counts;
-  }, [shipments]);
+  }, [shipments, orderRefs]);
 
   /* ── Form helpers ───────────────────────────────────────────── */
 
@@ -347,12 +354,11 @@ export default function ShipmentsPage() {
     try {
       await mutate("shipments", { op: "update", id, payload: { status: newStatus } });
       setShipments((prev) => prev.map((s) => s.id === id ? { ...s, status: newStatus } : s));
-      if (selected?.id === id) setSelected({ ...selected, status: newStatus });
-      success(`Status updated to ${newStatus.replace(/_/g, " ")}`);
+      success(`Shipment updated to ${newStatus.replace(/_/g, " ")}. Customer tracking uses the order status.`);
     } catch (err) {
       toastError(adminErrorMessage(err, "Failed to update status"));
     }
-  }, [selected, success, toastError]);
+  }, [success, toastError]);
 
   /* ── Delete ─────────────────────────────────────────────────── */
 
@@ -363,7 +369,7 @@ export default function ShipmentsPage() {
       await mutate("shipments", { op: "delete", id: deleteTarget.id });
       success("Shipment deleted");
       setDeleteTarget(null);
-      setSelected(null);
+      setSelectedId(null);
       await fetchShipments();
     } catch (err) {
       toastError(adminErrorMessage(err, "Failed to delete shipment"));
@@ -459,7 +465,7 @@ export default function ShipmentsPage() {
       <SearchInput
         value={search}
         onChange={setSearch}
-        placeholder="Search by reference, tracking, or route..."
+        placeholder="Search shipments, orders, tracking or routes"
         className="max-w-md"
       />
 
@@ -470,14 +476,20 @@ export default function ShipmentsPage() {
         onChange={setActiveTab}
       />
 
+      {activeTab === reviewTab && (
+        <p className="text-sm text-[var(--admin-text-muted)]">
+          These shipments were delivered, but their customer orders are still open. Check for remaining packages before updating an order.
+        </p>
+      )}
+
       {/* ── Upcoming ETAs ── */}
-      {kpis.upcomingETA.length > 0 && (
+      {activeTab !== reviewTab && kpis.upcomingETA.length > 0 && (
         <SectionCard title="Upcoming Arrivals" subtitle="Nearest estimated arrivals across active shipments">
           <div className="flex gap-3 overflow-x-auto pb-1">
             {kpis.upcomingETA.slice(0, 6).map((s) => (
               <button
                 key={s.id}
-                onClick={() => setSelected(s)}
+                onClick={() => setSelectedId(s.id)}
                 className="flex shrink-0 flex-col rounded-xl border border-dark-900/[0.06] px-4 py-3 hover:border-brand-300 hover:bg-brand-50/30 transition-all min-w-[160px]"
               >
                 <span className="text-xs font-semibold text-dark-900">{s.reference}</span>
@@ -523,25 +535,33 @@ export default function ShipmentsPage() {
             <tbody className="divide-y divide-dark-900/[0.04]">
               {rowWindow.visible.map((shipment) => {
                   const MethodIcon = methodIcons[shipment.method] || Truck;
+                  const order = shipmentOrder(shipment, orderRefs);
                   return (
                     <tr
                       key={shipment.id}
                       className="hover:bg-dark-50/50 transition-colors cursor-pointer"
-                      onClick={() => setSelected(shipment)}
+                      onClick={() => setSelectedId(shipment.id)}
                     >
                       <td data-label="Reference" className="px-6 py-3.5">
-                        <span className="text-sm font-medium text-brand-500">{shipment.reference}</span>
+                        <button type="button" onClick={() => setSelectedId(shipment.id)}
+                          className="text-sm font-semibold text-[var(--action)] hover:underline">
+                          {shipment.reference}
+                        </button>
                       </td>
                       <td data-label="Order" className="px-6 py-3.5">
-                        {shipment.order_id ? (
+                        {shipment.order_id && order ? (
                           <Link
                             href={`/admin/orders?open=${shipment.order_id}`}
                             onClick={(e: React.MouseEvent) => e.stopPropagation()}
-                            className="inline-flex items-center gap-1 rounded-lg px-1.5 py-0.5 text-xs font-medium text-brand-600 transition-colors hover:bg-brand-50 hover:text-brand-700 dark:text-brand-400 dark:hover:bg-brand-500/10"
-                            title={orderRefs[shipment.order_id] || "Open this order"}
+                            className="inline-flex flex-col gap-1 rounded-md px-1.5 py-1 text-xs hover:bg-brand-500/10"
+                            title="Review customer status"
                           >
-                            <Link2 className="h-3.5 w-3.5" />
-                            {orderRefs[shipment.order_id] || `${shipment.order_id.slice(0, 8)}…`}
+                            <span className="inline-flex items-center gap-1 font-semibold text-[var(--action)]">
+                              <Link2 aria-hidden className="h-3.5 w-3.5" />
+                              {order.reference}
+                            </span>
+                            <span className="text-[var(--admin-text-muted)]">{order.stage[0]}</span>
+                            {order.review && <span className="font-semibold text-[var(--action)]">Review order</span>}
                           </Link>
                         ) : (
                           <span className="text-xs text-dark-300 dark:text-neutral-600">unlinked</span>
@@ -574,6 +594,7 @@ export default function ShipmentsPage() {
                       </td>
                       <td data-label="Status" className="px-6 py-3.5">
                         <select
+                          aria-label={`Shipment status for ${shipment.reference}`}
                           value={shipment.status}
                           onChange={(e) => {
                             e.stopPropagation();
@@ -592,7 +613,7 @@ export default function ShipmentsPage() {
                       </td>
                       <td data-label="Departure" className="px-6 py-3.5">
                         <span className="text-sm text-dark-400">
-                          {formatDate(shipment.departure_date ?? new Date().toISOString())}
+                          {shipment.departure_date ? formatDate(shipment.departure_date) : "—"}
                         </span>
                       </td>
                       <td data-label="ETA" className="px-6 py-3.5">
@@ -652,7 +673,7 @@ export default function ShipmentsPage() {
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               className="fixed inset-0 z-40 bg-black/40"
-              onClick={() => setSelected(null)}
+              onClick={() => setSelectedId(null)}
             />
             <motion.div
               initial={{ x: "100%" }}
@@ -667,7 +688,7 @@ export default function ShipmentsPage() {
                   <h2 className="text-lg font-bold text-dark-900">{selected.reference}</h2>
                   <p className="text-xs text-dark-900/40">{selected.method.toUpperCase()} Shipment</p>
                 </div>
-                <button onClick={() => setSelected(null)} className="rounded-lg p-1.5 text-dark-900/50 hover:bg-dark-50">
+                <button aria-label="Close shipment details" onClick={() => setSelectedId(null)} className="rounded-lg p-1.5 text-dark-900/50 hover:bg-dark-50">
                   <X className="h-5 w-5" />
                 </button>
               </div>
@@ -698,6 +719,31 @@ export default function ShipmentsPage() {
                     />
                   </div>
                 </div>
+
+                <section aria-label="Customer tracking" className="rounded-xl border border-[var(--admin-border)] p-4">
+                  <p className="flex items-center gap-2 text-xs font-semibold text-[var(--admin-text-muted)]">
+                    <Link2 aria-hidden className="h-4 w-4 text-[var(--action)]" />
+                    Customer tracking {linkedOrder && <span>· {linkedOrder.reference}</span>}
+                  </p>
+                  {linkedOrder ? (
+                    <>
+                      <div className="mt-2 flex flex-wrap items-baseline gap-x-2">
+                        <span className="text-sm font-semibold text-[var(--admin-text)]">{linkedOrder.stage[0]}</span>
+                        <span lang="so" className="text-xs text-[var(--admin-text-muted)]">{linkedOrder.stage[1]}</span>
+                      </div>
+                      <p className="mt-2 text-xs leading-relaxed text-[var(--admin-text-muted)]">
+                        {linkedOrder.review
+                          ? "This shipment is delivered. Check for other packages before marking the whole order delivered."
+                          : "The app shows the order status. Update it separately in Orders when the customer’s delivery stage changes."}
+                      </p>
+                      <Link href={`/admin/orders?open=${selected.order_id}`} className="admin-btn-outline mt-3 text-xs">
+                        Review customer status <ArrowRight aria-hidden className="h-3.5 w-3.5" />
+                      </Link>
+                    </>
+                  ) : (
+                    <p className="mt-2 text-sm text-[var(--admin-text-muted)]">No order linked. Edit this shipment to connect an order.</p>
+                  )}
+                </section>
 
                 {/* Status timeline */}
                 <div>
@@ -740,7 +786,7 @@ export default function ShipmentsPage() {
                     {[
                       { label: "Origin", value: selected.origin, icon: MapPin },
                       { label: "Destination", value: selected.destination, icon: MapPin },
-                      { label: "Departure", value: formatDate(selected.departure_date ?? new Date().toISOString()), icon: Calendar },
+                      { label: "Departure", value: selected.departure_date ? formatDate(selected.departure_date) : "—", icon: Calendar },
                       { label: "ETA", value: selected.estimated_arrival ? formatDate(selected.estimated_arrival) : "—", icon: Clock },
                       { label: "Tracking", value: selected.tracking_number || "—", icon: Navigation },
                       { label: "Carrier", value: selected.carrier || "—", icon: Truck },
@@ -777,40 +823,17 @@ export default function ShipmentsPage() {
                   </div>
                 )}
 
-                {/* Linked order */}
-                <div className="flex items-center justify-between rounded-2xl border border-dark-900/[0.06] bg-white p-4 dark:border-white/[0.08] dark:bg-dark-900">
-                  <div className="flex items-center gap-3">
-                    <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand-500/10 text-brand-600">
-                      <Link2 className="h-4 w-4" />
-                    </div>
-                    <div>
-                      <p className="text-[10px] uppercase tracking-wider text-dark-900/40 dark:text-neutral-500">Linked order</p>
-                      <p className="text-sm font-semibold text-dark-900 dark:text-neutral-100">
-                        {selected.order_id ? orderRefs[selected.order_id] || `${selected.order_id.slice(0, 8)}…` : "No order linked"}
-                      </p>
-                    </div>
-                  </div>
-                  {selected.order_id && (
-                    <Link
-                      href={`/admin/orders?open=${selected.order_id}`}
-                      className="admin-btn-outline h-9 px-3 text-xs"
-                    >
-                      Open
-                    </Link>
-                  )}
-                </div>
-
                 {/* Quick actions */}
                 <div className="flex gap-3">
                   <button
-                    onClick={() => { setSelected(null); openEdit(selected); }}
+                    onClick={() => { setSelectedId(null); openEdit(selected); }}
                     className="flex-1 flex items-center justify-center gap-2 rounded-xl border border-dark-100 bg-white px-4 py-2.5 text-sm font-medium text-dark-600 hover:bg-dark-50 transition-colors"
                   >
                     <Pencil className="h-4 w-4" />
                     Edit
                   </button>
                   <button
-                    onClick={() => { setSelected(null); setDeleteTarget(selected); }}
+                    onClick={() => { setSelectedId(null); setDeleteTarget(selected); }}
                     className="flex items-center justify-center gap-2 rounded-xl border border-red-200 bg-white px-4 py-2.5 text-sm font-medium text-red-600 hover:bg-red-50 transition-colors"
                   >
                     <Trash2 className="h-4 w-4" />
@@ -841,7 +864,7 @@ export default function ShipmentsPage() {
         }
       >
         <div className="space-y-4">
-          <RecordPicker kind="order" value={form.order_id} display={orderRefs[form.order_id]} onChange={updateField("order_id")} />
+          <RecordPicker kind="order" value={form.order_id} display={orderRefs[form.order_id]?.order_number || orderRefs[form.order_id]?.reference || undefined} onChange={updateField("order_id")} />
           <FormInput label="Reference" name="reference" value={form.reference} onChange={updateField("reference")} placeholder="e.g. SHP-001" required />
           <div className="space-y-1.5">
             <label className="block text-sm font-medium text-dark-700">Method <span className="text-red-500">*</span></label>

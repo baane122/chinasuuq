@@ -250,11 +250,12 @@ async function selectInBatches<T>({
   });
 }
 
-/** The only three columns the shipment console links with. */
+/** Reference and customer tracking stage for a shipment’s linked order. */
 export interface OrderRefRow {
   id: string;
   order_number: string | null;
   reference: string | null;
+  status: string | null;
 }
 
 /**
@@ -277,7 +278,7 @@ export async function getOrderRefsByIds(ids: string[]) {
 
   const view = await selectInBatches<OrderRefRow>({
     table: "admin_orders_view",
-    columns: "id, order_number, reference",
+    columns: "id, order_number, reference, status",
     column: "id",
     values: unique,
     label: "shipment order references",
@@ -290,7 +291,7 @@ export async function getOrderRefsByIds(ids: string[]) {
   const missing = unique.filter((id) => !found.has(id));
   const base = await selectInBatches<OrderRefRow>({
     table: "orders",
-    columns: "id, reference",
+    columns: "id, reference, status",
     column: "id",
     values: missing,
     label: "shipment order references (base table)",

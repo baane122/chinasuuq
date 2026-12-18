@@ -256,6 +256,29 @@ test("all staff sections fit phone and desktop screens without route errors", as
   expect(errors).toEqual([]);
 });
 
+test("Quick access moves a pinned route once and restores its section when unpinned", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/admin/");
+  const nav = page.getByRole("navigation", { name: "Administration" });
+  const edit = nav.getByRole("button", { name: "Edit quick access", exact: true });
+  const pin = nav.getByRole("button", { name: "Pin Products", exact: true });
+  const quick = nav.getByRole("group", { name: "Quick access" });
+  const product = { name: "Products", exact: true };
+  await edit.click();
+  await pin.click();
+  await expect(pin).toHaveAttribute("aria-pressed", "true");
+  await nav.getByRole("button", { name: "Done editing quick access" }).click();
+  await expect(quick.getByRole("link", product)).toBeVisible();
+  await page.reload();
+  await expect(quick.getByRole("link", product)).toBeVisible();
+  await expect(nav.getByRole("link", product)).toHaveCount(1);
+  await edit.click();
+  await pin.click();
+  await nav.getByRole("button", { name: "Done editing quick access" }).click();
+  await expect(quick.getByRole("link", product)).toHaveCount(0);
+  await expect(nav.getByRole("group", { name: "Catalog" }).getByRole("link", product)).toBeVisible();
+});
+
 test("command search resets its cursor and opens the Somalia collection", async ({ page }) => {
   await page.goto("/admin/");
   const shelf = page.getByRole("region", { name: "Somalia picks" });

@@ -1,6 +1,7 @@
 "use client";
 
 import "./workspace.css";
+import "./shell.css";
 
 import { useEffect, useState, useRef } from "react";
 import { useLoaderEffect } from "@/lib/useLoaderEffect";
@@ -32,9 +33,13 @@ import {
   Menu,
   X,
   Bell,
-  ChevronLeft,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Check,
+  Pin,
+  Store,
+  ArrowUpRight,
   Search,
-  ChevronRight,
   Circle,
   Sparkles,
   History,
@@ -42,11 +47,11 @@ import {
   Megaphone,
   Flame,
 } from "lucide-react";
-import { cn } from "@/lib/utils";
 import { ToastProvider } from "@/components/admin/Toast";
 import { ThemeToggle } from "@/components/admin/ThemeToggle";
 import { LivePill } from "@/components/admin/ui";
 import { CommandPalette } from "@/components/admin/CommandPalette";
+import { usePanelFocus } from "@/components/admin/usePanelFocus";
 
 /* ─── Navigation items with badge counts ────────────────────────── */
 interface NavItem {
@@ -79,8 +84,8 @@ const NAV_ITEMS_BASE: Omit<NavItem, "badge">[] = [
 ];
 
 /* ─── Sidebar sections (grouped by href mapping into NAV_ITEMS_BASE) ── */
+const FIXED_LINKS = ["/admin", "/admin/queue"];
 const NAV_SECTIONS: { title: string; hrefs: string[] }[] = [
-  { title: "Overview", hrefs: ["/admin", "/admin/queue"] },
   { title: "Commerce", hrefs: ["/admin/orders", "/admin/customers", "/admin/payments", "/admin/quotes"] },
   {
     title: "Fulfilment",
@@ -96,9 +101,134 @@ const NAV_SECTIONS: { title: string; hrefs: string[] }[] = [
   },
 ];
 
-/* Search results now come from the ⌘K command palette, which owns its own
- * route + action registry. `SearchResult`/`ALL_ROUTES` were the old page-only
- * dropdown's data source and have been removed with it. */
+// Only routes from our registry can be moved into Quick access.
+const PINNABLE = new Set(NAV_SECTIONS.flatMap(({ hrefs }) => hrefs));
+
+function readPins(key: string): string[] {
+  try {
+    const entries: unknown = JSON.parse(localStorage.getItem(key) ?? "[]");
+    if (Array.isArray(entries)) {
+      return [...new Set(entries.filter(href => PINNABLE.has(href)))];
+    }
+  } catch { /* Private browsing or invalid data. */ }
+  return [];
+}
+
+function AdminNavigation({
+  userId, items, pathname, collapsed, drawerOpen, editing, onEdit, onNavigate,
+}: {
+  userId: string;
+  items: NavItem[];
+  pathname: string;
+  collapsed: boolean;
+  drawerOpen: boolean;
+  editing: boolean;
+  onEdit: (next: boolean) => void;
+  onNavigate: () => void;
+}) {
+  // The authenticated shell only mounts on the client after the role check.
+  const key = `chinasuuq.admin.pins.${userId}`;
+  const [pins, setPins] = useState(() => readPins(key));
+  const nav = useRef<HTMLElement>(null);
+  const editButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const sync = (event: StorageEvent) => {
+      if (event.key === key || event.key === null) setPins(readPins(key));
+    };
+    window.addEventListener("storage", sync);
+    return () => window.removeEventListener("storage", sync);
+  }, [key]);
+  useEffect(() => {
+    if (nav.current && !editing && document.activeElement !== editButton.current) {
+      nav.current.querySelector("[aria-current]")?.scrollIntoView({ block: "nearest" });
+    }
+  }, [pathname, drawerOpen, collapsed, editing]);
+
+  function togglePin(href: string) {
+    const next = pins.includes(href) ? pins.filter(pin => pin !== href) : [...pins, href];
+    setPins(next);
+    try { localStorage.setItem(key, JSON.stringify(next)); } catch { /* Session only. */ }
+  }
+  const routes = new Map(items.map(item => [item.href, item]));
+  const sections = editing ? NAV_SECTIONS : [
+    { title: "Quick access", hrefs: [...FIXED_LINKS, ...pins] },
+    ...NAV_SECTIONS.map(section => ({
+      ...section, hrefs: section.hrefs.filter(href => !pins.includes(href)),
+    })),
+  ];
+
+  return (
+    <nav ref={nav} aria-label="Administration" className="rail-nav"
+      onKeyDown={event => {
+        if (editing && event.key === "Escape") {
+          event.preventDefault();
+          onEdit(false);
+          editButton.current?.focus();
+        }
+      }}
+    >
+      {!collapsed && (
+        <div className="rail-edit" data-editing={editing}>
+          <span>{editing ? "Pin pages" : "Quick access"}</span>
+          <button type="button" ref={editButton}
+            aria-label={editing ? "Done editing quick access" : "Edit quick access"}
+            onClick={() => {
+              nav.current?.scrollTo(0, 0);
+              onEdit(!editing);
+            }}
+          >
+            {editing ? <Check size={14} /> : <Pin size={13} />}
+            {editing ? "Done" : "Edit"}
+          </button>
+        </div>
+      )}
+      {sections.map(({ title, hrefs }) => hrefs.length > 0 && (
+        <div className="rail-group" key={title} role="group" aria-label={title}>
+          {!collapsed && title !== "Quick access" && <p>{title}</p>}
+          {hrefs.map(href => {
+            const item = routes.get(href);
+            if (!item) return null;
+            const { icon: Icon, label, badge } = item;
+            const active = item.match ? item.match.includes(pathname)
+              : pathname === href || pathname.startsWith(href + "/");
+            if (editing) {
+              const pinned = pins.includes(href);
+              return (
+                <button key={href} className="rail-link" type="button"
+                  aria-label={`Pin ${label}`} aria-pressed={pinned}
+                  onClick={() => togglePin(href)}
+                >
+                  <Icon size={17} />
+                  <span>{label}</span>
+                  <span className="rail-check">{pinned && <Check size={13} />}</span>
+                </button>
+              );
+            }
+            return (
+              <Link key={href} href={href} className="rail-link" onClick={onNavigate}
+                title={collapsed ? label : undefined} aria-label={label}
+                aria-current={active ? "page" : undefined}
+              >
+                <Icon size={collapsed ? 19 : 17} />
+                {!collapsed && <span>{label}</span>}
+                {!!badge && <span className="rail-count">{badge > 99 ? "99+" : badge}</span>}
+              </Link>
+            );
+          })}
+        </div>
+      ))}
+    </nav>
+  );
+}
+
+function AdminBrand({ compact = false, onNavigate }: { compact?: boolean; onNavigate?: () => void }) {
+  return (
+    <Link href="/admin" className="rail-brand" aria-label="ChinaSuuq dashboard" onClick={onNavigate}>
+      <img src="/icons/chinasuuq-192.png" width="40" height="40" alt="ChinaSuuq" />
+      {!compact && <span>China<b>Suuq</b></span>}
+    </Link>
+  );
+}
 
 /* ─── Realtime: tables whose writes invalidate the admin shell ────
  * source_products is here because the Products screen and the dashboard's
@@ -143,38 +273,38 @@ export default function ProtectedLayout({
   const [online, setOnline] = useState(true);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [railCollapsed, setCollapsed] = useState(false);
+  const [shortcut, setShortcut] = useState("Ctrl K");
   const collapsed = railCollapsed && !sidebarOpen;
   useLoaderEffect(() => {
     try { setCollapsed(localStorage.getItem("cs-admin-rail") === "collapsed"); } catch { /* use default width */ }
     setOnline(navigator.onLine);
+    if (/Mac|iPhone|iPad/.test(navigator.userAgent)) setShortcut("⌘ K");
   }, []);
 
+  const [editingPins, setEditingPins] = useState(false);
   function toggleRail() {
+    setEditingPins(false);
     setCollapsed(!collapsed);
     try { localStorage.setItem("cs-admin-rail", collapsed ? "expanded" : "collapsed"); } catch { /* session only */ }
   }
+  function closeMenu() {
+    setEditingPins(false);
+    setSidebarOpen(false);
+  }
   const menuButton = useRef<HTMLButtonElement>(null);
-  const closeButton = useRef<HTMLButtonElement>(null);
+  const rail = usePanelFocus<HTMLElement>(sidebarOpen, closeMenu);
   const content = useRef<HTMLElement>(null);
   useEffect(() => {
     content.current?.scrollTo(0, 0);
   }, [pathname]);
   useEffect(() => {
     if (!sidebarOpen) return;
-    const main = content.current;
-    const trigger = menuButton.current;
-    if (main) main.inert = true;
-    closeButton.current?.focus();
-    const close = () => setSidebarOpen(false);
-    const escape = (e: KeyboardEvent) => { if (e.key === "Escape") close(); };
     const desktop = window.matchMedia("(min-width: 48rem)");
-    desktop.addEventListener("change", close);
-    window.addEventListener("keydown", escape);
+    const trigger = menuButton.current;
+    desktop.addEventListener("change", closeMenu);
     return () => {
-      desktop.removeEventListener("change", close);
-      window.removeEventListener("keydown", escape);
-      if (main) main.inert = false;
-      trigger?.focus();
+      desktop.removeEventListener("change", closeMenu);
+      trigger?.focus({ preventScroll: true });
     };
   }, [sidebarOpen]);
   // Starting empty meant one failed head-count (or a slow first batch) left the
@@ -183,6 +313,7 @@ export default function ProtectedLayout({
     NAV_ITEMS_BASE.map((item) => ({ ...item, badge: null }))
   );
   const [notifCount, setNotifCount] = useState(0);
+  const [adminId, setAdminId] = useState("dev");
   const [adminName, setAdminName] = useState("Admin");
   const [adminEmail, setAdminEmail] = useState("");
   const [adminRole, setAdminRole] = useState("admin");
@@ -306,9 +437,10 @@ export default function ProtectedLayout({
         }
         setRoleError(null);
         setIsAuthenticated(true);
-        setAdminRole(role);
+        setAdminId(verifiedId);
+        setAdminRole(context.staff_role || role);
         setAdminName(
-          session.user?.user_metadata?.full_name ||
+          (typeof session.user.user_metadata?.full_name === "string" && session.user.user_metadata.full_name.trim()) ||
             session.user?.email?.split("@")[0] ||
             "Admin"
         );
@@ -591,260 +723,77 @@ export default function ProtectedLayout({
     router.replace("/admin/login");
   };
 
-  const isActive = (item: NavItem) =>
-    item.match
-      ? item.match.includes(pathname)
-      : pathname.startsWith(item.href);
-
-  const currentPageTitle = (() => {
-    const exact = NAV_ITEMS_BASE.find((item) =>
-      (item.match ?? [item.href]).includes(pathname)
-    );
-    if (exact) return exact.label;
-    const prefixed = [...NAV_ITEMS_BASE]
-      .sort((a, b) => b.href.length - a.href.length)
-      .find((item) => pathname.startsWith(item.href));
-    return prefixed?.label ?? "Dashboard";
-  })();
+  const initials = adminName.split(/\s+/).slice(0, 2).map(part => part.charAt(0)).join("").toUpperCase();
 
   return (
     <ToastProvider>
       <div className="admin-shell flex h-dvh overflow-hidden bg-[var(--admin-canvas)] text-[var(--admin-text)]">
-        {/* ─── Sidebar ──────────────────────────────────────── */}
         <aside
+          ref={rail}
           id="admin-rail"
-          className={cn(
-            "fixed inset-y-0 left-0 z-50 flex shrink-0 flex-col bg-[var(--admin-rail)] text-white transition-[width,transform] duration-300 ease-[var(--ease-out-quint)] md:static",
-            collapsed ? "w-[76px]" : "w-[230px]",
-            sidebarOpen
-              ? "translate-x-0"
-              : "invisible -translate-x-full md:visible md:translate-x-0"
-          )}
+          aria-label="Admin menu"
+          role={sidebarOpen ? "dialog" : undefined}
+          aria-modal={sidebarOpen || undefined}
+          data-compact={collapsed}
+          data-open={sidebarOpen}
         >
-          {/* Logo */}
-          <div
-            className={cn(
-              "relative flex h-16 items-center gap-3 border-b border-white/[0.06] px-4",
-              collapsed && "justify-center px-0"
-            )}
-          >
-            <Link href="/admin" onClick={() => setSidebarOpen(false)} className="flex min-w-0 items-center gap-3">
-              <img
-                src="/admin/icons/mark.webp"
-                alt="ChinaSuuq"
-                className="h-10 w-10 shrink-0 rounded-xl bg-white object-contain"
-              />
-              {!collapsed && <span className="truncate text-sm font-semibold tracking-tight text-white">China<span className="text-brand-500">Suuq</span><br/><small className="font-medium text-white/65">Operations</small></span>}
+          <div className="rail-head">
+            <AdminBrand compact={collapsed} onNavigate={closeMenu} />
+            <button type="button" className="rail-close" aria-label="Close menu" onClick={closeMenu}>
+              <X size={20} />
+            </button>
+          </div>
+          <AdminNavigation key={adminId} userId={adminId} items={navItems} pathname={pathname}
+            collapsed={collapsed} drawerOpen={sidebarOpen} editing={editingPins}
+            onEdit={setEditingPins} onNavigate={closeMenu} />
+          <footer className="rail-user">
+            <Link href="/admin/settings" aria-label="Account settings" title={adminEmail || "Settings"}
+              onClick={closeMenu}>
+              <span className="rail-avatar">{initials}</span>
+              {!collapsed && <span className="rail-identity">
+                <strong>{adminName}</strong>
+                <span>{adminRole.replaceAll("_", " ")}</span>
+              </span>}
             </Link>
-            <button
-              ref={closeButton}
-              onClick={() => setSidebarOpen(false)}
-              className="absolute right-3 top-1/2 -translate-y-1/2 rounded-lg p-1 text-white/60 transition-colors hover:bg-white/10 hover:text-white md:hidden"
-              aria-label="Close menu"
-            >
-              <X className="h-5 w-5" />
+            <button type="button" aria-label="Sign out" title="Sign out" onClick={handleSignOut}>
+              <LogOut size={17} />
             </button>
-          </div>
-
-          {/* Nav sections */}
-          <nav aria-label="Administration" className="scrollbar-slim flex-1 overflow-y-auto px-2.5 py-3">
-            {NAV_SECTIONS.map((section) => {
-              const sectionItems = section.hrefs
-                .map((href) => navItems.find((n) => n.href === href))
-                .filter((n): n is NavItem => Boolean(n));
-              if (sectionItems.length === 0) return null;
-              return (
-                <div key={section.title} className="mb-4 last:mb-0">
-                  {!collapsed && (
-                    <p className="mb-1.5 px-2.5 text-[9.5px] font-bold uppercase tracking-[0.16em] text-white/55">
-                      {section.title}
-                    </p>
-                  )}
-                  {collapsed && <div className="mx-2 mb-2 h-px bg-white/[0.06]" />}
-                  <div className="space-y-0.5">
-                    {sectionItems.map((item) => {
-                      const Icon = item.icon;
-                      const active = isActive(item);
-                      return (
-                        <Link
-                          key={item.href}
-                          href={item.href}
-                          onClick={() => setSidebarOpen(false)}
-                          title={collapsed ? item.label : undefined}
-                          aria-label={item.label} aria-current={active ? "page" : undefined}
-                          className={cn(
-                            "group relative flex items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-[13px] font-medium transition-all duration-150",
-                            collapsed && "justify-center px-0 py-2.5",
-                            active
-                              ? "bg-brand-500/15 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.07)]"
-                              : "text-white/75 hover:bg-white/[0.05] hover:text-white/85"
-                          )}
-                        >
-                          {/* Active rail */}
-                          <span
-                            className={cn(
-                              "absolute left-0 top-1/2 h-5 w-[2.5px] -translate-y-1/2 rounded-r-full bg-brand-500 transition-all duration-200",
-                              active ? "opacity-100" : "scale-y-0 opacity-0"
-                            )}
-                          />
-                          <Icon
-                            className={cn(
-                              "shrink-0 transition-colors",
-                              collapsed ? "h-[19px] w-[19px]" : "h-[17px] w-[17px]",
-                              active ? "text-brand-400" : "text-white/60 group-hover:text-white/70"
-                            )}
-                          />
-                          {!collapsed && (
-                            <span className="flex-1 truncate">{item.label}</span>
-                          )}
-                          {!collapsed && item.badge && item.badge > 0 && (
-                            <span className="admin-num min-w-[20px] rounded-full bg-brand-500 px-1.5 py-px text-center text-[10px] font-bold text-white">
-                              {item.badge > 99 ? "99+" : item.badge}
-                            </span>
-                          )}
-                          {collapsed && item.badge && item.badge > 0 && (
-                            <span className="absolute right-2 top-2 h-1.5 w-1.5 rounded-full bg-brand-500 ring-2 ring-[var(--admin-rail)]" />
-                          )}
-                        </Link>
-                      );
-                    })}
-                  </div>
-                </div>
-              );
-            })}
-          </nav>
-
-          {/* ─── Bottom: collapse toggle + sign out ─────────── */}
-          <div className="space-y-0.5 border-t border-white/[0.07] p-2.5">
-            <button
-              onClick={toggleRail}
-              className={cn(
-                "hidden w-full items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-[12.5px] font-medium text-white/60 transition-all hover:bg-white/[0.05] hover:text-white/80 md:flex",
-                collapsed && "justify-center px-0"
-              )}
-              title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-            >
-              <ChevronLeft
-                className={cn(
-                  "h-[17px] w-[17px] shrink-0 transition-transform duration-300",
-                  collapsed && "rotate-180"
-                )}
-              />
-              {!collapsed && <span>Collapse</span>}
-            </button>
-
-            <button
-              aria-label="Sign out"
-              onClick={handleSignOut}
-              className={cn(
-                "flex w-full items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-[12.5px] font-medium text-rose-300/70 transition-all hover:bg-rose-500/10 hover:text-rose-200",
-                collapsed && "justify-center px-0"
-              )}
-            >
-              <LogOut className="h-[17px] w-[17px] shrink-0" />
-              {!collapsed && <span>Sign Out</span>}
-            </button>
-          </div>
+          </footer>
         </aside>
-
-        {/* ─── Backdrop for mobile ──────────────────────────── */}
         {sidebarOpen && (
-          <div
-            className="fixed inset-0 z-40 bg-black/50 backdrop-blur-sm md:hidden"
-            onClick={() => setSidebarOpen(false)}
-          />
+          <div className="fixed inset-0 z-40 bg-black/50 backdrop-blur-sm md:hidden" onClick={closeMenu} />
         )}
-
-        {/* ─── Main content ─────────────────────────────────── */}
-        <main ref={content} className="admin-main min-w-0 flex-1 overflow-auto">
-          {/* Topbar */}
-          <header className="sticky top-0 z-30 flex h-16 items-center gap-3 border-b border-[var(--admin-border)] bg-[var(--admin-glass)] px-4 backdrop-blur-xl backdrop-saturate-150 md:gap-4 md:px-7">
-            <button
-              ref={menuButton}
-              aria-controls="admin-rail"
-              aria-expanded={sidebarOpen}
-              onClick={() => setSidebarOpen(true)}
-              className="admin-icon-btn -ml-1.5 shrink-0 md:hidden"
-              aria-label="Open menu"
-            >
-              <Menu className="h-5 w-5" />
+        <main ref={content} inert={sidebarOpen} className="admin-main min-w-0 flex-1 overflow-auto">
+          <header className="desk-toolbar">
+            <button ref={menuButton} type="button" aria-controls="admin-rail" aria-expanded={sidebarOpen}
+              onClick={() => setSidebarOpen(true)} className="admin-icon-btn md:hidden" aria-label="Open menu">
+              <Menu size={21} />
             </button>
-
-            <Link href="/admin" className="mr-auto shrink-0 md:hidden" aria-label="ChinaSuuq dashboard">
-              <img src="/admin/icons/mark.webp" alt="ChinaSuuq" width="40" height="40" className="rounded-xl object-contain" />
-            </Link>
-            {/* Breadcrumb */}
-            <div className="hidden min-w-0 flex-1 items-center gap-2 text-[12px] md:flex">
-              <span className="hidden font-medium text-[var(--admin-text-faint)] sm:inline">
-                {NAV_SECTIONS.find(group => group.hrefs.includes(pathname))?.title || "Admin"}
-              </span>
-              <ChevronRight className="hidden h-3 w-3 shrink-0 text-[var(--admin-text-faint)] opacity-60 sm:inline" />
-              <span className="truncate font-bold tracking-[-0.01em] text-[var(--admin-text)]">
-                {currentPageTitle}
-              </span>
-              {!online && (
-                <span className="ml-1 inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-500/12 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-600 dark:text-amber-400">
-                  Reconnecting
-                </span>
-              )}
-            </div>
-
-            <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
-              {/* Live status — only while the shell is authenticated and online */}
-              <div className="hidden sm:block">
-                <LivePill connected={liveConnected && online} />
-              </div>
-
-              {/* Theme toggle */}
+            <AdminBrand />
+            <button type="button" className="admin-icon-btn hidden md:inline-flex"
+              aria-controls="admin-rail" aria-expanded={!collapsed} onClick={toggleRail}
+              title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+              aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}>
+              {collapsed ? <PanelLeftOpen size={19} /> : <PanelLeftClose size={19} />}
+            </button>
+            <button type="button" className="toolbar-search"
+              onClick={() => setPaletteOpen(true)}
+              aria-label="Open command palette" title="Search pages and actions (⌘K or Ctrl+K)">
+              <Search size={17} />
+              <span>Search pages and actions</span>
+              <kbd>{shortcut}</kbd>
+            </button>
+            <div className="toolbar-actions">
+              <LivePill connected={liveConnected && online} className="toolbar-status" />
+              <a href="/" target="_blank" rel="noopener noreferrer" className="toolbar-store"
+                aria-label="View store in a new tab" title="View store in a new tab">
+                <Store size={17} /><span>View store</span><ArrowUpRight size={14} />
+              </a>
               <ThemeToggle />
-
-              {/* Command palette trigger */}
-              <button
-                onClick={() => setPaletteOpen(true)}
-                className="group flex h-9 items-center gap-2 rounded-xl border border-[var(--admin-border)] bg-[var(--admin-surface)] px-2.5 text-[var(--admin-text-faint)] transition-colors hover:border-[var(--admin-border-strong)] hover:text-[var(--admin-text-muted)]"
-                aria-label="Open command palette"
-                title="Search pages and actions (⌘K)"
-              >
-                <Search className="h-4 w-4 shrink-0" />
-                <span className="hidden text-[12.5px] font-medium lg:inline">Search…</span>
-                <kbd className="hidden shrink-0 rounded border border-[var(--admin-border)] bg-[var(--admin-surface-2)] px-1.5 py-0.5 text-[10px] font-semibold lg:block">
-                  ⌘K
-                </kbd>
-              </button>
-
-              {/* Notification bell */}
-              <Link
-                href="/admin/notifications"
-                aria-label={notifCount > 0 ? `Notifications (${notifCount} unread)` : "Notifications"}
-                className="admin-icon-btn relative"
-              >
-                <Bell className="h-[18px] w-[18px]" />
-                {notifCount > 0 && (
-                  <span className="admin-num absolute -right-0.5 -top-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-brand-500 px-1 text-[9px] font-bold text-dark-950 ring-2 ring-[var(--admin-glass)]">
-                    {notifCount > 99 ? "99+" : notifCount}
-                  </span>
-                )}
-              </Link>
-
-              <div className="hidden h-6 w-px bg-[var(--admin-border)] sm:block" />
-
-              {/* Admin chip */}
-              <Link href="/admin/settings" aria-label="Account settings"
-                className="operator-link flex items-center gap-2.5"
-                title={adminEmail || "Settings"}
-              >
-                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-brand-500 to-brand-700 text-[11px] font-bold text-white shadow-sm shadow-brand-500/30">
-                  {adminName.charAt(0).toUpperCase()}
-                </div>
-                <div className="hidden min-w-0 max-w-40 leading-tight lg:block">
-                  <p className="truncate text-[12.5px] font-semibold text-[var(--admin-text)]">
-                    {adminName}
-                  </p>
-                  <p className="flex items-center gap-1 text-[9.5px] font-bold uppercase tracking-[0.08em] text-[var(--admin-text-faint)]">
-                    <Circle className="h-1.5 w-1.5 fill-current text-emerald-500" />
-                    {adminRole.replaceAll("_", " ")}
-                  </p>
-                </div>
+              <Link href="/admin/notifications" className="admin-icon-btn relative"
+                aria-label={notifCount > 0 ? `Notifications (${notifCount} unread)` : "Notifications"}>
+                <Bell size={19} />
+                {notifCount > 0 && <span className="toolbar-count">{notifCount > 99 ? "99+" : notifCount}</span>}
               </Link>
             </div>
           </header>

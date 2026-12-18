@@ -5,8 +5,10 @@ import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 import { cn } from "@/lib/utils";
-import { Loader2, Save, RefreshCw, CheckCircle2, AlertCircle } from "lucide-react";
+import { Loader2, Save, RefreshCw, CheckCircle2, AlertCircle, Smartphone, Plane, Ship, Truck } from "lucide-react";
 import { z } from "zod";
+import { androidDownload } from "@/lib/androidDownload";
+import { checkoutFreight, estimateLine } from "./checkoutFreight";
 import { AiSettingsTab } from "@/components/admin/AiSettingsTab";
 import { PageHeader, SectionCard, Field } from "@/components/admin/ui";
 import { adminErrorMessage, saveExchangeRate } from "@/lib/admin/supabase-data";
@@ -71,6 +73,7 @@ export default function SettingsPage() {
 
   // Shipping settings
   const [methods, setMethods] = useState(shippingMethods);
+  const [sampleWeight, setSampleWeight] = useState("12");
   const [isLoadingShipping, setIsLoadingShipping] = useState(true);
   const latestShipping = useRef(0);
   const [shippingError, setShippingError] = useState<string | null>(null);
@@ -428,7 +431,7 @@ export default function SettingsPage() {
       if (!saved || saved.length === 0) {
         throw new Error("Shipping methods were not saved — your role cannot write settings.");
       }
-      setSaveMessage({ type: "success", text: "Shipping methods saved" });
+      setSaveMessage({ type: "success", text: "Shipping methods saved for staff" });
     } catch (err) {
       setSaveMessage({ type: "error", text: adminErrorMessage(err, "Failed to save") });
     } finally {
@@ -443,10 +446,11 @@ export default function SettingsPage() {
       // direction exchange_rates stores. This fills the ONE box; the shilling
       // figure is a fixed checkout constant and is deliberately not fetched
       // (the market rate and the app's 530 are different numbers on purpose).
-      const res = await fetch("https://open.er-api.com/v6/latest/USD");
+      const res = await fetch("https://api.exchangerate-api.com/v4/latest/USD");
       if (!res.ok) throw new Error(`Rate API returned ${res.status}`);
       const data = await res.json();
 
+      if (data?.base !== "USD") throw new Error("Rate source did not return a USD quote.");
       const cnyPerUsd = normalizeCnyPerUsd(Number(data?.rates?.CNY));
       if (cnyPerUsd === null) {
         throw new Error("Live rate failed the plausibility check — nothing was loaded");
@@ -513,7 +517,7 @@ export default function SettingsPage() {
       {activeTab === "General" && (
         <SectionCard
           title="General Settings"
-          subtitle="Store identity and contact details"
+          subtitle="Store details for staff. Saving here does not change the name, support contacts or language in the Android app."
           bodyClassName="space-y-6"
         >
           {generalError && (
@@ -677,7 +681,7 @@ export default function SettingsPage() {
       {activeTab === "Shipping" && (
         <SectionCard
           title="Shipping Methods"
-          subtitle="Base rates applied to orders at checkout"
+          subtitle="Save reference rates for staff and compare them with Android checkout estimates."
           bodyClassName="space-y-4"
         >
           {shippingError && (
@@ -687,62 +691,94 @@ export default function SettingsPage() {
               <button className="admin-btn-outline shrink-0" onClick={fetchShipping}>Retry</button>
             </div>
           )}
-          {methods.map((method) => (
-            <div
-              key={method.id}
-              className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-dark-900/[0.06] p-4 transition-colors hover:border-dark-900/15"
-            >
-              <div className="flex items-center gap-3.5">
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand-50 text-sm font-bold uppercase text-brand-600">
-                  {method.id.charAt(0).toUpperCase()}
-                </div>
-                <div>
-                  <p className="text-sm font-semibold text-dark-900">{method.label}</p>
-                  <p className="text-xs text-dark-900/40">
-                    {method.unit} · Est. {method.estimatedDays}
-                  </p>
-                </div>
-              </div>
-              <fieldset disabled={isSaving || isLoadingShipping || !!shippingError} className="grid min-w-0 grid-cols-2 gap-3 sm:max-w-72">
-                <div className="min-w-0">
-                  <label htmlFor={`shipping-rate-${method.id}`} className="admin-label">Rate ($/kg)</label>
-                  <input id={`shipping-rate-${method.id}`}
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={Number.isFinite(method.baseRate) ? method.baseRate : ""}
-                    onChange={(e) => {
-                      setMethods((prev) =>
-                        prev.map((m) =>
-                          m.id === method.id ? { ...m, baseRate: e.target.valueAsNumber } : m
-                        )
-                      );
-                    }}
-                    className="admin-input h-9 px-3 text-right"
-                  />
-                </div>
-                <div className="min-w-0">
-                  <label htmlFor={`shipping-days-${method.id}`} className="admin-label">Est. Days</label>
-                  <input id={`shipping-days-${method.id}`}
-                    type="text"
-                    value={method.estimatedDays}
-                    onChange={(e) => {
-                      setMethods((prev) =>
-                        prev.map((m) =>
-                          m.id === method.id ? { ...m, estimatedDays: e.target.value } : m
-                        )
-                      );
-                    }}
-                    className="admin-input h-9 px-3 text-right"
-                  />
-                </div>
-              </fieldset>
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[var(--admin-surface-2)] p-4">
+            <div className="min-w-0 flex-1 basis-56">
+              <p className="flex items-center gap-2 text-sm font-semibold text-[var(--admin-text)]">
+                <Smartphone aria-hidden className="h-4 w-4 text-[var(--action)]" />
+                Android checkout · Build {androidDownload.build}
+              </p>
+              <p className="mt-1 text-xs leading-relaxed text-[var(--admin-text-muted)]">
+                {checkoutFreight("air")
+                  ? "Test one cart line using its total weight. Customers pay freight on arrival in Somalia."
+                  : "Checkout estimates for this build have not been verified."}
+              </p>
             </div>
-          ))}
+            {checkoutFreight("air") && (
+              <div className="w-full sm:w-40">
+                <label htmlFor="sample-weight" className="admin-label">Sample weight (kg)</label>
+                <input id="sample-weight" className="admin-input h-9 text-right tabular-nums"
+                  type="number" min="0.01" step="0.01" inputMode="decimal" placeholder="Enter kg"
+                  value={sampleWeight} onChange={event => setSampleWeight(event.target.value)} />
+              </div>
+            )}
+          </div>
+          {methods.map((method) => {
+            const terms = checkoutFreight(method.id);
+            const estimate = terms ? estimateLine(terms, Number(sampleWeight)) : null;
+            const Icon = method.id === "air" ? Plane : method.id === "sea" ? Ship : Truck;
+            return (
+              <div
+                key={method.id}
+                className="grid min-w-0 items-center gap-4 rounded-xl border border-[var(--admin-border)] p-4 sm:grid-cols-2 xl:grid-cols-[1fr_1.6fr_2fr]"
+              >
+                <div className="flex items-center gap-3 sm:col-span-2 xl:col-span-1">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-500/10 text-[var(--action)]">
+                    <Icon aria-hidden className="h-5 w-5" />
+                  </div>
+                  <p className="text-sm font-semibold text-[var(--admin-text)]">{method.label}</p>
+                </div>
+                <div className="min-w-0 text-xs leading-relaxed text-[var(--admin-text-muted)]">
+                  {terms ? (
+                    <>
+                      <p className="font-semibold tabular-nums text-[var(--admin-text)]" aria-live="polite">
+                        Android estimate {estimate === null ? "—" : `$${estimate.toFixed(2)}`}
+                      </p>
+                      <p>${terms.rate.toFixed(2)}/kg · ${terms.minimum} minimum · {terms.days} days</p>
+                    </>
+                  ) : terms === null ? "Unavailable at Android checkout" : "Estimate unavailable"}
+                </div>
+                <fieldset disabled={isSaving || isLoadingShipping || !!shippingError} className="grid min-w-0 grid-cols-2 gap-3">
+                  <legend className="sr-only">{method.label} staff reference</legend>
+                  <div className="min-w-0">
+                    <label htmlFor={`shipping-rate-${method.id}`} className="admin-label">Staff rate ($/kg)</label>
+                    <input id={`shipping-rate-${method.id}`}
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={Number.isFinite(method.baseRate) ? method.baseRate : ""}
+                      onChange={(e) => {
+                        setMethods((prev) =>
+                          prev.map((m) =>
+                            m.id === method.id ? { ...m, baseRate: e.target.valueAsNumber } : m
+                          )
+                        );
+                      }}
+                      className="admin-input h-9 px-3 text-right"
+                    />
+                  </div>
+                  <div className="min-w-0">
+                    <label htmlFor={`shipping-days-${method.id}`} className="admin-label">Staff estimate</label>
+                    <input id={`shipping-days-${method.id}`}
+                      type="text"
+                      value={method.estimatedDays}
+                      onChange={(e) => {
+                        setMethods((prev) =>
+                          prev.map((m) =>
+                            m.id === method.id ? { ...m, estimatedDays: e.target.value } : m
+                          )
+                        );
+                      }}
+                      className="admin-input h-9 px-3 text-right"
+                    />
+                  </div>
+                </fieldset>
+              </div>
+            );
+          })}
 
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-dark-900/[0.06] pt-4">
             <p className="text-xs leading-relaxed text-dark-900/60">
-              These rates apply to checkout and new quotes.
+              Saving these rates updates the staff reference only. Android checkout estimates stay the same.
             </p>
             <button
               onClick={handleSaveShipping}

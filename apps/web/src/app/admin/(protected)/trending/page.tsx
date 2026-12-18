@@ -59,6 +59,7 @@ import {
   Plus,
   RefreshCw,
   Store,
+  Smartphone,
   Tag,
   TrendingUp,
 } from "lucide-react";
@@ -107,8 +108,10 @@ import EventLedger from "@/components/admin/trending/EventLedger";
 import PublishPreview from "@/components/admin/trending/PublishPreview";
 import TrendingInsights from "@/components/admin/trending/TrendingInsights";
 import { SHELF_TARGET } from "@/lib/admin/trendingInsights";
+import { MOBILE_SLOTS } from "./mobileHome";
+import MobileScreens from "./MobileScreens";
 
-type Tab = "shelf" | "behaviour" | "insights" | "ledger" | "preview";
+type Tab = "mobile" | "shelf" | "behaviour" | "insights" | "ledger" | "preview";
 
 /** Module scope keeps `useUrlFilters` from re-parsing on every render. */
 const FILTER_DEFAULTS: Record<string, string> = {
@@ -123,6 +126,7 @@ const HOME_LIMIT = 12;
 
 const TABS: { value: Tab; label: string; icon: typeof Pin; hint: string }[] = [
   { value: "shelf", label: "Shelf", icon: Pin, hint: "The ordered staff-picked list customers see first" },
+  { value: "mobile", label: "Mobile screens", icon: Smartphone, hint: "Preview and manage the Home row in the app" },
   { value: "behaviour", label: "Behaviour", icon: Flame, hint: "The live ranking over product_events" },
   { value: "insights", label: "Insights", icon: TrendingUp, hint: "Fill, demand mix and momentum, from the same rows" },
   { value: "ledger", label: "Event ledger", icon: ListChecks, hint: "Raw recorded customer actions" },
@@ -183,6 +187,7 @@ function TrendingScreen() {
   const { values, set } = useUrlFilters(FILTER_DEFAULTS);
 
   const tab = (TABS.some((t) => t.value === values.tab) ? values.tab : "shelf") as Tab;
+  const mobile = tab === "mobile";
   const days = clampDays(values.window);
   const limit = clampLimit(values.limit);
   const locale: Locale = values.lang === "so" ? "so" : "en";
@@ -257,6 +262,7 @@ function TrendingScreen() {
    * its rows and a cap is not a total. */
   useLoaderEffect(
     async ({ cancelled }) => {
+      if (mobile) return;
       setEventsCount(null);
       setEventsCountFailed(false);
       const { count, error } = await supabase
@@ -271,24 +277,26 @@ function TrendingScreen() {
         setEventsCount(count ?? 0);
       }
     },
-    [days, refreshKey]
+    [days, refreshKey, mobile]
   );
 
   useLoaderEffect(
     async ({ cancelled }) => {
+      if (mobile) return;
       const res = await fetchBehaviourTrending(days, 5);
       if (cancelled()) return;
       setBehaviourError(res.error);
       const top = res.rows[0];
       setBehaviourTop(top ? { name: top.name, score: top.score } : null);
     },
-    [days, refreshKey]
+    [days, refreshKey, mobile]
   );
 
   /* The served shelf. Same call, same settings as the removed home section, so the
    * Publish preview below and the KPI strip cannot disagree with each other. */
   const loadFeed = useCallback(async () => {
     const request = ++feedRequest.current;
+    if (mobile) return;
     setFeedLoading(true);
     setFeedError(null);
     const res = await fetchTrendingFeed({ days, limit, locale });
@@ -300,7 +308,7 @@ function TrendingScreen() {
       return;
     }
     setFeed(res.data);
-  }, [days, limit, locale]);
+  }, [days, limit, locale, mobile]);
 
   useLoaderEffect(() => loadFeed(), [loadFeed, refreshKey, liveVersion]);
 
@@ -313,6 +321,10 @@ function TrendingScreen() {
 
   const handlePin = useCallback(
     async (product: CatalogProduct) => {
+      if (mobile && pinnedRank.size >= MOBILE_SLOTS) {
+        toast.info("Home is full. Unpin a product or rearrange the shelf.");
+        return false;
+      }
       if (!canEdit || product.status !== "active" || pinnedRank.has(product.id)) {
         toast.error("Only active, unpinned products can be added by staff.");
         return false;
@@ -328,7 +340,7 @@ function TrendingScreen() {
       void loadFeed();
       return true;
     },
-    [pins.length, pinnedBy, locale, loadPins, loadFeed, toast, canEdit, pinnedRank]
+    [pins.length, pinnedBy, locale, loadPins, loadFeed, toast, canEdit, pinnedRank, mobile]
   );
 
   /**
@@ -428,14 +440,14 @@ function TrendingScreen() {
     <div className="space-y-6">
       <PageHeader
         title="Trending"
-        subtitle="Arrange staff picks and compare them with customer activity."
+        subtitle={mobile ? "Manage the products customers see on Home and in Browse." : "Arrange staff picks and compare them with customer activity."}
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <button
-              disabled={!canEdit || pinsLoading || !!pinsError}
+              disabled={!canEdit || pinsLoading || !!pinsError || (mobile && pins.length >= MOBILE_SLOTS)}
               onClick={() => {
                 setPickerOpen(true);
-                if (tab !== "shelf") set("tab", "shelf");
+                if (tab !== "shelf" && !mobile) set("tab", "shelf");
               }}
               className="admin-btn-primary h-9 px-3.5 text-xs"
             >
@@ -443,12 +455,12 @@ function TrendingScreen() {
             </button>
             <button
               onClick={() => setRefreshKey((k) => k + 1)}
-              disabled={pinsLoading || feedLoading}
+              disabled={pinsLoading || (!mobile && feedLoading)}
               className="admin-btn-outline h-9 px-3 text-xs"
-              title="Re-read the shelf, the ranking, the ledger and the preview"
+              title={mobile ? "Refresh the app preview" : "Re-read the shelf, the ranking, the ledger and the preview"}
             >
               <RefreshCw
-                className={cn("h-4 w-4", pinsLoading || feedLoading ? "animate-spin" : "")}
+                className={cn("h-4 w-4", pinsLoading || (!mobile && feedLoading) ? "animate-spin" : "")}
               />
               Refresh
             </button>
@@ -489,7 +501,7 @@ function TrendingScreen() {
       )}
 
       {/* ─── KPI strip ────────────────────────────────────────────── */}
-      <PageGrid className="grid-cols-2 lg:grid-cols-4">
+      {!mobile && <PageGrid className="grid-cols-2 lg:grid-cols-4">
         <StatCard
           label="Pins on the shelf"
           value={pinsError || pinsLoading ? "—" : pins.length}
@@ -524,9 +536,9 @@ function TrendingScreen() {
           tone="error"
           delay={3}
         />
-      </PageGrid>
+      </PageGrid>}
 
-      {behaviourTop && (
+      {!mobile && behaviourTop && (
         <p className="-mt-3 text-[11px] text-dark-900/45 dark:text-neutral-500">
           Most engaged right now:{" "}
           <span className="font-semibold text-dark-900/70 dark:text-neutral-300">{behaviourTop.name}</span>{" "}
@@ -543,7 +555,7 @@ function TrendingScreen() {
             count:
               t.value === "shelf"
                 ? pins.length
-                : t.value === "behaviour" || t.value === "insights"
+                : t.value === "mobile" || t.value === "behaviour" || t.value === "insights"
                   ? undefined
                   : t.value === "ledger"
                     ? (eventsCount ?? undefined)
@@ -552,7 +564,7 @@ function TrendingScreen() {
           value={tab}
           onChange={(next) => set("tab", next)}
         />
-        {behaviourError && (
+        {!mobile && behaviourError && (
           <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-error">
             <AlertTriangle className="h-3.5 w-3.5" />
             Customer activity is unavailable. Refresh to try again.
@@ -561,6 +573,17 @@ function TrendingScreen() {
       </div>
 
       {/* ─── SHELF ────────────────────────────────────────────────── */}
+      {mobile && <MobileScreens
+        lang={locale}
+        setLang={next => set("lang", next)}
+        edit={canEdit && !pinsLoading && !pinsError && !working}
+        loadingPins={pinsLoading}
+        pinnedRank={pinnedRank}
+        onPin={handlePin}
+        onUnpin={handleUnpin}
+        onReorder={() => set("tab", "shelf")}
+      />}
+
       {tab === "shelf" && (
         <SectionCard
           title="Staff picks"
@@ -669,7 +692,7 @@ function TrendingScreen() {
       )}
 
       {/* ─── What decides the order, said once in plain words ─────── */}
-      <div className="grid gap-3 rounded-2xl border border-dark-900/[0.06] bg-white p-4 text-[12px] leading-relaxed text-dark-900/60 shadow-sm sm:grid-cols-3 dark:border-white/[0.08] dark:bg-dark-900 dark:text-neutral-400">
+      {!mobile && <div className="grid gap-3 rounded-2xl border border-dark-900/[0.06] bg-white p-4 text-[12px] leading-relaxed text-dark-900/60 shadow-sm sm:grid-cols-3 dark:border-white/[0.08] dark:bg-dark-900 dark:text-neutral-400">
         <p>
           <span className="font-bold text-dark-900 dark:text-neutral-200">Staff picks</span> come first, in
           the rank order you set here. They are a human choice and are labelled &quot;Selected for you&quot;, never
@@ -683,7 +706,7 @@ function TrendingScreen() {
           <span className="font-bold text-dark-900 dark:text-neutral-200">Best sellers</span> appear only when
           both above are empty. That is 1688/Taobao sales counts — market-wide, not our customers.
         </p>
-      </div>
+      </div>}
 
       {/* ─── Pin picker (side panel) ──────────────────────────────── */}
       <PinPicker
@@ -800,7 +823,7 @@ function TrendingScreen() {
 
       {/* Saved-but-stale guard: the preview feed and the shelf can never disagree,
           because both come from this one screen's reads. */}
-      {feed && feed.servedFrom === "cache" && tab !== "preview" && (
+      {!mobile && feed && feed.servedFrom === "cache" && tab !== "preview" && (
         <p role="status" className="flex items-start gap-2 rounded-xl border border-warning/25 bg-warning/5 px-3 py-2 text-[11px] text-warning">
           <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
           The trending ranking was unreachable when this page last read it, so the preview numbers come from

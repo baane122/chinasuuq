@@ -143,7 +143,7 @@ test("production sign-in shows staff help and keeps development recovery hidden"
   await page.goto("/admin/login/");
   await expect(page.locator("#recovery")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Use recovery code" })).toHaveCount(0);
-  await expect(page.getByRole("img", { name: "ChinaSuuq", exact: true })).toHaveAttribute("src", "/admin/icons/mark.webp");
+  await expect(page.getByRole("img", { name: "ChinaSuuq", exact: true })).toHaveAttribute("src", "/icons/chinasuuq-192.png");
   await page.getByRole("button", { name: "Forgot password?" }).click();
   await expect(page.getByText(/Ask your staff administrator/)).toBeVisible();
 });

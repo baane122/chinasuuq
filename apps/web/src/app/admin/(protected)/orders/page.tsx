@@ -3,6 +3,7 @@
 import { usePanelFocus } from "@/components/admin/usePanelFocus";
 
 import { Suspense, useState, useMemo, useCallback, useRef } from "react";
+import { CustomerTracking } from "@/components/admin/CustomerTracking";
 import { OrderEditor } from "@/components/admin/OrderEditor";
 import { updateOrderBatch } from "@/lib/admin/mutations";
 import { useLoaderEffect } from "@/lib/useLoaderEffect";
@@ -19,7 +20,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import {
   Plus, Pencil, X, Package, CreditCard, MapPin, Clock3, Loader2,
   CheckSquare, Square, Printer, Truck, User, Phone, CalendarDays,
-  RefreshCw, Check, ArrowRight, Download, RotateCcw
+  RefreshCw, Check, ArrowRight, Download, RotateCcw, Link2, ChevronLeft, ChevronRight, ClipboardList, CircleAlert
 } from "lucide-react";
 import { cn, formatUSD, formatDateTime } from "@/lib/utils";
 import {
@@ -115,9 +116,27 @@ const orderPhone = (o: OrderShape | null) => o?.customer_phone || o?.phone || ""
  * can be reloaded, bookmarked or pasted to a colleague. Keys and their defaults:
  * module scope keeps the object identity stable for the hook.
  *   status  order status chip        q  free-text search (server-side ilike)
- *   app     marketplace of any line  from/to  created-at window (client-side)
+ *   app     marketplace within this batch  from/to  UTC created-at window
+ *   payment order payment state      batch  one-based server window
  */
-const FILTER_DEFAULTS = { status: "all", q: "", app: "", from: "", to: "" };
+const FILTER_DEFAULTS = { status: "all", q: "", app: "", from: "", to: "", payment: "", batch: "1" };
+const PAYMENT_STATES = ["pending", "confirmed", "failed", "refunded"];
+const BATCH_SIZE = 250;
+const QUICK_VIEWS = [
+  { label: "All stages", status: "all", payment: "", icon: ClipboardList },
+  { label: "Awaiting review", status: "pending", payment: "", icon: Clock3 },
+  { label: "Failed payments", status: "all", payment: "failed", icon: CircleAlert },
+  { label: "Ready for pickup", status: "ready_for_pickup", payment: "", icon: Package },
+  { label: "Out for delivery", status: "out_for_delivery", payment: "", icon: Truck },
+];
+
+// Resolve at click time so bookmarks preserve the exact UTC days a colleague saw.
+function calendarWindow(days: number) {
+  const now = new Date();
+  const to = now.toISOString().slice(0, 10);
+  now.setUTCDate(now.getUTCDate() - days + 1);
+  return { from: now.toISOString().slice(0, 10), to };
+}
 
 const ORDER_COLUMNS: { key: string; label: string }[] = [
   { key: "reference", label: "Order" },
@@ -129,6 +148,53 @@ const ORDER_COLUMNS: { key: string; label: string }[] = [
   { key: "payment_status", label: "Payment" },
   { key: "created_at", label: "Created" },
 ];
+
+/** Key by order and saved stage so a draft cannot follow the next order. */
+function StageControls({ order, saving, onSave, onCancel }: {
+  order: OrderShape;
+  saving: boolean;
+  onSave: (id: string, stage: string) => Promise<void>;
+  onCancel: () => void;
+}) {
+  const [draft, setDraft] = useState(order.status);
+  const changed = draft !== order.status;
+  const index = STATUS_FLOW.indexOf(order.status);
+  const next = index >= 0 ? STATUS_FLOW[index + 1] : undefined;
+  const label = (value: string) => value.replaceAll("_", " ").replace(/^./, ch => ch.toUpperCase());
+  return (
+    <div className="grid gap-3">
+      <label className="block text-sm font-semibold">Change stage
+        <select className="admin-input mt-2" value={draft} disabled={saving} onChange={e => setDraft(e.target.value)}>
+          {index < 0 && <option value={order.status}>{label(order.status)}</option>}
+          {STATUS_FLOW.map(stage => <option key={stage} value={stage}>{label(stage)}</option>)}
+        </select>
+      </label>
+      <div aria-live="polite">
+        {changed && <p className="mb-2 text-xs font-semibold text-[var(--action)]">Unsaved preview</p>}
+        <CustomerTracking status={draft} payment={order.payment_status} />
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        {changed ? (
+          <>
+            <button className="admin-btn-primary" disabled={saving} onClick={() => onSave(order.id, draft)}>
+              {saving ? <Loader2 size={15} className="animate-spin" /> : <Check size={15} />} Save stage
+            </button>
+            <button className="admin-btn-outline" disabled={saving} onClick={() => setDraft(order.status)}>Discard</button>
+          </>
+        ) : (
+          <>
+            {next && <button className="admin-btn-primary" disabled={saving} onClick={() => onSave(order.id, next)}>
+              Advance to {label(next)}
+              {saving ? <Loader2 size={15} className="animate-spin" /> : <ArrowRight size={15} />}
+            </button>}
+            {!["cancelled", "delivered"].includes(order.status) &&
+              <button disabled={saving} className="admin-btn-outline text-rose-700 dark:text-rose-300" onClick={onCancel}>Cancel order</button>}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
 
 export default function OrdersPage() {
   // useSearchParams() inside a statically prerendered page must sit under a
@@ -149,7 +215,10 @@ export default function OrdersPage() {
 function OrdersPageContent() {
   const { success, error: toastError } = useToast();
 
-  const { values, set, reset, isFiltered } = useUrlFilters(FILTER_DEFAULTS);
+  const { values, set, setMany, reset, isFiltered } = useUrlFilters(FILTER_DEFAULTS);
+  // Filters sent to the server change the result set and must restart paging.
+  const changeFilters = useCallback((patch: Record<string, string>) =>
+    setMany({ ...patch, batch: null }), [setMany]);
   const tablePrefs = useTablePrefs("orders");
   // Orders list only needs order writes; payments and notifications used to
   // re-pull this whole table on every burst.
@@ -169,6 +238,10 @@ function OrdersPageContent() {
   const [saving, setSaving] = useState(false);
   const statusFilter = values.status;
   const appFilter = values.app;
+  const paymentFilter = values.payment;
+  const batch = /^[1-9]\d*$/.test(values.batch) && Number.isSafeInteger(Number(values.batch) * BATCH_SIZE)
+    ? Number(values.batch) : 1;
+  const offset = (batch - 1) * BATCH_SIZE;
 
   // Bulk
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -182,13 +255,36 @@ function OrdersPageContent() {
 
   // The search box is drafted locally and committed to the URL debounced, so
   // typing does not push one history entry per keystroke.
-  const commitSearch = useCallback((v: string) => set("q", v), [set]);
+  const commitSearch = useCallback((v: string) => changeFilters({ q: v }), [changeFilters]);
   const [search, setSearch] = useDebouncedFilterValue(values.q, commitSearch);
 
   // Bulk confirm
   const [bulkConfirmOpen, setBulkConfirmOpen] = useState(false);
 
   const committedSearch = values.q;
+  const searchPending = search.trim() !== committedSearch;
+  const viewKey = JSON.stringify(values);
+  const [selectionView, setSelectionView] = useState(viewKey);
+  // A batch or filter change must never restore a previous bulk selection.
+  if (selectionView !== viewKey) {
+    setSelectionView(viewKey);
+    setSelectedIds(new Set());
+    setBulkStatusOpen(false);
+    setBulkConfirmOpen(false);
+  }
+
+  async function copyView() {
+    const url = new URL(pathname, window.location.origin);
+    for (const [key, fallback] of Object.entries(FILTER_DEFAULTS)) {
+      if (values[key] !== fallback) url.searchParams.set(key, values[key]);
+    }
+    try {
+      await navigator.clipboard.writeText(url.href);
+      success("Order view link copied");
+    } catch {
+      toastError("Copy the URL from your browser to share this view.");
+    }
+  }
 
   const latestRequest = useRef(0);
   const load = useCallback(async (status?: string, q?: string) => {
@@ -196,7 +292,18 @@ function OrdersPageContent() {
     setLoading(true);
     setError(null);
     try {
-      const res = await listOrders({ status: status === "all" ? undefined : status, search: q, from: dateFrom, to: dateTo });
+      if (paymentFilter && !PAYMENT_STATES.includes(paymentFilter)) {
+        setError("Unknown payment filter. Choose a payment status or reset the filters.");
+        return;
+      }
+      if (dateFrom && dateTo && dateFrom.slice(0, 10) > dateTo) {
+        setError("The start date must be on or before the end date.");
+        return;
+      }
+      const res = await listOrders({
+        status: status === "all" ? undefined : status, payment_status: paymentFilter || undefined,
+        search: q, from: dateFrom, to: dateTo, page: batch - 1, pageSize: BATCH_SIZE,
+      });
       if (request !== latestRequest.current) return;
       if (res.ok) {
         setOrders(res.orders);
@@ -218,7 +325,7 @@ function OrdersPageContent() {
       // screen shows nothing but a wheel they cannot escape.
       if (request === latestRequest.current) setLoading(false);
     }
-  }, [dateFrom, dateTo]);
+  }, [dateFrom, dateTo, paymentFilter, batch]);
 
   // liveVersion re-reads the list when realtime confirms a write elsewhere.
   useLoaderEffect(
@@ -265,6 +372,9 @@ function OrdersPageContent() {
     if (statusFilter !== "all") {
       result = result.filter((o) => o.status === statusFilter);
     }
+    if (paymentFilter) {
+      result = result.filter(o => o.payment_status === paymentFilter);
+    }
     if (appFilter) {
       result = result.filter(
         (o) => Array.isArray(o.apps) && o.apps.some((a: string) => a === appFilter)
@@ -279,7 +389,7 @@ function OrdersPageContent() {
       result = result.filter((o) => o.created_at && o.created_at.slice(0, 10) <= dateTo);
     }
     return result;
-  }, [orders, statusFilter, appFilter, dateFrom, dateTo, since]);
+  }, [orders, statusFilter, paymentFilter, appFilter, dateFrom, dateTo, since]);
 
   /**
    * Apps offered by the "which app" filter, and how many loaded orders contain
@@ -293,10 +403,11 @@ function OrdersPageContent() {
         counts.set(app, (counts.get(app) || 0) + 1);
       }
     });
+    if (appFilter && !counts.has(appFilter)) counts.set(appFilter, 0);
     return [...counts.entries()]
       .map(([app, count]) => ({ app, count }))
       .sort((a, b) => b.count - a.count);
-  }, [orders]);
+  }, [orders, appFilter]);
 
   /* ── KPIs ──────────────────────────────────────────────────── */
 
@@ -339,15 +450,6 @@ function OrdersPageContent() {
     setSaving(false);
   };
 
-  /* ── Advance status (workflow) ─────────────────────────────── */
-
-  const advanceStatus = async (id: string, currentStatus: string) => {
-    const idx = STATUS_FLOW.indexOf(currentStatus);
-    if (idx < 0 || idx >= STATUS_FLOW.length - 1) return;
-    const next = STATUS_FLOW[idx + 1];
-    await setStatus(id, next);
-  };
-
   /* ── Bulk actions ──────────────────────────────────────────── */
 
   const visibleSelection = filtered.filter((row) => selectedIds.has(row.id)).map((row) => row.id);
@@ -367,7 +469,7 @@ function OrdersPageContent() {
   };
 
   const handleBulkStatusUpdate = async () => {
-    if (saving || loading || error || search.trim() !== committedSearch) return;
+    if (saving || loading || error || searchPending) return;
     const ids = visibleSelection;
     if (!ids.length) return;
     setSaving(true);
@@ -430,7 +532,8 @@ function OrdersPageContent() {
       <style>
         body { font-family: system-ui, sans-serif; padding: 40px; color: #111; }
         .header { display: flex; justify-content: space-between; border-bottom: 2px solid ${chartPalette.brand}; padding-bottom: 16px; margin-bottom: 24px; }
-        .logo { width: 96px; height: auto; }
+        .brand { display: flex; align-items: center; gap: 10px; font-weight: 750; font-size: 22px; letter-spacing: -0.8px; }
+        .logo { width: 48px; height: 48px; border-radius: 9px; }
         table { width: 100%; border-collapse: collapse; margin: 16px 0; }
         th, td { padding: 8px 12px; border: 1px solid #e5e5e5; text-align: left; font-size: 13px; }
         th { background: #f5f5f5; font-weight: 600; }
@@ -440,7 +543,7 @@ function OrdersPageContent() {
       </style></head><body>
       <div class="header">
         <div>
-          <img class="logo" src="/images/logo/chinasuuq-logo.jpg" alt="ChinaSuuq">
+          <div class="brand"><img class="logo" src="/icons/chinasuuq-192.png" alt=""><span>China<span style="color:${chartPalette.brand}">Suuq</span></span></div>
           <div style="font-size: 12px; color: #666; margin-top: 4px;">China-to-Somalia Sourcing Platform</div>
         </div>
         <div style="text-align: right;">
@@ -631,6 +734,13 @@ function OrdersPageContent() {
     },
   ];
 
+  const ready = !loading && !error;
+  const exportOrders = () => {
+    if (!ready || !filtered.length) return;
+    if (searchPending) { toastError("Wait for the search to finish before exporting."); return; }
+    downloadCsv(`chinasuuq-orders-${stamp()}`, toCsv(ORDERS_CSV_COLUMNS, filtered));
+  };
+
   /* ── Render ────────────────────────────────────────────────── */
 
   return (
@@ -638,80 +748,131 @@ function OrdersPageContent() {
       {/* ── Header ── */}
       <PageHeader
         title="Orders"
-        subtitle="Manage and fulfil customer orders from China to Somalia"
+        subtitle="Track purchases, payments and delivery to Somalia."
         actions={
-          <div className="order-actions flex flex-wrap items-center gap-2">
-            <button className="admin-btn-primary" onClick={() => setEditor("new")}><Plus size={16}/> New order</button>
-            <button
-              onClick={() =>
-                downloadCsv(
-                  `chinasuuq-orders-${stamp()}`,
-                  toCsv(ORDERS_CSV_COLUMNS, filtered)
-                )
-              }
-              disabled={filtered.length === 0}
-              className="flex items-center gap-2 rounded-xl border border-dark-900/10 bg-white px-3 py-1.5 text-xs font-medium text-dark-600 transition-colors hover:bg-dark-50 disabled:opacity-50"
-            >
-              <Download className="h-3.5 w-3.5" />
-              Export {filtered.length}
+          <>
+            <button className="admin-btn-outline px-3 disabled:opacity-50" onClick={copyView}
+              disabled={searchPending} title="Copy this view, including any search terms">
+              <Link2 size={15} /> Copy view
             </button>
-            <input
-              type="date"
-              value={dateFrom.slice(0, 10)}
-              onChange={(e) => set("from", e.target.value)}
-              className="rounded-xl border border-dark-900/10 bg-white px-3 py-1.5 text-xs outline-none focus:border-brand-500"
-              aria-label="Created from"
-              placeholder="From"
-            />
-            <span className="text-dark-300 text-xs">to</span>
-            <input
-              type="date"
-              value={dateTo}
-              onChange={(e) => set("to", e.target.value)}
-              className="rounded-xl border border-dark-900/10 bg-white px-3 py-1.5 text-xs outline-none focus:border-brand-500"
-              aria-label="Created to"
-              placeholder="To"
-            />
-            {Number.isFinite(since) && (
-              <button className="text-xs underline" onClick={() => set("from", dateFrom.slice(0, 10))}
-                title="Include the whole start day">
-                From {new Date(since).toISOString().slice(11, 16)} UTC
-              </button>
-            )}
-            {isFiltered && (
-              <button
-                onClick={() => {
-                  reset();
-                  setSearch("");
-                }}
-                className="flex items-center gap-1.5 rounded-xl border border-brand-300 bg-brand-50 px-3 py-1.5 text-xs font-semibold text-brand-700 transition-colors hover:bg-brand-100"
-                title="Clears every filter and the query string"
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-                Reset filters
-              </button>
-            )}
-          </div>
+            <button className="admin-btn-outline px-3 disabled:opacity-50"
+              disabled={!ready || searchPending || !filtered.length} onClick={exportOrders}>
+              <Download size={15} /> Export{ready ? " " + filtered.length : ""}
+            </button>
+            <button className="admin-btn-primary" onClick={() => setEditor("new")}><Plus size={16}/> New order</button>
+          </>
         }
       />
 
       {/* ── KPIs ──
-          These five cards describe the rows THIS list loaded (the newest page of
-          orders matching the filters), and the label says so. The lifetime
+          These five cards describe the orders matching the filters within the
+          currently loaded batch. The lifetime
           numbers with real previous-period deltas come from admin_kpis() and live
           on the dashboard — repeating them here over a filtered page would put two
           different "revenue" figures in front of the operator. */}
       <PageGrid className="sm:grid-cols-2 lg:grid-cols-5">
-        <StatCard label="In this view" value={kpis.total} icon={Package} tone="brand" delay={0} />
-        <StatCard label="Pending" value={kpis.pending} icon={Clock3} tone="warning" delay={1} />
-        <StatCard label="Active" value={kpis.active} icon={RefreshCw} tone="info" delay={2} />
-        <StatCard label="Delivered" value={kpis.delivered} icon={Check} tone="success" delay={3} />
-        <StatCard label="Order value" value={formatUSD(kpis.revenue)} icon={CreditCard} tone="violet" delay={4} />
+        <StatCard label="In this view" value={ready ? kpis.total : "—"} icon={Package} tone="brand" delay={0} />
+        <StatCard label="Pending" value={ready ? kpis.pending : "—"} icon={Clock3} tone="warning" delay={1} />
+        <StatCard label="Active" value={ready ? kpis.active : "—"} icon={RefreshCw} tone="info" delay={2} />
+        <StatCard label="Delivered" value={ready ? kpis.delivered : "—"} icon={Check} tone="success" delay={3} />
+        <StatCard label="Order value" value={ready ? formatUSD(kpis.revenue) : "—"} icon={CreditCard} tone="violet" delay={4} />
       </PageGrid>
+
+      <section className="admin-card" aria-label="Order filters">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--admin-border)] p-3">
+          <div role="group" aria-label="Order quick views" className="flex max-w-full min-w-0 items-center gap-1 overflow-x-auto p-1">
+            {QUICK_VIEWS.map(({ status, payment, icon: Icon, label }) => (
+              <button key={label} aria-pressed={statusFilter === status && paymentFilter === payment}
+                onClick={() => changeFilters({ status, payment })}
+                className="inline-flex min-h-10 shrink-0 items-center gap-2 rounded-lg px-2.5 text-xs font-semibold text-[var(--admin-text-muted)] transition-colors hover:bg-[var(--admin-hover)] aria-pressed:bg-[var(--admin-row-selected)] aria-pressed:text-[var(--action)]">
+                <Icon size={15} aria-hidden />{label}
+              </button>
+            ))}
+          </div>
+          {isFiltered && (
+            <button onClick={() => { reset(); setSearch(""); }} className="admin-btn-ghost px-2">
+              <RotateCcw size={14} /> Reset filters
+            </button>
+          )}
+        </div>
+        <div className="grid gap-3 p-3 sm:p-4">
+          <div className="flex flex-wrap gap-2">
+            <SearchInput placeholder="Search orders by reference, customer or phone" value={search}
+              onChange={setSearch} className="min-w-0 flex-[2_1_270px]" />
+            <select className="admin-input flex-[1_1_172px]" aria-label="Order status" value={statusFilter}
+              onChange={(e) => changeFilters({ status: e.target.value })}>
+              {STATUSES.map(status => <option key={status} value={status}>
+                {status === "all" ? "All stages" : status.replaceAll("_", " ").replace(/^./, ch => ch.toUpperCase())}
+              </option>)}
+            </select>
+            <select className="admin-input flex-[1_1_178px]" aria-label="Order payment status" value={paymentFilter}
+              onChange={(e) => changeFilters({ payment: e.target.value })}>
+              <option value="">All payments</option>
+              {PAYMENT_STATES.map(state => <option key={state} value={state}>Payment {state}</option>)}
+            </select>
+          </div>
+          <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs text-[var(--admin-text-muted)]">
+            <span className="inline-flex items-center gap-2 font-medium"><CalendarDays size={15} /> Created (UTC)</span>
+            <div className="flex min-w-0 items-center gap-1.5">
+              <input type="date" aria-label="Created from" value={dateFrom.slice(0, 10)} max={dateTo || undefined}
+                className="admin-input h-9 w-auto flex-1 px-2 text-xs" onChange={e => changeFilters({ from: e.target.value })} />
+              <span>to</span>
+              <input type="date" aria-label="Created to" value={dateTo} min={dateFrom.slice(0, 10) || undefined}
+                className="admin-input h-9 w-auto flex-1 px-2 text-xs" onChange={e => changeFilters({ to: e.target.value })} />
+            </div>
+            {Number.isFinite(since) && (
+              <button className="text-xs underline" onClick={() => changeFilters({ from: dateFrom.slice(0, 10) })}
+                title="Include the whole start day">
+                From {new Date(since).toISOString().slice(11, 16)} UTC
+              </button>
+            )}
+            <div className="admin-segment flex-wrap" role="group" aria-label="Date shortcuts">
+              {[1, 7, 30].map(days => (
+                <button key={days} onClick={() => changeFilters(calendarWindow(days))} className="hover:bg-[var(--admin-surface)]">
+                  {days === 1 ? "Today" : days + " days"}
+                </button>
+              ))}
+            </div>
+            {(dateFrom || dateTo) && <button className="inline-flex min-h-9 items-center gap-1 text-[var(--action)]"
+              onClick={() => changeFilters({ from: "", to: "" })}><X size={14}/> Clear dates</button>}
+          </div>
+          {ready && appOptions.length > 0 && (
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <span className="text-xs font-medium text-[var(--admin-text-muted)]">Bought in</span>
+              <FilterChips<string>
+                className="min-w-0 [&_button]:max-w-full [&_button]:break-all"
+                options={[
+                  { value: "", label: "Any app", count: orders.length },
+                  ...appOptions.map(({ app, count }) => ({ value: app, label: app === "unknown" ? "not recorded" : app, count })),
+                ]}
+                value={appFilter}
+                onChange={(v) => set("app", v)}
+              />
+            </div>
+          )}
+        </div>
+        {ready && (batch > 1 || total > orders.length) && (
+          <nav aria-label="Order batches" className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--admin-border)] p-3 text-xs text-[var(--admin-text-muted)]">
+            <div aria-live="polite">
+              <strong className="text-[var(--admin-text)]">
+                {orders.length ? `Orders ${offset + 1}–${offset + orders.length} of ${total.toLocaleString()}` : "No orders left in this batch"}
+              </strong>
+              <p>Totals, app filters, selections and exports apply to this batch.</p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {batch > 2 && <button className="admin-btn-ghost px-2" onClick={() => set("batch", null)}>Newest</button>}
+              <button className="admin-btn-outline h-9 px-2 disabled:opacity-40" disabled={batch === 1}
+                onClick={() => set("batch", String(batch - 1))}><ChevronLeft size={15} /> Newer orders</button>
+              <button className="admin-btn-outline h-9 px-2 disabled:opacity-40" disabled={offset + orders.length >= total}
+                onClick={() => set("batch", String(batch + 1))}>Older orders <ChevronRight size={15} /></button>
+            </div>
+          </nav>
+        )}
+      </section>
 
       {/* ── Bulk Actions ── */}
       <AnimatePresence>
-        {visibleSelection.length > 0 && !error && (
+        {visibleSelection.length > 0 && ready && (
           <motion.div
             initial={{ opacity: 0, y: -10 }}
             animate={{ opacity: 1, y: 0 }}
@@ -732,7 +893,7 @@ function OrdersPageContent() {
             <div className="ml-auto flex items-center gap-2">
               <div className="relative">
                 <button
-                  disabled={saving || loading || search.trim() !== committedSearch}
+                  disabled={saving || loading || searchPending}
                   onClick={() => setBulkStatusOpen(!bulkStatusOpen)}
                   className="flex items-center gap-1.5 rounded-lg border border-brand-300 bg-white px-3 py-1.5 text-xs font-medium text-brand-700 hover:bg-brand-100"
                 >
@@ -764,48 +925,6 @@ function OrdersPageContent() {
         )}
       </AnimatePresence>
 
-      <div className="flex flex-wrap gap-3">
-        <SearchInput placeholder="Search orders by reference, customer or phone" value={search} onChange={setSearch} className="min-w-0 flex-[2_1_280px]" />
-        <select className="admin-input flex-[1_1_180px]" aria-label="Order status" value={statusFilter} onChange={(e) => set("status", e.target.value)}>
-          {STATUSES.map(status => <option key={status} value={status}>
-            {status === "all" ? "All stages" : status.replaceAll("_", " ").replace(/^./, ch => ch.toUpperCase())}
-          </option>)}
-        </select>
-      </div>
-
-      {/* ── Which app the order's lines were bought in ── */}
-      {appOptions.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-dark-900/40">
-            Bought in
-          </span>
-          <FilterChips<string>
-            options={[
-              { value: "", label: "Any app", count: orders.length },
-              ...appOptions.map(({ app, count }) => ({
-                value: app,
-                label: app === "unknown" ? "not recorded" : app,
-                count,
-              })),
-            ]}
-            value={appFilter}
-            onChange={(v) => set("app", v)}
-          />
-        </div>
-      )}
-
-      {/* ── Window notice ──
-          The server returns the newest 250 matching orders (a wide window, not
-          the old hard 50). When more exist we say so instead of implying the
-          KPIs below describe every order. Narrow with status/date/search. */}
-      {!loading && !error && total > orders.length && (
-        <div className="flex items-center gap-2 rounded-xl border border-info/25 bg-info/5 px-4 py-2.5 text-xs font-medium text-info dark:border-info/30 dark:bg-info/10">
-          <RefreshCw className="h-3.5 w-3.5 shrink-0" />
-          Showing the newest {orders.length.toLocaleString()} of {total.toLocaleString()} matching orders —
-          use the stage, date range or search to narrow the set.
-        </div>
-      )}
-
       {/* ── Enrichment notice ──
           Shown when the customer-name / marketplace joins only partly resolved,
           so a blank cell is explained as a failed lookup rather than accepted as
@@ -820,7 +939,7 @@ function OrdersPageContent() {
         error={error}
         errorRetry={() => load(statusFilter, committedSearch)}
         hasData={filtered.length > 0}
-        filtered={statusFilter !== "all" || !!appFilter || !!dateFrom || !!dateTo || !!committedSearch}
+        filtered={isFiltered}
         emptyImage={EMPTY_IMAGES.orders}
         emptyTitle="No orders yet"
         emptySubtitle="Orders placed by customers will appear here in real time."
@@ -832,9 +951,7 @@ function OrdersPageContent() {
           hideSearch
           density={tablePrefs.density}
           hiddenKeys={tablePrefs.hidden}
-          exportRows={() =>
-            downloadCsv(`chinasuuq-orders-${stamp()}`, toCsv(ORDERS_CSV_COLUMNS, filtered))
-          }
+          exportRows={exportOrders}
           toolbar={<TableControls columns={ORDER_COLUMNS} prefs={tablePrefs} />}
         />
       </TableShell>
@@ -859,8 +976,8 @@ function OrdersPageContent() {
               className="fixed right-0 top-0 z-50 flex h-full w-full max-w-lg flex-col overflow-y-auto bg-white shadow-2xl"
             >
               {/* Drawer header */}
-              <div className="flex items-center justify-between border-b border-dark-900/5 px-6 py-4">
-                <div>
+              <div className="flex items-center justify-between gap-2 border-b border-[var(--admin-border)] px-4 py-4 sm:px-6">
+                <div className="min-w-0 [overflow-wrap:anywhere]">
                   <h2 className="text-lg font-bold text-dark-900">
                     {orderRef(selected)}
                   </h2>
@@ -887,7 +1004,7 @@ function OrdersPageContent() {
                 </div>
               </div>
 
-              <div className="flex-1 space-y-5 p-6">
+              <div className="min-w-0 flex-1 space-y-5 p-4 [overflow-wrap:anywhere] sm:p-6">
                 {/* Status badges */}
                 <div className="flex flex-wrap items-center gap-2">
                   <StatusBadge status={selected.status} />
@@ -923,34 +1040,8 @@ function OrdersPageContent() {
                   </div>
                 )}
 
-                {/* Quick action: advance */}
-                {selected.status !== "delivered" && selected.status !== "cancelled" && (
-                  <button
-                    onClick={() => advanceStatus(selected.id, selected.status)}
-                    disabled={saving}
-                    className="w-full flex items-center justify-center gap-2 rounded-xl border-2 border-dashed border-brand-300 bg-brand-50/50 px-4 py-3 text-sm font-semibold text-brand-600 hover:bg-brand-50 transition-colors"
-                  >
-                    {saving ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
-                      <>
-                        Advance to {STATUS_FLOW[Math.min(STATUS_FLOW.indexOf(selected.status) + 1, STATUS_FLOW.length - 1)]
-                          ?.replace(/_/g, " ").replace(/\b\w/g, (c: string) => c.toUpperCase())}
-                        <ArrowRight className="h-4 w-4" />
-                      </>
-                    )}
-                  </button>
-                )}
-
-                <label className="block text-sm font-semibold">Change stage
-                  <select className="admin-input mt-2" value={selected.status} disabled={saving}
-                    onChange={e => void setStatus(selected.id, e.target.value)}>
-                    {selected.status === "cancelled" && <option value="cancelled">Cancelled</option>}
-                    {STATUS_FLOW.map(s => <option key={s} value={s}>{s.replaceAll("_", " ").replace(/^./, ch => ch.toUpperCase())}</option>)}
-                  </select>
-                </label>
-                {!["cancelled", "delivered"].includes(selected.status) &&
-                  <button disabled={saving} className="admin-btn-outline text-rose-700" onClick={() => setCancelOrder(selected)}>Cancel order</button>}
+                <StageControls key={selected.id + ":" + selected.status} order={selected} saving={saving}
+                  onSave={setStatus} onCancel={() => setCancelOrder(selected)} />
 
                 {/* Customer info */}
                 <div className="space-y-3 rounded-2xl bg-dark-50 p-4">
@@ -995,7 +1086,7 @@ function OrdersPageContent() {
                 </div>
 
                 {/* Action buttons */}
-                <div className="flex gap-3">
+                <div className="flex flex-wrap gap-3">
                   <button
                     onClick={() => printInvoice(selected)}
                     className="flex-1 flex items-center justify-center gap-2 rounded-xl border border-dark-100 bg-white px-4 py-2.5 text-sm font-medium text-dark-600 hover:bg-dark-50 transition-colors"

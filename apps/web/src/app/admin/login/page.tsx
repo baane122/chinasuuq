@@ -121,15 +121,15 @@ export default function AdminLoginPage() {
   };
 
   return (
-    <div className="flex min-h-dvh bg-white text-dark-900">
-      <aside aria-hidden="true" className="relative hidden w-[48%] flex-col justify-end overflow-hidden bg-dark-950 p-12 text-white lg:flex xl:p-16">
+    <div className="flex min-h-dvh bg-white text-dark-900 [--admin-border:#d7dce3] [--admin-surface:white] [--admin-text:#161c26] [--admin-text-faint:#6a7280]">
+      <aside aria-hidden="true" className="relative m-4 hidden w-[48%] rounded-3xl flex-col justify-end overflow-hidden bg-dark-950 p-12 text-white lg:flex xl:p-16">
         <img
-          src="/images/storefront/inspection.webp"
+          src="/admin/freight.webp"
           alt=""
-          loading="lazy"
-          className="absolute inset-0 h-full w-full object-cover"
+          fetchPriority="high"
+          className="absolute inset-0 h-full w-full object-cover object-top"
         />
-        <div className="absolute inset-0 bg-linear-to-t from-black/90 via-black/20 to-transparent" />
+        <div className="absolute inset-0 bg-linear-to-t from-[#06111d]/95 via-[#06111d]/10 to-transparent" />
         <div className="relative">
           <div className="flex items-center gap-3 text-[13px] font-medium">
             China
@@ -146,8 +146,8 @@ export default function AdminLoginPage() {
         <div className="w-full max-w-[390px]">
           <div>
             <div className="mb-8">
-              <div className="flex items-center gap-2 text-[23px] font-bold tracking-tight text-dark-900">
-                <img src="/admin/icons/mark.webp" alt="ChinaSuuq" width="44" height="44" />
+              <div className="flex items-center gap-2 text-[26px] font-bold tracking-[-.045em] text-dark-900">
+                <img src="/icons/chinasuuq-192.png" alt="ChinaSuuq" className="rounded-xl" width="52" height="52" />
                 <span aria-hidden="true">China<span className="text-brand-500">Suuq</span></span>
               </div>
               <h1 className="mt-10 text-[34px] font-semibold tracking-[-.045em] text-dark-900">Mission Control</h1>

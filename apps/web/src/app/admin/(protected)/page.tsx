@@ -6,14 +6,16 @@ import Link from "next/link";
 import { SomaliaShelf } from "./SomaliaShelf";
 import { motion, AnimatePresence } from "framer-motion";
 import {
-  Activity,
   AlertCircle,
   ArrowUpRight,
   Plus,
   ChevronRight,
   Clock3,
   CreditCard,
-  DollarSign,
+  Wallet,
+  Smartphone,
+  TrendingUp,
+  TrendingDown,
   Download,
   Layers,
   Package,
@@ -25,6 +27,7 @@ import {
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { PageHeader, SectionCard } from "@/components/admin/ui";
+import { daysToRead, splitWindows, changePercent, trendLine } from "@/lib/admin/dashboardSeries";
 import { cn } from "@/lib/utils";
 import { STATUS_COLORS, chartPalette, marketplaceStyle } from "@/lib/admin/theme";
 import { StatusBadge } from "@/components/admin/StatusBadge";
@@ -123,7 +126,7 @@ interface LiveOps {
   inTransit: number | null;
   lowStock: number | null;
   pendingSourcing: number | null;
-  unreadNotifications: number | null;
+  failedPayments: number | null;
 }
 
 interface MarketplaceRevenue {
@@ -217,42 +220,56 @@ function weekdayLabel(day: string) {
     : d.toLocaleDateString("en-US", { weekday: "short" });
 }
 
-// The admin drill-down must use the exact database stage, including inspection,
-// customs and pickup. Customer tracking groups several of these stages.
-function PerformancePlot({ data, loading, href, download }: {
-  data: DailyRevenue[]; loading: boolean; href: string; download: () => void;
+function PerformancePlot({ data, previous, loading, unavailable, href, download }: {
+  data: DailyRevenue[]; previous: DailyRevenue[]; loading: boolean; unavailable: boolean;
+  href: string; download: () => void;
 }) {
   const [mode, setMode] = useState<"amount" | "orders">("amount");
+  const [compare, setCompare] = useState(true);
   const [point, setPoint] = useState<number | null>(null);
   const format = (n: number) => mode === "amount" ? formatUSD(n) : n.toLocaleString();
   const values = data.map(d => d[mode]);
-  const max = Math.max(...values, 0);
+  const prior = previous.map(d => d[mode]);
+  const showPrevious = compare && prior.length > 0 && prior.length === values.length;
+  const max = Math.max(...values, ...(showPrevious ? prior : []), 0);
   const step = Math.pow(10, Math.floor(Math.log10(max || 1)) - 1);
   const ceiling = mode === "orders" ? Math.max(4, Math.ceil(max / 4) * 4) : Math.max(1, Math.ceil(max / (4 * step)) * 4 * step);
   const x = (i: number) => data.length < 2 ? 50 : i / (data.length - 1) * 100;
-  const y = (i: number) => 100 - values[i] / ceiling * 100;
-  const path = data.map((_, i) => (i ? "L" : "M") + x(i) + "," + y(i)).join(" ");
+  const y = (n: number) => 100 - n / ceiling * 100;
   const current = point === null ? data.length - 1 : Math.min(point, data.length - 1);
   const day = data[current];
   const label = (d: DailyRevenue) => new Date(d.date + "T00:00:00Z")
     .toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
   const tickCount = data.length === 7 ? 7 : Math.min(data.length, 5);
   const ticks = Array.from({ length: tickCount }, (_, i) => Math.round(i * (data.length - 1) / Math.max(tickCount - 1, 1)));
-  const summary = values.reduce((sum, n) => sum + n, 0);
+  const total = values.reduce((sum, n) => sum + n, 0);
+  const previousTotal = prior.reduce((sum, n) => sum + n, 0);
+  const change = showPrevious ? changePercent(total, previousTotal) : null;
+  const path = trendLine(values, ceiling);
+  const ready = !loading && !unavailable && !!day;
   return <section className="admin-card volume-plot" aria-label="Sales performance">
     <header>
-      <div className="plot-switch" role="group" aria-label="Chart measure">
-        {(["amount", "orders"] as const).map(m => <button key={m} aria-pressed={m === mode}
-          onClick={() => setMode(m)}>{m === "amount" ? "Revenue" : "Orders"}</button>)}
+      <h2>Sales</h2>
+      <div className="plot-tools">
+        <div className="plot-switch" role="group" aria-label="Chart measure">
+          {(["amount", "orders"] as const).map(m => <button key={m} aria-pressed={m === mode}
+            onClick={() => setMode(m)}>{m === "amount" ? "Revenue" : "Orders"}</button>)}
+        </div>
+        <button className="admin-icon-btn" aria-label="Download daily totals" title="Download daily totals" disabled={!ready}
+          onClick={download}><Download size={16}/></button>
       </div>
-      <button className="admin-icon-btn" aria-label="Download daily totals" title="Download daily totals" disabled={loading || !day}
-        onClick={download}><Download size={16}/></button>
     </header>
     <div className="plot-head">
-      <strong>{day && !loading ? format(summary) : "—"}</strong>
-      {day && <span>{label(data[0])}{data.length > 1 && " – " + label(data[data.length - 1])}</span>}
+      <strong>{ready ? format(total) : "—"}</strong>
+      {ready && change !== null && <span className={change < 0 ? "loss" : "gain"}>{change > 0 ? "+" : ""}{change.toFixed(1)}%</span>}
+      {ready && <span>{label(data[0])}{data.length > 1 && " – " + label(data[data.length - 1])}</span>}
+      {ready && prior.length > 0 && <label className="compare-toggle">
+        <input type="checkbox" checked={compare} onChange={e => setCompare(e.currentTarget.checked)} />
+        Previous {prior.length === 1 ? "day" : prior.length + " days"}
+        {compare && <b>{format(previousTotal)}</b>}
+      </label>}
     </div>
-    {!day || loading ? <div className="plot-blank">{loading ? "Loading totals…" : "No daily figures for this period"}</div> :
+    {!ready ? <div className="plot-blank">{loading ? "Loading totals…" : unavailable ? "Daily totals unavailable" : "No daily figures for this period"}</div> :
     <div className="plot-wrap">
       <div className="plot-frame">
         {[0, 1, 2, 3, 4].map(i => <div key={i} className="plot-rule" style={{ top: i * 25 + "%" }}>
@@ -260,20 +277,22 @@ function PerformancePlot({ data, loading, href, download }: {
         </div>)}
         <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
           <defs><linearGradient id="daily-shade" x1="0" y1="0" x2="0" y2="1">
-            <stop stopColor="currentColor" stopOpacity=".24"/><stop offset="1" stopColor="currentColor" stopOpacity=".015"/>
+            <stop stopColor="currentColor" stopOpacity=".28"/><stop offset="1" stopColor="currentColor" stopOpacity=".01"/>
           </linearGradient></defs>
-          {data.length > 1 && <>
+          {path && <>
             <path d={path + " L100,100 L0,100 Z"} fill="url(#daily-shade)"/>
-            <path d={path} fill="none" stroke="currentColor" strokeWidth="2.6" vectorEffect="non-scaling-stroke" strokeLinejoin="round"/>
+            {showPrevious && <path d={trendLine(prior, ceiling)} fill="none" stroke="var(--prior-line)" strokeDasharray="5 5" strokeWidth="1.8" vectorEffect="non-scaling-stroke"/>}
+            <path d={path} fill="none" stroke="currentColor" strokeWidth="2.8" vectorEffect="non-scaling-stroke" strokeLinejoin="round"/>
           </>}
         </svg>
         {ticks.map(i => <span key={i} className="plot-tick" style={{ left: x(i) + "%", transform: "translateX(-" + x(i) + "%)" }}>
           {data.length === 7 ? data[i].label : label(data[i])}
         </span>)}
         <i className="plot-cross" style={{ left: x(current) + "%" }}/>
-        <i className="plot-dot" style={{ left: x(current) + "%", top: y(current) + "%" }}/>
+        {showPrevious && <i className="plot-dot prior-dot" style={{ left: x(current) + "%", top: y(prior[current]) + "%" }}/>}
+        <i className="plot-dot" style={{ left: x(current) + "%", top: y(values[current]) + "%" }}/>
         <input type="range" aria-label="Inspect a day" min="0" max={data.length-1} value={current}
-          aria-valuetext={label(day) + ", " + format(values[current])}
+          aria-valuetext={label(day) + ", " + format(values[current]) + (showPrevious ? ", previous " + format(prior[current]) : "")}
           onPointerMove={e => {
             if (e.pointerType !== "mouse") return;
             const rect = e.currentTarget.getBoundingClientRect();
@@ -282,21 +301,24 @@ function PerformancePlot({ data, loading, href, download }: {
       </div>
     </div>}
     <footer>
-      {day && !loading && <Link href={`/admin/orders?from=${day.date}&to=${day.date}`} title="Open orders for this day">
-        <span>{label(day)}</span> <b>{format(values[current])}</b> <ArrowUpRight size={14}/>
+      {ready && <Link href={`/admin/orders?from=${day.date}&to=${day.date}`} title="Open orders for this day">
+        <i className="plot-key"/> {label(day)} <b>{format(values[current])}</b> <ArrowUpRight size={13}/>
       </Link>}
-      <Link href={href}>View period <ChevronRight size={14}/></Link>
+      {ready && showPrevious && <Link href={`/admin/orders?from=${previous[current].date}&to=${previous[current].date}`} title="Open orders for the comparison day">
+        <i className="plot-key prior-key"/> {label(previous[current])} <b>{format(prior[current])}</b>
+      </Link>}
+      {ready && <Link href={href}>View period <ChevronRight size={14}/></Link>}
     </footer>
   </section>;
 }
 
 function OrderStatusDonut({ data, href }: { data: OrderStatusCount[]; href: string }) {
   const total = data.reduce((s, d) => s + d.count, 0);
-  const size = 160;
+  const size = 156;
   const cx = size / 2;
   const cy = size / 2;
   const radius = 58;
-  const stroke = 16;
+  const stroke = 18;
   const circumference = 2 * Math.PI * radius;
 
   /* Offsets are derived up front, not accumulated inside the render pass: the
@@ -389,7 +411,7 @@ function OrderStatusDonut({ data, href }: { data: OrderStatusCount[]; href: stri
             <span className="admin-num ml-auto shrink-0 text-[12px] font-bold text-[var(--admin-text)]">
               {d.count}
             </span>
-            <ChevronRight className="h-3 w-3 shrink-0 text-[var(--admin-text-faint)] opacity-0 transition-opacity group-hover:opacity-100" />
+            <span className="stage-share">{total ? Math.round(100 * d.count / total) : 0}%</span>
           </Link>
         ))}
       </div>
@@ -398,24 +420,26 @@ function OrderStatusDonut({ data, href }: { data: OrderStatusCount[]; href: stri
 }
 
 /* ─── Marketplace revenue breakdown ─────────────────────────────── */
-function MarketplaceBreakdown({ data }: { data: MarketplaceRevenue[] }) {
+function MarketplaceBreakdown({ data, href }: { data: MarketplaceRevenue[]; href: string }) {
   const max = Math.max(...data.map((d) => d.revenue), 1);
   const total = data.reduce((s, d) => s + d.revenue, 0);
   return (
     <div className="space-y-1">
       {data.map((d) => {
         const pct = (d.revenue / max) * 100;
+        const key = d.marketplace.toLowerCase().replace(/\s/g, "");
+        const known = ["1688", "taobao", "yiwugo", "chinagoods", "dollarstore"].includes(key);
         const share = total > 0 ? Math.round((d.revenue / total) * 100) : 0;
         return (
           <Link
             key={d.marketplace}
-            href="/admin/orders"
-            title={`View ${d.marketplace} orders`}
+            href={known ? href + "&app=" + key : href}
+            title={known ? "View orders with items from " + d.marketplace : "View orders in this period"}
             className="group block space-y-1.5 rounded-lg px-2 py-2 transition-colors hover:bg-[var(--admin-hover)]"
           >
             <div className="flex items-center justify-between gap-2">
               <div className="flex min-w-0 items-center gap-2">
-                <span className="text-[15px] leading-none">{d.icon}</span>
+                {known ? <img src={"/markets/" + key + ".webp"} alt="" width={22} height={22} className="rounded-md" /> : <Layers size={16}/>}
                 <span className="truncate text-[12.5px] font-semibold text-[var(--admin-text)]">
                   {d.marketplace}
                 </span>
@@ -435,7 +459,7 @@ function MarketplaceBreakdown({ data }: { data: MarketplaceRevenue[] }) {
             <div className="h-1.5 overflow-hidden rounded-full bg-[var(--admin-surface-3)]">
               <motion.div
                 initial={{ width: 0 }}
-                animate={{ width: `${Math.max(pct, 2)}%` }}
+                animate={{ width: `${Math.max(pct, 0)}%` }}
                 transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}
                 className="h-full rounded-full opacity-90 transition-opacity group-hover:opacity-100"
               >
@@ -552,7 +576,11 @@ export default function AdminDashboard() {
    * card cannot describe a pin as trending or an empty shelf as a broken read. */
   const [trendingPins, setTrendingPins] = useState<CatalogProduct[]>([]);
   const [activities, setActivities] = useState<ActivityEvent[]>([]);
-  const [dailyRevenue, setDailyRevenue] = useState<DailyRevenue[]>([]);
+  const [windows, setWindows] = useState<{ current: DailyRevenue[]; previous: DailyRevenue[] }>({ current: [], previous: [] });
+  const dailyRevenue = windows.current;
+  const [salesError, setSalesError] = useState(false);
+  const [marketError, setMarketError] = useState(false);
+  const [lastRefresh, setLastRefresh] = useState("");
   const [statusError, setStatusError] = useState(false);
   const [orderStatusCounts, setOrderStatusCounts] = useState<OrderStatusCount[]>([]);
   const [marketplaceRevenue, setMarketplaceRevenue] = useState<MarketplaceRevenue[]>([]);
@@ -561,7 +589,7 @@ export default function AdminDashboard() {
     inTransit: null,
     lowStock: null,
     pendingSourcing: null,
-    unreadNotifications: null,
+    failedPayments: null,
   });
   const [lowStockProducts, setLowStockProducts] = useState<LowStockProduct[]>([]);
   const [loading, setLoading] = useState(true);
@@ -655,7 +683,7 @@ export default function AdminDashboard() {
       const [kpiRes, dailyRes, statusRes, mpRes, ordersRes, productsRes, notifRes, pinsRes] =
         await Promise.all([
           getAdminKpis(),
-          getAdminRevenueDaily(span),
+          getAdminRevenueDaily(daysToRead(span)),
           getAdminOrderStatusCounts(span),
           getAdminRevenueByMarketplace(span),
           listOrders({ pageSize: 8 }),
@@ -689,14 +717,16 @@ export default function AdminDashboard() {
         mpRes.ok ? null : `admin_revenue_by_marketplace: ${mpRes.error}`,
       ].filter(Boolean);
 
-      setDailyRevenue(
+      setSalesError(!dailyRes.ok);
+      setMarketError(!mpRes.ok);
+      setWindows(splitWindows(
         dailyRes.series.map((d) => ({
           date: d.date,
           label: weekdayLabel(d.date),
           amount: d.revenue,
           orders: d.orders,
-        }))
-      );
+        })), span
+      ));
       setStatusError(!statusRes.ok);
       setOrderStatusCounts(
         [...statusRes.counts].sort((a, b) => b.count - a.count).map((s) => ({
@@ -748,9 +778,18 @@ export default function AdminDashboard() {
 
       /* One banner for the whole load, after every part has reported. */
       if (failed.length) setError(failed.join(" | "));
-      else autoRetriesRef.current = 0;
+      else {
+        autoRetriesRef.current = 0;
+        setLastRefresh(new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
+      }
     } catch (e: unknown) {
-      if (current === requestId.current) setError(adminErrorMessage(e, "Failed to load dashboard"));
+      if (current === requestId.current) {
+        setError(adminErrorMessage(e, "Failed to load dashboard"));
+        setWindows({ current: [], previous: [] });
+        setSalesError(true);
+        setStatusError(true);
+        setMarketError(true);
+      }
     } finally {
       if (current === requestId.current) setLoading(false);
     }
@@ -783,7 +822,7 @@ export default function AdminDashboard() {
   useEffect(() => {
     let disposed = false;
     (async () => {
-      const [ship, stock, src, notif, cats] = await Promise.all([
+      const [ship, stock, src, failed, cats] = await Promise.all([
         supabase.from("shipments").select("id", { count: "exact", head: true }).eq("status", "in_transit"),
         supabase
           .from("source_products")
@@ -791,8 +830,7 @@ export default function AdminDashboard() {
           .eq("status", "active")
           .eq("stock_status", "low_stock"),
         supabase.from("sourcing_requests").select("id", { count: "exact", head: true }).eq("status", "pending"),
-        // Read state is the `read` boolean on the live table; there is no read_at.
-        supabase.from("notifications").select("id", { count: "exact", head: true }).eq("read", false),
+        supabase.from("orders").select("id", { count: "exact", head: true }).eq("payment_status", "failed"),
         // One grouped RPC: the categories table stores no product_count, so this
         // used to be one head-count per category — twelve requests on every
         // debounced realtime burst, which showed as a stall on any write.
@@ -803,12 +841,12 @@ export default function AdminDashboard() {
       // does not update the closed-over state object, so `ops.lowStock` here is
       // still the PREVIOUS render's value. That made the warning panel appear
       // one realtime burst late and disappear as soon as the count dropped to 0.
-      const lowStockCount = stock.error ? null : (stock.count ?? 0);
+      const lowStockCount = stock.error ? null : stock.count;
       setOps({
-        inTransit: ship.error ? null : (ship.count ?? 0),
+        inTransit: ship.error ? null : ship.count,
         lowStock: lowStockCount,
-        pendingSourcing: src.error ? null : (src.count ?? 0),
-        unreadNotifications: notif.error ? null : (notif.count ?? 0),
+        pendingSourcing: src.error ? null : src.count,
+        failedPayments: failed.error ? null : failed.count,
       });
       /* Fetch the actual low-stock products for the warning panel */
       if (lowStockCount !== null && lowStockCount > 0) {
@@ -850,15 +888,81 @@ export default function AdminDashboard() {
   }, [liveVersion, refreshVersion]);
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 overview">
       {/* ─── Header ─────────────────────────────────────────── */}
       <PageHeader
         title="Dashboard"
+        subtitle={loading ? "Updating…" : error ? "Some data is unavailable" : lastRefresh ? "Updated at " + lastRefresh : undefined}
 
         actions={
-          <div className="flex flex-wrap items-center gap-2">
-            {/* The window every range-filtered chart below obeys. "All" is the
-                rollup RPCs' full 365-day window — see DATE_RANGES. */}
+          <div className="overview-actions">
+            <button onClick={refreshAll} disabled={loading} className="admin-btn-outline px-0"
+              aria-label="Refresh dashboard" title="Refresh every panel">
+              <RefreshCw className={cn("size-4", loading && "animate-spin")} />
+            </button>
+            <Link href="/admin/trending/?tab=mobile" className="admin-btn-outline">
+              <Smartphone size={16} /> Mobile screens
+            </Link>
+            <Link href="/admin/orders?new=1" className="admin-btn-primary h-9 px-3.5 text-[12.5px]">
+              <Plus size={16} /> New order
+            </Link>
+          </div>
+        }
+      />
+
+      {/* ─── Error banner ───────────────────────────────────── */}
+      <AnimatePresence>
+        {error ? (
+          <motion.div
+            initial={{ opacity: 0, y: -10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -10 }}
+            className="flex items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50 p-3.5 text-[13px] text-rose-700 dark:border-rose-500/25 dark:bg-rose-500/10 dark:text-rose-300"
+          >
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+            <div className="min-w-0 flex-1 leading-relaxed wrap-anywhere" role="alert">
+              Some panels could not refresh. Retry to get the latest figures.
+              <details className="mt-1 text-xs">
+                <summary className="cursor-pointer font-medium">Show details</summary>
+                <p className="mt-1">{error}</p>
+              </details>
+            </div>
+            {/* The banner has to be actionable from where it sits. It used to be
+                a dead end: staff could read the failure but nothing on the page
+                re-ran those queries short of reloading the tab. */}
+            <button
+              onClick={refreshAll}
+              disabled={loading}
+              className="ml-auto inline-flex h-7 shrink-0 items-center gap-1.5 rounded-lg border border-rose-300 px-2.5 text-[11.5px] font-semibold transition-colors hover:bg-rose-100 disabled:opacity-50 dark:border-rose-500/30 dark:hover:bg-rose-500/15"
+              title="Re-run the failed queries"
+            >
+              <RefreshCw className={cn("h-3 w-3", loading && "animate-spin")} />
+              Retry
+            </button>
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
+
+      <section className="desk-totals" aria-label="Business totals">
+        {[
+          { name: "Total revenue", value: metric("revenue_all_time", true), hint: metric("revenue_today", true) + " today", delta: deltaOf("revenue_30d"), icon: Wallet, url: "/admin/orders" },
+          { name: "Total orders", value: metric("orders_total"), hint: metric("orders_today") + " today", delta: deltaOf("orders_30d"), icon: ShoppingCart, url: "/admin/orders" },
+          { name: "Customers", value: metric("customers_total"), hint: "Customer directory", delta: deltaOf("customers_total"), icon: Users, url: "/admin/customers" },
+          { name: "Active shipments", value: metric("shipments_active"), hint: ops.inTransit == null ? "Track shipments" : ops.inTransit + " in transit", delta: null, icon: Ship, url: "/admin/shipments" },
+        ].map(({name, value, hint, icon: Icon, url, delta}) =>
+          <Link className="admin-card" href={url} key={name}>
+            <div className="kpi-label"><span><Icon size={17}/></span>{name}<ArrowUpRight size={15}/></div>
+            <strong>{value}</strong>
+            <div className="desk-sub">{delta != null && Number.isFinite(delta) &&
+              <span className={delta < 0 ? "loss" : "gain"} title="Change over the last 30 days">
+                {delta < 0 ? <TrendingDown size={13}/> : <TrendingUp size={13}/>}
+                {delta.toFixed(1)}% · 30d
+              </span>} {hint}</div>
+          </Link>)}
+      </section>
+
+      <div className="report-range">
+        <h2>Performance</h2>
             <div className="admin-segment" role="group" aria-label="Date range">
               {DATE_RANGES.map((r) => (
                 <button
@@ -878,82 +982,15 @@ export default function AdminDashboard() {
               ))}
             </div>
 
-            <button
-              onClick={refreshAll}
-              disabled={loading}
-              className="admin-btn-outline h-9 w-9 px-0"
-              aria-label="Refresh dashboard"
-              title="Refresh every panel"
-            >
-              <RefreshCw className={cn("h-3.5 w-3.5", loading && "animate-spin")} />
-            </button>
-            <button
-              onClick={exportRecentOrdersCsv}
-              aria-label="Export recent orders"
-              disabled={recentOrders.length === 0}
-              className="admin-btn-outline h-9 px-3 text-[12.5px] disabled:opacity-50"
-            >
-              <Download className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Export</span>
-            </button>
-            <Link href="/admin/orders?new=1" className="admin-btn-primary h-9 px-3.5 text-[12.5px]">
-              <Plus size={16} /> New order
-            </Link>
-          </div>
-        }
-      />
-
-      {/* ─── Error banner ───────────────────────────────────── */}
-      <AnimatePresence>
-        {error ? (
-          <motion.div
-            initial={{ opacity: 0, y: -10 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -10 }}
-            className="flex items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50 p-3.5 text-[13px] text-rose-700 dark:border-rose-500/25 dark:bg-rose-500/10 dark:text-rose-300"
-          >
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-            <span className="flex-1 leading-relaxed">
-              Some panels could not refresh. {error}
-            </span>
-            {/* The banner has to be actionable from where it sits. It used to be
-                a dead end: staff could read the failure but nothing on the page
-                re-ran those queries short of reloading the tab. */}
-            <button
-              onClick={refreshAll}
-              disabled={loading}
-              className="ml-auto inline-flex h-7 shrink-0 items-center gap-1.5 rounded-lg border border-rose-300 px-2.5 text-[11.5px] font-semibold transition-colors hover:bg-rose-100 disabled:opacity-50 dark:border-rose-500/30 dark:hover:bg-rose-500/15"
-              title="Re-run the failed queries"
-            >
-              <RefreshCw className={cn("h-3 w-3", loading && "animate-spin")} />
-              Retry
-            </button>
-          </motion.div>
-        ) : null}
-      </AnimatePresence>
-
-      <section className="admin-card desk-totals" aria-label="Business totals">
-        {[
-          { name: "Total revenue", value: metric("revenue_all_time", true), hint: metric("revenue_today", true) + " today", delta: deltaOf("revenue_30d"), icon: DollarSign, url: "/admin/orders" },
-          { name: "Total orders", value: metric("orders_total"), hint: metric("orders_today") + " today", delta: deltaOf("orders_30d"), icon: ShoppingCart, url: "/admin/orders" },
-          { name: "Customers", value: metric("customers_total"), hint: "Customer directory", delta: deltaOf("customers_total"), icon: Users, url: "/admin/customers" },
-          { name: "Active shipments", value: metric("shipments_active"), hint: ops.inTransit == null ? "Track shipments" : ops.inTransit + " in transit", delta: null, icon: Ship, url: "/admin/shipments" },
-        ].map(({name, value, hint, icon: Icon, url, delta}) =>
-          <Link href={url} key={name}>
-            <div><Icon size={16}/>{name}</div>
-            <strong>{value}</strong>
-            <div className="desk-sub">{delta != null && <span className={delta < 0 ? "loss" : "gain"}>{delta > 0 ? "+" : ""}{delta.toFixed(1)}% · 30d</span>} {hint}</div>
-          </Link>)}
-      </section>
-
+      </div>
       <div className="desk-split">
-        <PerformancePlot key={rangeKey} data={dailyRevenue} loading={loading} href={revenueHref} download={exportRevenueCsv} />
+        <PerformancePlot key={rangeKey} data={dailyRevenue} previous={windows.previous} unavailable={salesError} loading={loading} href={revenueHref} download={exportRevenueCsv} />
         <section className="admin-card stage-card">
           <header><h2>Order status</h2>
-            <button className="admin-icon-btn" onClick={exportStatusCsv} disabled={loading || orderStatusCounts.length === 0}
+            <button className="admin-icon-btn" onClick={exportStatusCsv} disabled={loading || statusError || orderStatusCounts.length === 0}
               aria-label="Download order status" title="Download order status"><Download size={16}/></button>
           </header>
-          {statusError ? <p className="m-auto p-5 text-sm">Order counts unavailable</p> : <OrderStatusDonut data={orderStatusCounts} href={statusHref}/>}
+          {loading || statusError ? <p className="m-auto p-5 text-sm">{loading ? "Loading orders…" : "Order counts unavailable"}</p> : <OrderStatusDonut data={orderStatusCounts} href={statusHref}/>}
           <footer><span>Average order · 30d</span><b>{metric("aov_30d", true)}</b></footer>
         </section>
       </div>
@@ -962,12 +999,11 @@ export default function AdminDashboard() {
         <Link href="/admin/queue"><Layers size={16}/> Work queue <ArrowUpRight size={15}/></Link>
         {[
           { label: "Pending sourcing", count: ops.pendingSourcing, url: "/admin/sourcing?status=Pending", icon: Clock3 },
-          { label: "Low stock", count: ops.lowStock, url: "/admin/products?stock=low_stock", icon: Package },
-          { label: "Unread alerts", count: ops.unreadNotifications, url: "/admin/notifications", icon: Activity },
+          { label: "Low stock", count: ops.lowStock, url: "/admin/products?stock=low_stock&status=active", icon: Package },
+          { label: "Failed payments", count: ops.failedPayments, url: "/admin/orders/?payment=failed", icon: CreditCard },
         ].map(({label, count, url, icon: Icon}) => <Link key={label} href={url}><Icon size={16}/>{label}<b>{count ?? "—"}</b></Link>)}
       </nav>
 
-      <SomaliaShelf />
 
       {/* ─── Low Stock Warnings ───────────────────────────────── */}
       {ops.lowStock! > 0 && (
@@ -981,7 +1017,7 @@ export default function AdminDashboard() {
             subtitle={`${ops.lowStock} product${ops.lowStock === 1 ? '' : 's'} below healthy levels — needs reorder attention`}
             actions={
               <a
-                href="/admin/products?stock=low_stock"
+                href="/admin/products?stock=low_stock&status=active"
                 className="admin-btn-ghost h-7 px-2 text-xs"
               >
                 View all low stock
@@ -1027,7 +1063,7 @@ export default function AdminDashboard() {
               </div>
             ) : (
               <p className="text-center text-sm text-dark-900/40 py-8">
-                Loading low stock products…
+                Could not show individual listings. Open all low-stock products to review them.
               </p>
             )}
           </SectionCard>
@@ -1114,7 +1150,7 @@ export default function AdminDashboard() {
                         <StatusBadge status={o.status} />
                       </td>
                       <td data-label="Payment" className="px-5 py-3 hidden lg:table-cell">
-                        <StatusBadge status={o.payment_status || "pending"} />
+                        <StatusBadge status={o.payment_status || "unknown"} />
                       </td>
                       <td data-label="Date" className="px-5 py-3 text-xs text-dark-900/40 hidden lg:table-cell">
                         {o.created_at
@@ -1141,7 +1177,7 @@ export default function AdminDashboard() {
         </div>
         {!loading && recentOrdersFailed && (
           <p className="text-center text-sm text-error py-8">
-            The recent orders could not be read — this is not &ldquo;no sales yet&rdquo;. Check your connection, then refresh.
+            Could not load recent orders. Check your connection and refresh.
           </p>
         )}
         {!loading && !recentOrdersFailed && recentOrders.length === 0 && (
@@ -1151,6 +1187,8 @@ export default function AdminDashboard() {
         )}
       </SectionCard>
       </motion.div>
+
+      <SomaliaShelf />
 
       {/* ─── Popular Categories ─────────────────────────────── */}
       {topCategories.length > 0 && (
@@ -1202,7 +1240,7 @@ export default function AdminDashboard() {
       )}
 
       {/* ─── Bottom row: Top Products + Marketplace + Activity */}
-      <div className="grid gap-6 lg:grid-cols-3">
+      <div className="overview-insights grid gap-5">
         {/* Top Selling Products */}
         <motion.div
           initial={{ opacity: 0, y: 20 }}
@@ -1210,7 +1248,7 @@ export default function AdminDashboard() {
           transition={{ delay: 0.3 }}
         >
         <SectionCard
-          title="Trending Shelf"
+          title="Product highlights"
           subtitle={
             trendingPins.length > 0
               ? "Staff picks in shelf order"
@@ -1218,9 +1256,9 @@ export default function AdminDashboard() {
           }
           actions={
             <Link
-              href="/admin/trending"
+              href="/admin/trending/?tab=mobile"
               className="admin-btn-ghost h-7 px-2 text-xs"
-              title="Open the Trending manager"
+              title="Manage the mobile Home row"
             >
               Manage
               <ChevronRight className="h-3.5 w-3.5" />
@@ -1333,7 +1371,7 @@ export default function AdminDashboard() {
           subtitle={`Actual purchase source — ${activeRange.caption}`}
           actions={
             <Link
-              href="/admin/orders"
+              href={statusHref}
               className="admin-btn-ghost h-7 px-2 text-xs"
               title="Open the orders behind these bars"
             >
@@ -1350,7 +1388,7 @@ export default function AdminDashboard() {
             </div>
           ) : marketplaceRevenue.length > 0 ? (
             <>
-              <MarketplaceBreakdown data={marketplaceRevenue} />
+              <MarketplaceBreakdown data={marketplaceRevenue} href={statusHref} />
               {marketplaceRevenue.every((m) => m.marketplace === "Unattributed") && (
                 <p className="mt-4 rounded-xl bg-dark-50 px-3 py-2 text-[11px] leading-relaxed text-dark-900/50">
                   These orders predate per-line provenance, so the app they were
@@ -1361,7 +1399,7 @@ export default function AdminDashboard() {
             </>
           ) : (
             <p className="text-center text-sm text-dark-900/40 py-8">
-              No orders in {activeRange.caption}
+              {marketError ? "Marketplace figures unavailable" : "No orders in " + activeRange.caption}
             </p>
           )}
         </SectionCard>
