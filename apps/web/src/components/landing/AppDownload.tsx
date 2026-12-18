@@ -3,6 +3,7 @@
 import Image from "next/image";
 import { Download } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
+import { androidDownload } from "@/lib/androidDownload";
 
 export default function AppDownload() {
   const { locale } = useI18n();
@@ -14,9 +15,12 @@ export default function AppDownload() {
           <h2 className="sf-title">{so ? "Ka iibso taleefankaaga" : "Shop from your phone"}<em>.</em></h2>
           <p className="sf-body">{so ? "Qiimaha barbar dhig, dalbo oo rarkaaga kala soco abka ChinaSuuq." :
             "Compare prices, place orders and follow your deliveries in the ChinaSuuq app."}</p>
-          <a href="/app/chinasuuq.apk" download className="sf-btn sf-orange">
+          <a href={androidDownload.href} download className="sf-btn sf-orange">
             <Download />{so ? "Degso abka Android" : "Download for Android"}
           </a>
+          <small className="sf-download-build">
+            Android {androidDownload.version} · {so ? "Dhismaha" : "Build"} {androidDownload.build} · {androidDownload.megabytes} MB
+          </small>
         </div>
         <div className="sf-download-photo">
           <Image src="/images/storefront/app.webp" alt="" width={1152} height={768} />

@@ -557,6 +557,7 @@
 }
 .sf-download .sf-body { color: #e0dcd7; width: 94%; }
 .sf-download .sf-btn { margin-top: 25px; }
+.sf-download-build { display: block; margin-top: 12px; font-size: 13px; color: #d3cdc7; font-variant-numeric: tabular-nums; }
 .sf-footer { font-size: 15px; }
 .sf-footer .sf-logo { width: clamp(44px, 4.6vw, 52px); }
 .sf-foot-links, .sf-bottom, .sf-foot-links nav, .sf-foot-links div, .sf-footer a { display: flex; align-items: center; }

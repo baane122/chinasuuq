@@ -6,6 +6,7 @@ import Image from "next/image";
 import { usePathname } from "next/navigation";
 import { ArrowUpRight, Download, Globe2, Menu, X } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
+import { androidDownload } from "@/lib/androidDownload";
 
 const sections = [
   { id: "home", en: "Home", so: "Hore" },
@@ -86,7 +87,7 @@ export default function Header() {
             title={so ? "English" : "Soomaali"}>
             <Globe2 size={18} />{locale.toUpperCase()}
           </button>
-          <a href="/app/chinasuuq.apk" download onClick={close} className="sf-btn sf-ink">
+          <a href={androidDownload.href} download onClick={close} className="sf-btn sf-ink">
             <Download size={17} />{so ? "Abka Android" : "Android app"}
           </a>
           <button ref={toggle} onClick={() => setOpen(!open)} aria-label={so ? "Fur ama xir liiska" : "Toggle menu"}

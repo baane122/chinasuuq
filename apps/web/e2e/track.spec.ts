@@ -1,4 +1,5 @@
 import { test, expect } from "./export-fixture";
+import apk from "../../mobile/apk-manifest.json";
 import { stubTracking, stubOffline, trackingRow } from "./helpers";
 
 /**
@@ -105,8 +106,14 @@ test.describe("/track", () => {
 
   test("the APK download is offered from the public site", async ({ page }) => {
     await page.goto("/");
-    // The landing page is the only route that advertises the Android build; a
-    // broken href here is a dead install path that nothing else checks at runtime.
-    await expect(page.locator('a[href="/app/chinasuuq.apk"]').first()).toBeVisible();
+    const url = "/app/chinasuuq.apk?build=" + apk.androidVersionCode;
+    for (const section of ["header", "#download"]) {
+      const link = page.locator(section + " a[download]");
+      await link.scrollIntoViewIfNeeded();
+      await expect(link).toBeVisible();
+      await expect(link).toHaveAttribute("href", url);
+    }
+    await expect(page.locator("#download small")).toContainText(apk.appVersion);
+    await expect(page.locator("#download small")).toContainText((apk.bytes / 1_000_000).toFixed(1) + " MB");
   });
 });
