@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Animated,
   ScrollView,
@@ -6,8 +6,12 @@ import {
   StyleSheet,
   TouchableOpacity,
   View,
+  useWindowDimensions,
 } from "react-native";
+import { categoryIllustration } from "./categoryIllustration";
 import { Image } from "expo-image";
+import { LayoutGrid, Package } from "lucide-react-native";
+import { usePrefersReduceMotion } from "@/lib/useReduceMotion";
 import * as Haptics from "expo-haptics";
 import { COLORS, SPACING, RADIUS, FONTS } from "@/lib/theme";
 import { useI18n } from "@/lib/i18n";
@@ -23,69 +27,103 @@ interface CategoryChipsProps {
 }
 
 function AnimatedChip({
+  width,
+  reduceMotion,
+  all = false,
   isActive,
   emoji,
   iconUrl,
+  illustration,
   label,
   count,
   showCount,
   onPress,
 }: {
+  width: number;
+  reduceMotion: boolean;
+  all?: boolean;
   isActive: boolean;
   emoji: string | null;
   iconUrl: string | null;
+  illustration?: number;
   label: string;
   count: number;
   showCount: boolean;
   onPress: () => void;
 }) {
-  const scale = useRef(new Animated.Value(isActive ? 1 : 0.92)).current;
+  const scale = useRef(new Animated.Value(1)).current;
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const showImage = iconUrl && failedUrl !== iconUrl;
+  const diameter = Math.min(width - 8, 62);
 
   useEffect(() => {
-    if (isActive) {
-      scale.setValue(0.92);
-      Animated.spring(scale, {
-        toValue: 1,
-        friction: 3,
-        tension: 140,
-        useNativeDriver: true,
-      }).start();
-    } else {
+    if (!isActive || reduceMotion) {
       scale.setValue(1);
+      return;
     }
-  }, [isActive, scale]);
+    scale.setValue(0.9);
+    const animation = Animated.spring(scale, {
+      toValue: 1,
+      friction: 6,
+      tension: 175,
+      useNativeDriver: true,
+    });
+    animation.start();
+    return () => animation.stop();
+  }, [isActive, reduceMotion, scale]);
 
   return (
-    <Animated.View style={{ transform: [{ scale }] }}>
-      <TouchableOpacity
-        style={[styles.chip, isActive && styles.chipActive]}
-        activeOpacity={0.75}
-        onPress={onPress}
+    <TouchableOpacity
+      style={[styles.chip, { width }]}
+      activeOpacity={0.78}
+      accessibilityRole="button"
+      accessibilityLabel={showCount ? [label, count].join(", ") : label}
+      accessibilityState={{ selected: isActive }}
+      onPress={onPress}
+    >
+      <Animated.View
+        style={[
+          styles.icon,
+          isActive && styles.iconActive,
+          { width: diameter, height: diameter, transform: [{ scale }] },
+        ]}
       >
-        {iconUrl ? (
+        {all ? (
+          <LayoutGrid size={26} strokeWidth={1.8} color={COLORS.primaryDark} />
+        ) : showImage ? (
           <Image
             source={{ uri: iconUrl }}
             style={styles.chipIconImg}
-            contentFit="cover"
-            transition={120}
+            contentFit="contain"
+            transition={reduceMotion ? 0 : 120}
             cachePolicy="memory-disk"
+            recyclingKey={iconUrl}
+            onError={() => setFailedUrl(iconUrl)}
           />
+        ) : illustration ? (
+          <Image source={illustration} style={styles.chipIconImg} contentFit="contain" />
         ) : emoji ? (
-          <Text style={styles.emoji}>{emoji}</Text>
-        ) : null}
-        {isActive && <View style={styles.activeDot} />}
-        <Text style={[styles.label, isActive && styles.labelActive]} numberOfLines={1}>
-          {label}
-        </Text>
-        {showCount && (
-          <View style={[styles.countBadge, isActive && styles.countBadgeActive]}>
-            <Text style={[styles.countText, isActive && styles.countTextActive]}>
-              {count}
-            </Text>
-          </View>
+          <Text numberOfLines={1} adjustsFontSizeToFit style={styles.emoji}>{emoji}</Text>
+        ) : (
+          <Package size={24} color={COLORS.primaryDark} strokeWidth={1.6} />
         )}
-      </TouchableOpacity>
-    </Animated.View>
+      </Animated.View>
+      {showCount && (
+        <View style={[styles.countBadge, isActive && styles.countBadgeActive]}>
+          <Text
+            style={[styles.countText, isActive && styles.countTextActive]}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            maxFontSizeMultiplier={1.2}
+          >
+            {count}
+          </Text>
+        </View>
+      )}
+      <Text style={[styles.label, isActive && styles.labelActive]} numberOfLines={2}>
+        {label}
+      </Text>
+    </TouchableOpacity>
   );
 }
 
@@ -102,6 +140,12 @@ export function CategoryChips({
   totalCount,
 }: CategoryChipsProps) {
   const { locale } = useI18n();
+  const reduceMotion = usePrefersReduceMotion();
+  const { width } = useWindowDimensions();
+  // Give longer Somali category names more room in the horizontal rail.
+  const chipWidth = locale === "so"
+    ? Math.min(98, Math.max(85, Math.floor((width - 2 * SPACING.lg - 3 * SPACING.xs) / 4)))
+    : Math.min(84, Math.max(64, Math.floor((width - 2 * SPACING.lg - 4 * SPACING.xs) / 5)));
 
   const handlePress = (id: string) => {
     void Haptics.selectionAsync();
@@ -115,13 +159,17 @@ export function CategoryChips({
   return (
     <ScrollView
       horizontal
+      style={styles.rail}
       showsHorizontalScrollIndicator={false}
       decelerationRate="fast"
       contentContainerStyle={styles.container}
     >
       <AnimatedChip
         isActive={selected === "all"}
-        emoji="🔥"
+        all
+        width={chipWidth}
+        reduceMotion={reduceMotion}
+        emoji={null}
         iconUrl={null}
         label={locale === "so" ? "Dhammaan" : "All"}
         count={totalCount ?? 0}
@@ -135,6 +183,9 @@ export function CategoryChips({
         return (
           <AnimatedChip
             key={cat.id}
+            illustration={categoryIllustration(cat)}
+            width={chipWidth}
+            reduceMotion={reduceMotion}
             isActive={selected === cat.id}
             emoji={iconIsUrl ? null : cat.icon}
             iconUrl={iconIsUrl ? cat.icon : cat.imageUrl}
@@ -150,75 +201,72 @@ export function CategoryChips({
 }
 
 const styles = StyleSheet.create({
+  rail: { flexGrow: 0 },
   container: {
     paddingHorizontal: SPACING.lg,
-    gap: SPACING.sm,
+    paddingVertical: SPACING.xs,
+    gap: SPACING.xs,
   },
   chip: {
-    height: 40,
-    flexDirection: "row",
+    alignItems: "center",
+    gap: 7,
+  },
+  icon: {
+    borderRadius: RADIUS.pill,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: COLORS.white,
-    borderRadius: RADIUS.pill,
-    paddingHorizontal: 16,
-    gap: 6,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    // subtle inactive elevation
-    shadowColor: COLORS.black,
-    shadowOpacity: 0.04,
-    shadowRadius: 4,
-    shadowOffset: { width: 0, height: 1 },
-    elevation: 1,
-  },
-  chipActive: {
-    backgroundColor: COLORS.primary,
+    overflow: "hidden",
+    borderWidth: 1.5,
     borderColor: "transparent",
-    // brand-colored active glow
-    shadowColor: COLORS.primary,
-    shadowOpacity: 0.35,
-    shadowRadius: 6,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 4,
+    backgroundColor: COLORS.primaryBg,
+  },
+  iconActive: {
+    borderColor: COLORS.primary,
+    backgroundColor: COLORS.softOrange,
   },
   emoji: {
-    fontSize: 15,
+    fontSize: 26,
+    textAlign: "center",
+    maxWidth: "84%",
   },
   chipIconImg: {
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    backgroundColor: COLORS.gray100,
-  },
-  activeDot: {
-    width: 4,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: COLORS.white,
+    width: "84%",
+    height: "84%",
+    borderRadius: RADIUS.lg,
   },
   label: {
-    fontSize: 13,
-    fontFamily: FONTS.medium,
     color: COLORS.black,
+    fontSize: 11,
+    lineHeight: 14,
+    letterSpacing: -0.25,
+    fontFamily: FONTS.semibold,
+    textAlign: "center",
   },
   labelActive: {
-    color: COLORS.white,
-    fontFamily: FONTS.semibold,
+    color: COLORS.primaryDark,
   },
   countBadge: {
-    minWidth: 20,
-    alignItems: "center",
+    position: "absolute",
+    top: 0,
+    right: 0,
+    minWidth: 19,
+    maxWidth: "72%",
+    minHeight: 18,
     borderRadius: RADIUS.pill,
-    paddingHorizontal: 6,
-    paddingVertical: 1,
-    backgroundColor: COLORS.gray100,
+    paddingHorizontal: 4,
+    borderWidth: 1,
+    justifyContent: "center",
+    alignItems: "center",
+    borderColor: COLORS.border,
+    backgroundColor: COLORS.white,
   },
   countBadgeActive: {
-    backgroundColor: "rgba(255,255,255,0.25)",
+    backgroundColor: COLORS.black,
+    borderColor: COLORS.white,
   },
   countText: {
     fontSize: 10,
+    lineHeight: 13,
     fontFamily: FONTS.semibold,
     color: COLORS.textSecondary,
   },

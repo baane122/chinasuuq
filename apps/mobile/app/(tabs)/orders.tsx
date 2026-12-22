@@ -13,9 +13,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { Image } from "expo-image";
 import {
-  ShoppingCart,
   Package,
-  Truck,
   Trash2,
   Minus,
   Plus,
@@ -37,6 +35,12 @@ import { ActiveOrderCard } from "@/components/orders/ActiveOrderCard";
 import { MARKETPLACES } from "@/lib/marketplaces";
 
 type TabId = "cart" | "orders" | "tracking";
+
+const EMPTY_ART = {
+  cart: require("../../assets/hargeisa/screens-empty_cart.webp"),
+  orders: require("../../assets/hargeisa/screens-empty_orders.webp"),
+  tracking: require("../../assets/hargeisa/screens-tracking.webp"),
+};
 
 const ACTIVE_STATUSES = [
   "pending", "confirmed", "purchasing", "purchased",
@@ -150,7 +154,7 @@ export default function OrdersScreen() {
       <SafeAreaView style={styles.container} edges={["top"]}>
         {/* ── Header ── */}
         <View style={styles.header}>
-          <Text style={styles.headerTitle}>{l("My Orders", "Dalabkayga")}</Text>
+          <Text style={styles.headerTitle} accessibilityRole="header">{l("My Orders", "Dalabkayga")}</Text>
         </View>
 
         {/* ── Tab Bar ── */}
@@ -160,6 +164,8 @@ export default function OrdersScreen() {
             return (
               <TouchableOpacity
                 key={tab.id}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: isActive }}
                 style={[styles.tab, isActive && styles.tabActive]}
                 activeOpacity={0.7}
                 onPress={() => {
@@ -191,15 +197,14 @@ export default function OrdersScreen() {
           >
             {cartItems.length === 0 ? (
               <View style={styles.emptyState}>
-                <View style={styles.emptyIconWrap}>
-                  <ShoppingCart size={32} color={COLORS.gray300} />
-                </View>
+                <Image source={EMPTY_ART.cart} style={styles.emptyArt} contentFit="contain" accessible={false} />
                 <Text style={styles.emptyTitle}>{l("Cart is empty", "Gaariga waa madhan yahay")}</Text>
                 <Text style={styles.emptySub}>
                   {l("Browse products and add them to your cart", "Eeg alaabta ku dar gaarigaaga")}
                 </Text>
                 <TouchableOpacity
                   style={styles.emptyBtn}
+                  accessibilityRole="button"
                   onPress={() => router.push("/(tabs)/markets")}
                   activeOpacity={0.8}
                 >
@@ -226,7 +231,7 @@ export default function OrdersScreen() {
                           <Image source={{ uri: img }} style={styles.cardIcon} contentFit="cover" transition={120} />
                         ) : (
                           <View style={[styles.cardIcon, styles.cardIconFallback]}>
-                            <Package size={20} color={COLORS.gray300} />
+                            <Package size={23} color={COLORS.primary} />
                           </View>
                         )}
                       </View>
@@ -242,16 +247,31 @@ export default function OrdersScreen() {
                         </View>
                         {/* Qty controls */}
                         <View style={styles.qtyRow}>
-                          <TouchableOpacity style={styles.qtyBtn} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }} onPress={() => updateQuantity(item.id, Math.max(1, item.quantity - 1))}>
-                            <Minus size={12} color={COLORS.gray500} />
+                          <TouchableOpacity
+                            accessibilityRole="button"
+                            accessibilityLabel={l("Decrease quantity", "Yaree tirada")}
+                            style={styles.qtyBtn}
+                            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                            onPress={() => updateQuantity(item.id, Math.max(1, item.quantity - 1))}>
+                            <Minus size={16} color={COLORS.textSecondary} />
                           </TouchableOpacity>
                           <Text style={styles.qtyVal}>{item.quantity}</Text>
-                          <TouchableOpacity style={styles.qtyBtn} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }} onPress={() => updateQuantity(item.id, item.quantity + 1)}>
-                            <Plus size={12} color={COLORS.gray500} />
+                          <TouchableOpacity
+                            accessibilityRole="button"
+                            accessibilityLabel={l("Increase quantity", "Kordhi tirada")}
+                            style={styles.qtyBtn}
+                            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                            onPress={() => updateQuantity(item.id, item.quantity + 1)}>
+                            <Plus size={16} color={COLORS.textSecondary} />
                           </TouchableOpacity>
                           <View style={{ flex: 1 }} />
-                          <TouchableOpacity style={styles.qtyBtnDanger} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }} onPress={() => removeItem(item.id)}>
-                            <Trash2 size={12} color={COLORS.error} />
+                          <TouchableOpacity
+                            accessibilityRole="button"
+                            accessibilityLabel={l("Remove item", "Ka saar alaabta")}
+                            style={styles.qtyBtnDanger}
+                            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                            onPress={() => removeItem(item.id)}>
+                            <Trash2 size={16} color={COLORS.error} />
                           </TouchableOpacity>
                         </View>
                       </View>
@@ -262,6 +282,7 @@ export default function OrdersScreen() {
                 {/* Bottom actions */}
                 <View style={styles.bottomActions}>
                   <TouchableOpacity
+                    accessibilityRole="button"
                     style={styles.checkoutBtn}
                     activeOpacity={0.8}
                     onPress={() => {
@@ -272,6 +293,7 @@ export default function OrdersScreen() {
                     <Text style={styles.checkoutBtnText}>{l("Buy Now · Bixi Hadda", "Buy Now · Bixi Hadda")}</Text>
                   </TouchableOpacity>
                   <TouchableOpacity
+                    accessibilityRole="button"
                     style={styles.whatsappBtn}
                     activeOpacity={0.8}
                     onPress={() => {
@@ -282,7 +304,7 @@ export default function OrdersScreen() {
                       Linking.openURL(whatsappOrderLink(msg));
                     }}
                   >
-                    <MessageCircle size={16} color={COLORS.white} />
+                    <MessageCircle size={18} color="#167347" />
                     <Text style={styles.whatsappBtnText}>{l("WhatsApp Order", "Dalab WhatsApp")}</Text>
                   </TouchableOpacity>
                 </View>
@@ -317,14 +339,12 @@ export default function OrdersScreen() {
               />
             ) : orders.length === 0 ? (
               <View style={styles.emptyState}>
-                <View style={styles.emptyIconWrap}>
-                  <Package size={32} color={COLORS.gray300} />
-                </View>
+                <Image source={EMPTY_ART.orders} style={styles.emptyArt} contentFit="contain" accessible={false} />
                 <Text style={styles.emptyTitle}>{l("No orders yet", "Weli dalab ma jiro")}</Text>
                 <Text style={styles.emptySub}>
                   {l("Place an order to see it here", "Samee dalab si aad u aragto")}
                 </Text>
-                <TouchableOpacity style={styles.emptyBtn} onPress={() => router.push("/(tabs)/markets")} activeOpacity={0.8}>
+                <TouchableOpacity accessibilityRole="button" style={styles.emptyBtn} onPress={() => router.push("/(tabs)/markets")} activeOpacity={0.8}>
                   <Text style={styles.emptyBtnText}>{l("Start Shopping", "Bilow Iibsiga")}</Text>
                 </TouchableOpacity>
               </View>
@@ -333,18 +353,18 @@ export default function OrdersScreen() {
                 {/* Stats strip */}
                 <View style={styles.statsRow}>
                   <View style={[styles.statTile, { backgroundColor: COLORS.primaryBg }]}>
-                    <Text style={[styles.statValue, { color: COLORS.primary }]}>{activeOrders.length}</Text>
+                    <Text style={styles.statValue}>{activeOrders.length}</Text>
                     <Text style={styles.statLabel}>{l("In Progress", "Socda")}</Text>
                   </View>
                   <View style={[styles.statTile, { backgroundColor: COLORS.successBg }]}>
-                    <Text style={[styles.statValue, { color: COLORS.success }]}>{deliveredCount}</Text>
+                    <Text style={[styles.statValue, { color: "#167347" }]}>{deliveredCount}</Text>
                     <Text style={styles.statLabel}>{l("Delivered", "La gaarsiisay")}</Text>
                   </View>
-                  <View style={[styles.statTile, styles.statTileDark]}>
-                    <Text style={[styles.statValue, styles.statValueLight]} numberOfLines={1}>
+                  <View style={[styles.statTile, styles.statAmount]}>
+                    <Text style={styles.statValue} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
                       {formatUSD(totalSpent)}
                     </Text>
-                    <Text style={[styles.statLabel, styles.statLabelLight]}>{l("Total Spent", "Wadarta")}</Text>
+                    <Text style={styles.statLabel}>{l("Total Spent", "Wadarta")}</Text>
                   </View>
                 </View>
 
@@ -359,6 +379,8 @@ export default function OrdersScreen() {
                   ).map(([f, label]) => (
                     <TouchableOpacity
                       key={f}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: orderFilter === f }}
                       style={[styles.filterChip, orderFilter === f && styles.filterChipActive]}
                       onPress={() => {
                         Haptics.selectionAsync();
@@ -389,6 +411,7 @@ export default function OrdersScreen() {
                     return (
                       <Pressable
                         key={order.id}
+                        accessibilityRole="button"
                         style={({ pressed }) => [
                           styles.orderCard,
                           isActive && styles.orderCardActive,
@@ -403,7 +426,7 @@ export default function OrdersScreen() {
                           </Text>
                           <View style={[styles.statusPill, { backgroundColor: meta.bg }]}>
                             <View style={[styles.statusDot, { backgroundColor: meta.color }]} />
-                            <Text style={[styles.statusText, { color: meta.color }]}>{l(meta.en, meta.so)}</Text>
+                            <Text style={styles.statusText}>{l(meta.en, meta.so)}</Text>
                           </View>
                         </View>
                         <Text style={styles.orderItems} numberOfLines={1}>
@@ -442,9 +465,7 @@ export default function OrdersScreen() {
               </>
             ) : activeOrders.length === 0 ? (
               <View style={styles.emptyState}>
-                <View style={styles.emptyIconWrap}>
-                  <Truck size={32} color={COLORS.gray300} />
-                </View>
+                <Image source={EMPTY_ART.tracking} style={styles.emptyArt} contentFit="contain" accessible={false} />
                 <Text style={styles.emptyTitle}>{l("Nothing in transit", "Wax socda ma jiro")}</Text>
                 <Text style={styles.emptySub}>
                   {l("Active orders will appear here with live tracking", "Dalabka socda waxay halkan u soo muuqan doonaan")}
@@ -470,24 +491,31 @@ const styles = StyleSheet.create({
 
   /* ── Header ── */
   header: {
+    alignSelf: "center",
+    width: "100%",
+    maxWidth: 760,
     paddingHorizontal: SPACING.xl,
-    paddingTop: SPACING.sm,
-    paddingBottom: SPACING.md,
+    paddingTop: SPACING.md,
+    paddingBottom: SPACING.lg,
   },
   headerTitle: {
     fontSize: 28,
     fontFamily: FONTS.bold,
     color: COLORS.black,
-    letterSpacing: -0.6,
+    letterSpacing: -1.1,
   },
 
   /* ── Tab Bar ── */
   tabBar: {
     flexDirection: "row",
-    marginHorizontal: SPACING.xl,
-    backgroundColor: COLORS.gray100,
-    borderRadius: RADIUS.lg,
-    padding: 3,
+    alignSelf: "center",
+    width: "91%",
+    maxWidth: 728,
+    backgroundColor: COLORS.white,
+    borderRadius: RADIUS.xl,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    padding: SPACING.xs,
     marginBottom: SPACING.lg,
   },
   tab: {
@@ -495,44 +523,47 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: 5,
-    paddingVertical: 10,
-    borderRadius: RADIUS.md,
+    gap: SPACING.xs,
+    minHeight: 44,
+    paddingVertical: SPACING.sm,
+    paddingHorizontal: SPACING.xs,
+    borderRadius: RADIUS.lg,
   },
-  tabActive: {
-    backgroundColor: COLORS.white,
-    shadowColor: COLORS.black,
-    shadowOpacity: 0.06,
-    shadowRadius: 4,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 2,
-  },
-  tabText: { fontSize: 13, fontFamily: FONTS.semibold, color: COLORS.gray500 },
+  tabActive: { backgroundColor: COLORS.softOrange },
+  tabText: { flexShrink: 1, fontSize: 13, fontFamily: FONTS.semibold, color: COLORS.textSecondary, textAlign: "center" },
   tabTextActive: { color: COLORS.black, fontFamily: FONTS.bold },
   tabBadge: {
-    minWidth: 18, height: 18, borderRadius: 9,
-    backgroundColor: COLORS.gray200,
+    minWidth: 19, minHeight: 19, borderRadius: RADIUS.pill,
+    backgroundColor: COLORS.warmWhite,
     alignItems: "center", justifyContent: "center", paddingHorizontal: 5,
   },
-  tabBadgeActive: { backgroundColor: COLORS.primaryBg },
+  tabBadgeActive: { backgroundColor: COLORS.primary },
   tabBadgeText: { fontSize: 10, fontFamily: FONTS.bold, color: COLORS.gray500 },
-  tabBadgeTextActive: { color: COLORS.primary },
+  tabBadgeTextActive: { color: COLORS.black },
 
   /* ── Scroll ── */
   scroll: { flex: 1 },
-  scrollContent: { paddingHorizontal: SPACING.xl },
+  scrollContent: { flexGrow: 1, width: "100%", maxWidth: 760, alignSelf: "center", paddingHorizontal: SPACING.lg },
 
   /* ── Empty State ── */
-  emptyState: { alignItems: "center", paddingTop: SPACING.xxxl * 2.5 },
-  emptyIconWrap: {
-    width: 72, height: 72, borderRadius: 36,
-    backgroundColor: COLORS.gray100,
-    alignItems: "center", justifyContent: "center", marginBottom: SPACING.lg,
+  emptyState: {
+    flexGrow: 1, justifyContent: "center", alignItems: "center",
+    paddingVertical: SPACING.xxl, paddingHorizontal: SPACING.lg,
   },
-  emptyTitle: { fontSize: 17, fontFamily: FONTS.bold, color: COLORS.black, marginBottom: 4 },
-  emptySub: { fontSize: 13, color: COLORS.textSecondary, textAlign: "center", marginBottom: SPACING.xl, lineHeight: 18 },
-  emptyBtn: { backgroundColor: COLORS.primary, paddingHorizontal: SPACING.xl, paddingVertical: 12, borderRadius: RADIUS.pill },
-  emptyBtnText: { color: COLORS.white, fontSize: 14, fontFamily: FONTS.semibold },
+  emptyArt: { width: 176, height: 166, marginBottom: SPACING.md },
+  emptyTitle: {
+    fontSize: 23, fontFamily: FONTS.bold, color: COLORS.black, textAlign: "center",
+    letterSpacing: -0.8, marginBottom: SPACING.sm,
+  },
+  emptySub: {
+    fontSize: 14, fontFamily: FONTS.regular, color: COLORS.textSecondary,
+    textAlign: "center", maxWidth: 300, marginBottom: SPACING.xl, lineHeight: 21,
+  },
+  emptyBtn: {
+    minHeight: 48, justifyContent: "center", backgroundColor: COLORS.primary,
+    paddingHorizontal: SPACING.xxl, paddingVertical: SPACING.md, borderRadius: RADIUS.pill,
+  },
+  emptyBtnText: { color: COLORS.black, fontSize: 15, fontFamily: FONTS.bold, textAlign: "center" },
 
   /* ═══ CARD (same as markets) ═══ */
   card: {
@@ -548,20 +579,20 @@ const styles = StyleSheet.create({
   },
   cardPressed: { opacity: 0.88, transform: [{ scale: 0.98 }] },
   cardIconWrap: {
-    width: 56, height: 56, borderRadius: RADIUS.lg,
+    width: 66, height: 66, borderRadius: RADIUS.lg,
     alignItems: "center", justifyContent: "center",
     overflow: "hidden", flexShrink: 0,
-    backgroundColor: COLORS.gray100,
+    backgroundColor: COLORS.primaryBg,
   },
-  cardIcon: { width: 56, height: 56, borderRadius: RADIUS.lg },
+  cardIcon: { width: 66, height: 66, borderRadius: RADIUS.lg },
   cardIconFallback: { alignItems: "center", justifyContent: "center" },
   cardInfo: { flex: 1 },
   cardName: { fontSize: 14, fontFamily: FONTS.bold, color: COLORS.black, marginBottom: 2 },
   cardMetaRow: {
-    flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 4,
+    flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 4, marginBottom: 4,
   },
   cardMeta: { fontSize: 11, color: COLORS.textMuted },
-  cardPrice: { fontSize: 13, fontFamily: FONTS.bold, color: COLORS.primary },
+  cardPrice: { fontSize: 14, fontFamily: FONTS.bold, color: COLORS.black },
   cardArrow: {
     width: 32, height: 32, borderRadius: 16,
     backgroundColor: COLORS.gray100,
@@ -574,20 +605,19 @@ const styles = StyleSheet.create({
     flex: 1, borderRadius: RADIUS.lg, paddingVertical: SPACING.md, paddingHorizontal: SPACING.sm,
     alignItems: "center", justifyContent: "center",
   },
-  statTileDark: { backgroundColor: COLORS.black },
-  statValue: { fontSize: 18, fontFamily: FONTS.bold, marginBottom: 2 },
-  statValueLight: { color: COLORS.white },
-  statLabel: { fontSize: 10, fontFamily: FONTS.medium, color: COLORS.textSecondary, textAlign: "center" },
-  statLabelLight: { color: "rgba(255,255,255,0.72)" },
+  statAmount: { flex: 1.35, backgroundColor: COLORS.white, borderWidth: 1, borderColor: COLORS.border },
+  statValue: { fontSize: 18, fontFamily: FONTS.bold, color: COLORS.black, letterSpacing: -0.4, marginBottom: 3 },
+  statLabel: { fontSize: 11, fontFamily: FONTS.medium, color: COLORS.textSecondary, textAlign: "center" },
 
-  filterRow: { flexDirection: "row", gap: SPACING.sm, marginBottom: SPACING.md },
+  filterRow: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginBottom: SPACING.md },
   filterChip: {
-    paddingHorizontal: SPACING.lg, paddingVertical: 8, borderRadius: RADIUS.pill,
+    minHeight: 42, justifyContent: "center",
+    paddingHorizontal: SPACING.md, paddingVertical: 8, borderRadius: RADIUS.pill,
     backgroundColor: COLORS.white, borderWidth: 1, borderColor: COLORS.border,
   },
-  filterChipActive: { backgroundColor: COLORS.primary, borderColor: COLORS.primary },
+  filterChipActive: { backgroundColor: COLORS.softOrange, borderColor: "#FFB880" },
   filterChipText: { fontSize: 13, fontFamily: FONTS.semibold, color: COLORS.textSecondary },
-  filterChipTextActive: { color: COLORS.white },
+  filterChipTextActive: { color: COLORS.black },
   filterEmpty: {
     paddingVertical: SPACING.xxl, alignItems: "center", borderRadius: RADIUS.lg,
     backgroundColor: COLORS.white, borderWidth: 1, borderColor: COLORS.border,
@@ -599,22 +629,22 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.white, borderRadius: RADIUS.lg, padding: SPACING.lg,
     marginBottom: SPACING.md, borderWidth: 1, borderColor: COLORS.border, overflow: "hidden",
   },
-  orderCardActive: { borderColor: COLORS.primary, borderWidth: 1.5 },
+  orderCardActive: { borderColor: "#FFD5AD" },
   orderAccent: {
-    position: "absolute", top: 0, left: 0, right: 0, height: 3, backgroundColor: COLORS.primary,
+    position: "absolute", top: 17, bottom: 17, left: 0, width: 3, borderRadius: 2, backgroundColor: COLORS.primary,
   },
   orderTop: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 6 },
   orderRef: { flex: 1, fontSize: 14, fontFamily: FONTS.bold, color: COLORS.black, marginRight: SPACING.sm },
   statusPill: {
     flexDirection: "row", alignItems: "center", gap: 5,
-    paddingHorizontal: 9, paddingVertical: 4, borderRadius: RADIUS.pill,
+    maxWidth: "60%", paddingHorizontal: 9, paddingVertical: 5, borderRadius: RADIUS.pill,
   },
   statusDot: { width: 6, height: 6, borderRadius: 3 },
-  statusText: { fontSize: 11, fontFamily: FONTS.semibold },
-  orderItems: { fontSize: 12, fontFamily: FONTS.regular, color: COLORS.textSecondary, marginBottom: SPACING.sm },
+  statusText: { flexShrink: 1, fontSize: 11, fontFamily: FONTS.semibold, color: COLORS.black },
+  orderItems: { fontSize: 13, fontFamily: FONTS.regular, color: COLORS.textSecondary, marginBottom: SPACING.sm },
   orderBottom: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  orderDate: { fontSize: 11, fontFamily: FONTS.medium, color: COLORS.textMuted, flex: 1, marginRight: SPACING.sm },
-  orderTotal: { fontSize: 16, fontFamily: FONTS.bold, color: COLORS.primary },
+  orderDate: { fontSize: 12, fontFamily: FONTS.medium, color: COLORS.textMuted, flex: 1, marginRight: SPACING.sm },
+  orderTotal: { fontSize: 16, fontFamily: FONTS.bold, color: COLORS.black },
 
   /* ── Total ── */
   totalBar: {
@@ -629,12 +659,12 @@ const styles = StyleSheet.create({
   /* ── Qty controls ── */
   qtyRow: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 4 },
   qtyBtn: {
-    width: 28, height: 28, borderRadius: 8,
+    width: 34, height: 34, borderRadius: 11,
     borderWidth: 1, borderColor: COLORS.border, backgroundColor: COLORS.white,
     alignItems: "center", justifyContent: "center",
   },
   qtyBtnDanger: {
-    width: 28, height: 28, borderRadius: 8,
+    width: 34, height: 34, borderRadius: 11,
     borderWidth: 1, borderColor: COLORS.errorBg, backgroundColor: COLORS.white,
     alignItems: "center", justifyContent: "center",
   },
@@ -643,13 +673,14 @@ const styles = StyleSheet.create({
   /* ── Bottom Actions ── */
   bottomActions: { marginTop: SPACING.md, gap: 8 },
   checkoutBtn: {
-    height: 50, borderRadius: RADIUS.lg, backgroundColor: COLORS.primary,
+    minHeight: 52, padding: SPACING.md, borderRadius: RADIUS.lg, backgroundColor: COLORS.primary,
     justifyContent: "center", alignItems: "center",
   },
-  checkoutBtnText: { fontSize: 16, fontFamily: FONTS.bold, color: COLORS.white },
+  checkoutBtnText: { fontSize: 16, fontFamily: FONTS.bold, color: COLORS.black, textAlign: "center" },
   whatsappBtn: {
-    height: 48, borderRadius: RADIUS.lg, backgroundColor: COLORS.darkSurface,
+    minHeight: 50, padding: SPACING.md, borderRadius: RADIUS.lg, backgroundColor: COLORS.white,
+    borderColor: "#C7E7D6", borderWidth: 1,
     flexDirection: "row", justifyContent: "center", alignItems: "center", gap: SPACING.sm,
   },
-  whatsappBtnText: { fontSize: 15, fontFamily: FONTS.semibold, color: COLORS.white },
+  whatsappBtnText: { flexShrink: 1, fontSize: 15, fontFamily: FONTS.semibold, color: "#167347", textAlign: "center" },
 });

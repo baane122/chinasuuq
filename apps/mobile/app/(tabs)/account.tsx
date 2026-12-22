@@ -30,7 +30,7 @@ import { useAuthStore } from "@/store/auth";
 import { isBackendOnline, getOrders, getFavoritesCount } from "@/db/index";
 import { StaffEntryBanner } from "@/components/staff/StaffEntryBanner";
 
-const ACCOUNT_IMG = require("../../assets/screens/account_hero.png");
+const ACCOUNT_IMG = require("../../assets/hargeisa/orbit.webp");
 
 type MenuItem = {
   id: string;
@@ -260,18 +260,35 @@ export default function AccountScreen() {
     <SafeAreaView style={styles.container} edges={["top"]}>
       <ScrollView
         style={styles.content}
+        contentContainerStyle={styles.contentBody}
         showsVerticalScrollIndicator={false}
       >
-        {/* Hero banner */}
-        <Image source={ACCOUNT_IMG} style={styles.heroImg} contentFit="contain" transition={150} />
+        <View style={styles.header}>
+          <Text style={styles.headerTitle} accessibilityRole="header">{t("nav.account")}</Text>
+          <View
+            style={[
+              styles.backendCard,
+              backendOnline
+                ? styles.backendOnline
+                : backendOnline === false
+                ? styles.backendOffline
+                : styles.backendChecking,
+            ]}
+          >
+            {checkingBackend ? (
+              <ActivityIndicator size="small" color={COLORS.textSecondary} />
+            ) : backendOnline ? (
+              <Text style={[styles.backendText, { color: "#167347" }]}>✓ Online</Text>
+            ) : (
+              <Text style={[styles.backendText, { color: COLORS.error }]}>✕ Offline</Text>
+            )}
+          </View>
+        </View>
 
         {/* Profile Card — guest or logged-in */}
         {!user ? (
           <View style={styles.guestCard}>
             <View style={styles.guestRow}>
-              <View style={styles.guestIcon}>
-                <User size={28} color={COLORS.white} />
-              </View>
               <View style={styles.guestInfo}>
                 <Text style={styles.guestTitle}>
                   {locale === "en" ? "Welcome, Guest" : "Ku soo dhawoobo, Marti"}
@@ -281,25 +298,27 @@ export default function AccountScreen() {
                     ? "Sign in to save orders, addresses & wishlist"
                     : "Ku soo dhawoobo si aad u kaydiso dalabka, cinwaanada & liiska"}
                 </Text>
+                <Pressable
+                  accessibilityRole="button"
+                  style={({ pressed }) => [styles.signInBtn, pressed && { opacity: 0.8 }]}
+                  onPress={() => {
+                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                    router.push("/(auth)/login");
+                  }}
+                >
+                  <Text style={styles.signInText}>
+                    {locale === "en" ? "Sign In" : "Gal"}
+                  </Text>
+                </Pressable>
               </View>
-              <Pressable
-                style={({ pressed }) => [styles.signInBtn, pressed && { opacity: 0.8 }]}
-                onPress={() => {
-                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                  router.push("/(auth)/login");
-                }}
-              >
-                <Text style={styles.signInText}>
-                  {locale === "en" ? "Sign In" : "Gal"}
-                </Text>
-              </Pressable>
+              <Image source={ACCOUNT_IMG} style={styles.heroImg} contentFit="contain" accessible={false} />
             </View>
           </View>
         ) : (
           <View style={styles.profileCard}>
             <View style={styles.profileRow}>
               <View style={styles.avatar}>
-                <User size={28} color={COLORS.white} />
+                <User size={27} color={COLORS.primary} />
               </View>
               <View style={styles.profileInfo}>
                 <Text style={styles.displayName}>{displayName}</Text>
@@ -307,7 +326,7 @@ export default function AccountScreen() {
                   <Text style={styles.displayEmail}>{displayEmail}</Text>
                 ) : null}
                 <View style={styles.locationRow}>
-                  <MapPin size={12} color="rgba(255,255,255,0.6)" />
+                  <MapPin size={14} color={COLORS.primary} />
                   <Text style={styles.displayLocation}>{displayLocation}</Text>
                 </View>
               </View>
@@ -334,37 +353,18 @@ export default function AccountScreen() {
             /staff/marketplaces as on home (banner self-hides for non-staff). */}
         {user ? <StaffEntryBanner /> : null}
 
-        {/* Backend Status */}
-        <View
-          style={[
-            styles.backendCard,
-            backendOnline
-              ? styles.backendOnline
-              : backendOnline === false
-              ? styles.backendOffline
-              : styles.backendChecking,
-          ]}
-        >
-          {checkingBackend ? (
-            <ActivityIndicator size="small" color={COLORS.textSecondary} />
-          ) : backendOnline ? (
-            <Text style={{ color: COLORS.success, fontSize: 12, fontFamily: FONTS.medium }}>✓ Online</Text>
-          ) : (
-            <Text style={{ color: COLORS.error, fontSize: 12, fontFamily: FONTS.medium }}>✕ Offline</Text>
-          )}
-        </View>
-
         {/* Menu List */}
         <View style={styles.menuCard}>
           {menuItems.map((item, index) => (
             <React.Fragment key={item.id}>
               {index > 0 && <View style={styles.menuDivider} />}
               <Pressable
-                style={styles.menuItem}
+                style={({ pressed }) => [styles.menuItem, pressed && styles.menuPressed]}
+                accessibilityRole="button"
                 onPress={() => handleMenuPress(item)}
-                android_ripple={{ color: COLORS.gray100 }}
+                android_ripple={{ color: COLORS.softOrange }}
               >
-                <View style={styles.menuIcon}>{item.icon}</View>
+                <View style={[styles.menuIcon, item.destructive && styles.dangerIcon]}>{item.icon}</View>
                 <View style={styles.menuTextBlock}>
                   <Text
                     style={[
@@ -406,148 +406,157 @@ const styles = StyleSheet.create({
     flex: 1,
   },
 
-  // Dark profile card — matching reference design
+  contentBody: {
+    alignSelf: "center",
+    width: "100%",
+    maxWidth: 760,
+  },
+  header: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: SPACING.xl,
+    paddingTop: SPACING.md,
+    paddingBottom: SPACING.lg,
+    gap: SPACING.sm,
+  },
+  headerTitle: {
+    flexShrink: 1,
+    fontSize: 28,
+    fontFamily: FONTS.bold,
+    color: COLORS.black,
+    letterSpacing: -1.1,
+  },
   profileCard: {
     marginHorizontal: SPACING.lg,
-    marginTop: SPACING.sm,
-    backgroundColor: COLORS.darkSurface,
-    borderRadius: RADIUS.xl,
-    padding: SPACING.xl,
-    shadowColor: COLORS.black,
-    shadowOpacity: 0.2,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 6,
+    backgroundColor: COLORS.white,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: RADIUS.xxl,
+    padding: SPACING.lg,
+    shadowColor: "#743B0F",
+    shadowOpacity: 0.06,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 5 },
+    elevation: 2,
   },
-
-  // Hero banner
   heroImg: {
-    width: "100%",
-    height: 150,
-    alignSelf: "center",
-    marginTop: SPACING.sm,
+    width: "35%",
+    maxWidth: 150,
+    aspectRatio: 1,
   },
-
-  // Guest sign-in card
   guestCard: {
     marginHorizontal: SPACING.lg,
-    marginTop: SPACING.sm,
-    backgroundColor: COLORS.darkSurface,
-    borderRadius: RADIUS.xl,
-    padding: SPACING.xl,
-    shadowColor: COLORS.black,
-    shadowOpacity: 0.2,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 6,
+    backgroundColor: COLORS.softOrange,
+    borderWidth: 1,
+    borderColor: "#FFDFC2",
+    borderRadius: RADIUS.xxl,
+    padding: SPACING.lg,
   },
   guestRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 14,
-  },
-  guestIcon: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
-    backgroundColor: "rgba(255,255,255,0.12)",
-    alignItems: "center",
-    justifyContent: "center",
+    gap: SPACING.sm,
   },
   guestInfo: { flex: 1 },
   guestTitle: {
-    fontSize: 17,
+    fontSize: 20,
     fontFamily: FONTS.bold,
-    color: COLORS.white,
-    marginBottom: 4,
+    letterSpacing: -0.6,
+    color: COLORS.black,
+    marginBottom: SPACING.xs,
   },
   guestSub: {
-    fontSize: 12,
+    fontSize: 13,
     fontFamily: FONTS.regular,
-    color: "rgba(255,255,255,0.55)",
-    lineHeight: 17,
+    color: COLORS.textSecondary,
+    lineHeight: 19,
   },
   signInBtn: {
+    alignSelf: "flex-start",
+    justifyContent: "center",
+    minHeight: 44,
+    marginTop: SPACING.md,
     backgroundColor: COLORS.primary,
-    paddingHorizontal: SPACING.lg,
+    paddingHorizontal: SPACING.xxl,
     paddingVertical: 10,
     borderRadius: RADIUS.pill,
   },
   signInText: {
     fontSize: 14,
     fontFamily: FONTS.bold,
-    color: COLORS.white,
+    color: COLORS.black,
   },
   profileRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 14,
-    marginBottom: SPACING.md,
+    gap: SPACING.md,
+    marginBottom: SPACING.lg,
   },
   avatar: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
-    backgroundColor: "rgba(255,255,255,0.12)",
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: COLORS.softOrange,
     alignItems: "center",
     justifyContent: "center",
   },
   profileInfo: { flex: 1 },
   displayName: {
-    fontSize: 18,
+    fontSize: 20,
     fontFamily: FONTS.bold,
-    color: COLORS.white,
-    marginBottom: 4,
+    letterSpacing: -0.5,
+    color: COLORS.black,
+    marginBottom: SPACING.xs,
   },
   displayEmail: {
     fontSize: 13,
     fontFamily: FONTS.regular,
-    color: "rgba(255,255,255,0.6)",
-    marginBottom: 4,
+    color: COLORS.textSecondary,
+    marginBottom: SPACING.xs,
   },
   locationRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 4,
+    gap: SPACING.xs,
   },
   displayLocation: {
+    flexShrink: 1,
     fontSize: 13,
-    fontFamily: FONTS.regular,
-    color: "rgba(255,255,255,0.6)",
+    fontFamily: FONTS.medium,
+    color: COLORS.textSecondary,
   },
 
   // Stats row
   statsRow: {
     flexDirection: "row",
-    backgroundColor: "rgba(255,255,255,0.08)",
-    borderRadius: RADIUS.md,
-    paddingVertical: 14,
+    backgroundColor: COLORS.primaryBg,
+    borderRadius: RADIUS.lg,
+    paddingVertical: SPACING.md,
   },
   statItem: { flex: 1, alignItems: "center" },
-  statValue: { fontSize: 20, fontFamily: FONTS.bold, color: COLORS.white, marginBottom: 2 },
-  statLabel: { fontSize: 11, color: "rgba(255,255,255,0.55)" },
-  statDivider: { width: 1, height: 28, backgroundColor: "rgba(255,255,255,0.12)", alignSelf: "center" },
+  statValue: { fontSize: 21, fontFamily: FONTS.bold, color: COLORS.black, marginBottom: 2 },
+  statLabel: { fontSize: 12, fontFamily: FONTS.medium, color: COLORS.textSecondary },
+  statDivider: { width: 1, height: 30, backgroundColor: "#F2DBC6", alignSelf: "center" },
 
   // Backend status
   backendCard: {
-    flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    marginHorizontal: SPACING.lg,
-    marginTop: SPACING.md,
-    paddingVertical: SPACING.sm,
+    minHeight: 30,
+    paddingVertical: 5,
     paddingHorizontal: SPACING.md,
     borderRadius: RADIUS.pill,
-    alignSelf: "center",
   },
-  backendOnline: { backgroundColor: "#ECFDF5" },
-  backendOffline: { backgroundColor: "#FEF2F2" },
-  backendChecking: { backgroundColor: COLORS.gray100 },
+  backendText: { fontSize: 12, fontFamily: FONTS.semibold },
+  backendOnline: { backgroundColor: COLORS.successBg },
+  backendOffline: { backgroundColor: COLORS.errorBg },
+  backendChecking: { backgroundColor: COLORS.softOrange },
 
   // Menu
   menuCard: {
     backgroundColor: COLORS.white,
-    borderRadius: RADIUS.lg,
+    borderRadius: RADIUS.xxl,
     marginHorizontal: SPACING.lg,
     marginTop: SPACING.lg,
     borderWidth: 1,
@@ -559,26 +568,29 @@ const styles = StyleSheet.create({
     alignItems: "center",
     paddingVertical: SPACING.md,
     paddingHorizontal: SPACING.lg,
-    minHeight: 52,
+    minHeight: 68,
   },
+  menuPressed: { backgroundColor: COLORS.warmWhite },
+  dangerIcon: { backgroundColor: COLORS.errorBg },
   menuIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    backgroundColor: COLORS.softOrange,
+    width: 40,
+    height: 40,
+    borderRadius: 13,
+    backgroundColor: COLORS.primaryBg,
     alignItems: "center",
     justifyContent: "center",
     marginRight: SPACING.md,
   },
   menuLabel: {
-    flex: 1,
     fontSize: 15,
-    fontFamily: FONTS.medium,
+    letterSpacing: -0.25,
+    fontFamily: FONTS.semibold,
     color: COLORS.black,
   },
-  menuTextBlock: { flex: 1 },
+  menuTextBlock: { flex: 1, marginRight: SPACING.sm },
   menuSubtitle: {
     fontSize: 12,
+    lineHeight: 17,
     fontFamily: FONTS.regular,
     color: COLORS.textMuted,
     marginTop: 2,
@@ -586,7 +598,7 @@ const styles = StyleSheet.create({
   menuDivider: {
     height: 1,
     backgroundColor: COLORS.border,
-    marginLeft: SPACING.lg + 36 + SPACING.md,
+    marginLeft: SPACING.lg + 40 + SPACING.md,
   },
   footer: {
     alignItems: "center",

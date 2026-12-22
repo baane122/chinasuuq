@@ -3,33 +3,35 @@ import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Pressable } from 
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { Image } from "expo-image";
-import { MapPin, ShoppingCart, Languages, ArrowUpRight } from "lucide-react-native";
+import { LinearGradient } from "expo-linear-gradient";
+import { MapPin, ShoppingBag, Globe, Search, ScanLine, Truck } from "lucide-react-native";
 import * as Haptics from "expo-haptics";
 import { COLORS, SPACING, RADIUS, FONTS } from "@/lib/theme";
 import { useI18n } from "@/lib/i18n";
 import { ErrorBoundary } from "@/components/ui/ErrorBoundary";
 import { FloatingCartButton } from "@/components/cart/FloatingCartButton";
-import { MARKETPLACES, addRecentlyVisited, type MarketplaceId } from "@/lib/marketplaces";
+import { MarketLogo, markets, names } from "@/components/home/SearchMarkets";
+import { apiConfigured, type MarketId } from "@/lib/marketApi";
 import { useCartStore } from "@/store/cart";
+import { useAuthStore } from "@/store/auth";
 
-// Evidence-based best-use labels
-const BEST_USE: Record<MarketplaceId, { en: string; so: string }> = {
-  "1688": { en: "Wholesale", so: "Jumlo" },
-  taobao: { en: "Retail", so: "Retail" },
-  yiwugo: { en: "Small Commodities", so: "Alaab Yaryar" },
-  chinagoods: { en: "Yiwu Online", so: "Yiwu Online" },
-  dollarstore: { en: "$1 Bargains", so: "Qiimo $1" },
+const bag = require("../../assets/hargeisa/orbit.webp");
+const hints: Record<MarketId, [string, string]> = {
+  "1688": ["Wholesale goods and factory suppliers", "Alaab jumlo iyo warshado"],
+  alibaba: ["International wholesale suppliers", "Alaab-qeybiyeyaasha caalamka"],
+  yiwugo: ["Small goods from Yiwu Trade City", "Alaab yaryar oo laga helo Yiwu"],
+  chinagoods: ["Yiwu shops and everyday essentials", "Dukaamada Yiwu iyo alaabta maalinlaha ah"],
 };
 
 export default function MarketsTab() {
   const { locale, setLocale } = useI18n();
   const router = useRouter();
   const cartCount = useCartStore((s) => s.items.length);
+  const city = useAuthStore((s) => s.user?.city);
 
-  const openMarket = (id: MarketplaceId) => {
+  const openMarket = (id: MarketId) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    addRecentlyVisited(id).catch(() => {});
-    router.push({ pathname: "/marketplace/[marketplace]", params: { marketplace: id } });
+    router.push({ pathname: "/search", params: { marketplace: id } });
   };
 
   const toggleLanguage = () => {
@@ -42,88 +44,114 @@ export default function MarketsTab() {
   return (
     <ErrorBoundary>
       <SafeAreaView style={styles.container} edges={["top"]}>
-        {/* ── Header ── */}
+        <LinearGradient colors={["#FFF0DF", "#FFFBF6", COLORS.white]} style={styles.wash} />
         <View style={styles.header}>
-          <View style={styles.headerRow}>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.headerTitle}>{l("Markets", "Suuqyada")}</Text>
-              {/* Single enabled destination (so-mogadishu) — informational, not a picker. */}
-              <View style={styles.destSelector}>
-                <MapPin size={11} color={COLORS.primary} />
-                <Text style={styles.destText}>{l("Mogadishu", "Muqdisho")}</Text>
-              </View>
-            </View>
-            <View style={styles.headerRight}>
-              <TouchableOpacity style={styles.langBtn} onPress={toggleLanguage} activeOpacity={0.7}>
-                <Languages size={14} color={COLORS.gray500} />
-              </TouchableOpacity>
-              <TouchableOpacity style={styles.cartBtn} onPress={() => router.push("/cart")} activeOpacity={0.7}>
-                <ShoppingCart size={18} color={COLORS.gray700} />
-                {cartCount > 0 && <View style={styles.badge}><Text style={styles.badgeText}>{cartCount}</Text></View>}
-              </TouchableOpacity>
+          <View style={styles.info}>
+            <Text accessibilityRole="header" style={styles.headerTitle}>{l("Markets", "Suuqyada")}</Text>
+            <View style={styles.location}>
+              <MapPin size={14} color={COLORS.primary} />
+              <Text style={styles.city} numberOfLines={1}>
+                {city || l("Somalia", "Soomaaliya")}
+              </Text>
             </View>
           </View>
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel={l("Switch to Somali", "U beddel Ingiriisi")}
+            style={[styles.tool, styles.language]}
+            onPress={toggleLanguage}
+            activeOpacity={0.7}
+          >
+            <Globe size={16} color={COLORS.black} />
+            <Text style={styles.languageText}>{l("SO", "EN")}</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel={l("Basket", "Dambiisha") + ", " + cartCount}
+            style={styles.tool}
+            onPress={() => router.push("/cart")}
+            activeOpacity={0.7}
+          >
+            <ShoppingBag size={20} color={COLORS.black} />
+            {cartCount > 0 && (
+              <View style={styles.badge}>
+                <Text style={styles.badgeText}>{cartCount > 99 ? "99+" : cartCount}</Text>
+              </View>
+            )}
+          </TouchableOpacity>
         </View>
 
-        <ScrollView
-          style={styles.scroll}
-          showsVerticalScrollIndicator={false}
-          contentContainerStyle={styles.scrollContent}
-        >
-          {/* ═══ MARKETPLACE LIST ═══ */}
-          <View style={styles.list}>
-            {MARKETPLACES.map((m) => {
-              const badge = BEST_USE[m.id];
-              return (
-                <Pressable
-                  key={m.id}
-                  style={({ pressed }) => [styles.card, pressed && styles.cardPressed]}
-                  onPress={() => openMarket(m.id)}
+        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
+          <LinearGradient
+            colors={["#FFE0BE", "#FFF0DA", "#FFCC95"]}
+            start={{ x: 0, y: 0.8 }}
+            end={{ x: 1, y: 0 }}
+            style={styles.invite}
+          >
+            <View style={styles.halo} />
+            <Image source={bag} contentFit="contain" style={styles.bag} accessible={false} />
+            <View style={styles.inviteCopy}>
+              <Text style={styles.inviteTitle}>{l("Find a product", "Raadi badeeco")}</Text>
+              <Text style={styles.inviteHint}>{l("Enter a name or paste a link.", "Geli magac ama link.")}</Text>
+              <View style={styles.actions}>
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  style={styles.search}
+                  onPress={() => router.push("/search")}
+                  activeOpacity={0.8}
                 >
-                  {/* Left: icon */}
-                  <View style={[styles.iconWrap, { backgroundColor: m.brandColor + "0E" }]}>
-                    <Image
-                      source={m.icon}
-                      style={styles.icon}
-                      contentFit="contain"
-                      transition={150}
-                      cachePolicy="memory-disk"
-                    />
-                  </View>
+                  <Search size={16} color={COLORS.black} />
+                  <Text style={styles.searchText}>{l("Search", "Raadi")}</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                    accessibilityRole="button"
+                    accessibilityLabel={l("Find by photo", "Sawir ku raadi")}
+                    style={styles.photo}
+                    onPress={() => router.push("/search?photo=1")}
+                    activeOpacity={0.8}
+                  >
+                    <ScanLine size={20} color={COLORS.white} />
+                </TouchableOpacity>
+              </View>
+            </View>
+          </LinearGradient>
 
-                  {/* Center: info */}
-                  <View style={styles.info}>
-                    <View style={styles.nameRow}>
-                      <Text style={styles.name}>{m.name}</Text>
-                      <View style={styles.tag}>
-                        <Text style={styles.tagText}>{locale === "en" ? badge.en : badge.so}</Text>
-                      </View>
-                    </View>
-                    <Text style={styles.desc} numberOfLines={1}>
-                      {locale === "en" ? m.tagline_en : m.tagline_so}
-                    </Text>
-                    <Text style={styles.stat} numberOfLines={1}>
-                      {locale === "en" ? m.stat_en : m.stat_so}
-                    </Text>
-                  </View>
-
-                  {/* Right: arrow */}
-                  <View style={[styles.arrow, { backgroundColor: m.brandColor + "10" }]}>
-                    <ArrowUpRight size={16} color={m.brandColor} strokeWidth={2.2} />
-                  </View>
-                </Pressable>
-              );
-            })}
+          <Text accessibilityRole="header" style={styles.sectionTitle}>
+            {l("Browse by market", "Dooro suuq")}
+          </Text>
+          <View style={styles.list}>
+            {markets.map((id) => (
+              <Pressable
+                key={id}
+                accessibilityRole="button"
+                accessibilityLabel={l("Search ", "Ka raadi ") + names[id]}
+                style={({ pressed }) => [styles.card, pressed && styles.cardPressed]}
+                onPress={() => openMarket(id)}
+              >
+                <MarketLogo market={id} size={46} />
+                <View style={styles.info}>
+                  <Text style={styles.name}>{names[id]}</Text>
+                  <Text style={styles.desc}>{l(...hints[id])}</Text>
+                </View>
+                <View style={styles.arrow}>
+                  <Search size={17} color="#B14A0A" strokeWidth={2.1} />
+                </View>
+              </Pressable>
+            ))}
           </View>
+          {!apiConfigured && (
+            <Text style={styles.offline}>
+              {l("Marketplace search is offline. You can still browse the ChinaSuuq catalogue.",
+                "Raadinta suuqyadu way xiran tahay. Weli waad ka raadin kartaa liiska ChinaSuuq.")}
+            </Text>
+          )}
 
-          {/* ═══ DELIVERY NOTE ═══ */}
           <View style={styles.note}>
+            <Truck size={19} color="#B14A0A" />
             <Text style={styles.noteText}>
-              🚚 {l("Air 7–14 days · Sea 25–35 days to Somalia", "Hawada 7-14 maalmood · Badda 25-35 maalmood ilaa Soomaaliya")}
+              {l("Air 7–14 days · Sea 25–35 days to Somalia", "Hawada 7–14 maalmood · Badda 25–35 maalmood ilaa Soomaaliya")}
             </Text>
           </View>
-
-          <View style={{ height: 130 }} />
         </ScrollView>
         <FloatingCartButton />
       </SafeAreaView>
@@ -132,132 +160,66 @@ export default function MarketsTab() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: COLORS.warmWhite },
-
-  /* ── Header ── */
+  container: { flex: 1, backgroundColor: COLORS.white },
+  wash: { position: "absolute", top: 0, left: 0, right: 0, height: 430 },
   header: {
-    paddingHorizontal: SPACING.xl,
-    paddingTop: SPACING.sm,
-    paddingBottom: SPACING.md,
+    flexDirection: "row", alignItems: "center", gap: SPACING.sm,
+    paddingHorizontal: SPACING.lg, paddingTop: SPACING.md, paddingBottom: SPACING.lg,
   },
-  headerRow: { flexDirection: "row", alignItems: "flex-start" },
-  headerTitle: {
-    fontSize: 30,
-    fontFamily: FONTS.bold,
-    color: COLORS.black,
-    letterSpacing: -0.8,
-    marginBottom: 4,
+  headerTitle: { fontSize: 29, fontFamily: FONTS.bold, color: COLORS.black, letterSpacing: -1.2 },
+  location: { flexDirection: "row", alignItems: "center", gap: 4, marginTop: 4 },
+  city: { flexShrink: 1, fontSize: 12, fontFamily: FONTS.semibold, color: "#6B5040" },
+  tool: {
+    width: 44, height: 44, borderRadius: 22, borderWidth: 1, borderColor: "#F2E1D2",
+    backgroundColor: COLORS.white, alignItems: "center", justifyContent: "center",
   },
-  destSelector: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 3,
-  },
-  destText: { fontSize: 12, fontFamily: FONTS.semibold, color: COLORS.primary },
-  headerRight: { flexDirection: "row", alignItems: "center", gap: 8 },
-  langBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    backgroundColor: COLORS.white,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  cartBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    backgroundColor: COLORS.white,
-    alignItems: "center",
-    justifyContent: "center",
-  },
+  language: { width: "auto", flexDirection: "row", paddingHorizontal: SPACING.md, gap: 5 },
+  languageText: { fontFamily: FONTS.bold, fontSize: 12, color: COLORS.black },
   badge: {
-    position: "absolute",
-    top: -3,
-    right: -3,
-    minWidth: 16,
-    height: 16,
-    borderRadius: 8,
-    backgroundColor: COLORS.primary,
-    alignItems: "center",
-    justifyContent: "center",
-    paddingHorizontal: 4,
+    position: "absolute", top: -3, right: -3, minWidth: 18, height: 18, borderRadius: 9,
+    backgroundColor: COLORS.primary, alignItems: "center", justifyContent: "center", paddingHorizontal: 4,
   },
-  badgeText: { fontSize: 9, fontWeight: "700", color: COLORS.white },
-
-  /* ── Scroll ── */
-  scroll: { flex: 1 },
-  scrollContent: { paddingHorizontal: SPACING.xl },
-
-  /* ── Card List ── */
+  badgeText: { fontSize: 10, fontFamily: FONTS.bold, color: COLORS.white },
+  scrollContent: { paddingHorizontal: SPACING.lg, paddingBottom: 130 },
+  invite: { borderRadius: RADIUS.xxl, overflow: "hidden", justifyContent: "center", minHeight: 174 },
+  halo: {
+    position: "absolute", right: "-11%", top: "6%", width: "60%", aspectRatio: 1,
+    borderRadius: 500, backgroundColor: "#FFF9E975", borderWidth: 1, borderColor: "#FFFFFFB0",
+  },
+  bag: { position: "absolute", right: "-1%", width: "46%", height: "98%", top: "1%" },
+  inviteCopy: { width: "59%", paddingLeft: SPACING.lg, paddingVertical: SPACING.xl },
+  inviteTitle: { fontFamily: FONTS.bold, fontSize: 23, letterSpacing: -0.9, color: COLORS.black },
+  inviteHint: { color: "#674B36", fontSize: 13, lineHeight: 18, fontFamily: FONTS.medium, marginTop: 5 },
+  actions: { flexDirection: "row", flexWrap: "wrap", gap: SPACING.sm, marginTop: SPACING.md },
+  search: {
+    minHeight: 44, gap: 6, paddingHorizontal: 13, backgroundColor: COLORS.white,
+    borderRadius: RADIUS.pill, flexDirection: "row", alignItems: "center", justifyContent: "center",
+  },
+  searchText: { color: COLORS.black, fontFamily: FONTS.bold, fontSize: 13 },
+  photo: {
+    width: 44, height: 44, backgroundColor: "#FF670A", borderRadius: 22, alignItems: "center", justifyContent: "center",
+  },
+  sectionTitle: {
+    marginTop: SPACING.xxl, marginBottom: SPACING.md, fontSize: 21,
+    fontFamily: FONTS.bold, letterSpacing: -0.75, color: COLORS.black,
+  },
   list: { gap: 10 },
   card: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: COLORS.white,
-    borderRadius: RADIUS.xl,
-    padding: SPACING.md,
-    gap: SPACING.md,
-    borderWidth: 1,
-    borderColor: COLORS.border,
+    flexDirection: "row", alignItems: "center", backgroundColor: COLORS.white, borderRadius: RADIUS.xl,
+    padding: SPACING.lg, gap: SPACING.md, borderWidth: 1, borderColor: "#F0E6DD",
+    shadowColor: "#753503", shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.04, shadowRadius: 8,
   },
-  cardPressed: {
-    opacity: 0.88,
-    transform: [{ scale: 0.98 }],
-  },
-  iconWrap: {
-    width: 56,
-    height: 56,
-    borderRadius: RADIUS.lg,
-    alignItems: "center",
-    justifyContent: "center",
-    overflow: "hidden",
-    flexShrink: 0,
-  },
-  icon: { width: 44, height: 44 },
-  info: { flex: 1 },
-  nameRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    marginBottom: 2,
-  },
-  name: { fontSize: 16, fontFamily: FONTS.bold, color: COLORS.black },
-  tag: {
-    backgroundColor: COLORS.gray100,
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-    borderRadius: RADIUS.pill,
-  },
-  tagText: { fontSize: 10, fontFamily: FONTS.semibold, color: COLORS.gray500 },
-  desc: { fontSize: 12, color: COLORS.textSecondary, marginBottom: 1 },
-  stat: { fontSize: 11, color: COLORS.textMuted },
+  cardPressed: { backgroundColor: "#FFF7EE", transform: [{ scale: 0.985 }] },
+  info: { flex: 1, minWidth: 0 },
+  name: { fontSize: 16, fontFamily: FONTS.bold, letterSpacing: -0.4, color: COLORS.black },
+  desc: { fontSize: 12.5, lineHeight: 18, color: "#605950", fontFamily: FONTS.medium, marginTop: 4 },
+  offline: { fontSize: 12, color: "#685545", fontFamily: FONTS.medium, lineHeight: 18, marginTop: 16 },
   arrow: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    alignItems: "center",
-    justifyContent: "center",
-    flexShrink: 0,
+    width: 31, height: 31, borderRadius: 16, backgroundColor: "#FFF7EE", alignItems: "center", justifyContent: "center",
   },
-
-  /* ── Note ── */
   note: {
-    marginTop: SPACING.xl,
-    backgroundColor: COLORS.gray50,
-    borderRadius: RADIUS.lg,
-    padding: SPACING.lg,
-    borderWidth: 1,
-    borderColor: COLORS.gray200,
+    marginTop: SPACING.xl, flexDirection: "row", gap: SPACING.md, alignItems: "center", padding: SPACING.lg,
+    backgroundColor: "#FFF5E9", borderRadius: RADIUS.lg,
   },
-  noteText: {
-    fontSize: 12,
-    color: COLORS.textSecondary,
-    lineHeight: 18,
-    textAlign: "center",
-  },
+  noteText: { flex: 1, fontSize: 12.5, color: "#70523D", lineHeight: 19, fontFamily: FONTS.medium },
 });

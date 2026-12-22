@@ -42,8 +42,9 @@ import { useToast } from "@/components/admin/Toast";
 import { cn } from "@/lib/utils";
 import AiImageStudio from "@/components/admin/products/AiImageStudio";
 
-/** Same ceiling as `normalizeImages` in lib/catalog.ts — never accept more. */
-export const MAX_PRODUCT_IMAGES = 24;
+/** New additions only. An existing gallery may predate the editor limit. */
+export const MAX_PRODUCT_IMAGES = 8;
+const PICK_PHOTOS = 3;
 
 type ProbeState = "ok" | "blocked" | "broken" | "unknown" | "checking";
 
@@ -102,8 +103,13 @@ export default function ImageManager({
   const [dragFrom, setDragFrom] = useState<number | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
+  const uploadingRef = useRef(false);
+  const room = Math.max(0, MAX_PRODUCT_IMAGES - images.length);
+  const locked = disabled || uploading;
+  const cannotAdd = locked || room === 0;
+
   const move = (from: number, to: number) => {
-    if (disabled || to < 0 || to >= images.length || from === to) return;
+    if (locked || from < 0 || from >= images.length || to < 0 || to >= images.length || from === to) return;
     const next = [...images];
     const [item] = next.splice(from, 1);
     next.splice(to, 0, item);
@@ -111,6 +117,7 @@ export default function ImageManager({
   };
 
   const addPasted = () => {
+    if (cannotAdd || uploadingRef.current) return;
     const candidates = pasteDraft
       .split(/[\n,]/)
       .map((s) => s.trim())
@@ -127,8 +134,7 @@ export default function ImageManager({
       seen.add(u);
       fresh.push(u);
     }
-    const room = MAX_PRODUCT_IMAGES - images.length;
-    const accepted = fresh.slice(0, Math.max(0, room));
+    const accepted = fresh.slice(0, room);
     if (accepted.length) onChange([...images, ...accepted]);
     setPasteDraft("");
     const notes: string[] = [];
@@ -140,32 +146,42 @@ export default function ImageManager({
   };
 
   const handleFiles = async (files: FileList | File[]) => {
-    if (disabled) return;
+    if (cannotAdd || uploadingRef.current) return;
     const list = Array.from(files);
     if (!list.length) return;
+    uploadingRef.current = true;
     setUploading(true);
     setUploadError(null);
-    let added = 0;
-    // Accumulate in a local copy: the parent's `images` prop does not update
-    // inside this loop, so each push is based on the last known array.
     const next = [...images];
-    for (const file of list) {
-      const outcome = await uploadProductImage(file, productId);
-      if (outcome.ok && outcome.url) {
-        if (!next.includes(outcome.url) && next.length < MAX_PRODUCT_IMAGES) {
-          next.push(outcome.url);
-          added++;
-          onChange(next);
+    try {
+      // Stop before writing any extra files to storage. Failed uploads leave room.
+      for (const [index, file] of list.entries()) {
+        if (next.length >= MAX_PRODUCT_IMAGES) {
+          toastError(`Gallery full. Skipped ${list.length - index} of ${list.length} selected files.`);
+          break;
         }
-      } else {
-        // Verbatim, never softened: the migration sentence is the actionable part.
-        setUploadError(outcome.reason ?? "Upload failed for an unknown reason.");
-        toastError(outcome.reason ?? "Upload failed.");
+        const outcome = await uploadProductImage(file, productId);
+        if (outcome.ok && outcome.url) {
+          if (!next.includes(outcome.url)) {
+            next.push(outcome.url);
+            onChange([...next]);
+          }
+        } else {
+          setUploadError(outcome.reason ?? "Upload failed for an unknown reason.");
+          toastError(outcome.reason ?? "Upload failed.");
+        }
       }
+      const added = next.length - images.length;
+      if (added) success(`${added} file${added === 1 ? "" : "s"} uploaded to ${PRODUCT_IMAGE_BUCKET}.`);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Upload failed.";
+      setUploadError(message);
+      toastError(message);
+    } finally {
+      uploadingRef.current = false;
+      setUploading(false);
+      if (fileRef.current) fileRef.current.value = "";
     }
-    if (added) success(`${added} file${added === 1 ? "" : "s"} uploaded to ${PRODUCT_IMAGE_BUCKET}.`);
-    setUploading(false);
-    if (fileRef.current) fileRef.current.value = "";
   };
 
   const checkImage = async (url: string) => {
@@ -180,13 +196,13 @@ export default function ImageManager({
 
   return (
     <div className="rounded-xl border border-dark-900/[0.06] bg-white p-4 dark:border-white/[0.08] dark:bg-dark-900">
-      <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs font-semibold uppercase tracking-wider text-dark-400">
-          Images{" "}
-          <span className="ml-1 rounded-full bg-brand-500/10 px-2 py-0.5 text-[10px] font-bold text-brand-700 dark:text-brand-300">
-            {images.length}/{MAX_PRODUCT_IMAGES}
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <h3 className="flex items-center gap-2 text-sm font-semibold text-dark-900 dark:text-white">
+          Product photos
+          <span aria-live="polite" className="rounded-md bg-brand-500/10 px-2 py-1 text-xs font-semibold tabular-nums text-brand-700 dark:text-brand-300">
+            {images.length > MAX_PRODUCT_IMAGES ? `${images.length} saved` : `${images.length} / ${MAX_PRODUCT_IMAGES}`}
           </span>
-        </p>
+        </h3>
         <button
           type="button"
           onClick={checkAll}
@@ -197,10 +213,17 @@ export default function ImageManager({
           <Search className="h-3.5 w-3.5" /> Check all links
         </button>
       </div>
-      <p className="mb-3 text-[11px] leading-snug text-dark-900/45 dark:text-neutral-400">
-        This order IS the customer-facing order: image 1 is the cover photo on the shop card.
-        Reorder with the arrows or drag a thumbnail onto another.
-      </p>
+      <div className="mb-3 rounded-xl bg-warm-50 px-3 py-2.5 text-xs leading-relaxed text-dark-900/75 dark:bg-dark-950 dark:text-neutral-300">
+        <p><strong className="text-brand-700 dark:text-brand-300">Popular picks</strong> shows the first {PICK_PHOTOS} photos in order. Photo 1 is the cover.</p>
+        <p>Drag photos or use the arrows to reorder. Select the star to change the cover.</p>
+        {room === 0 && (
+          <p role="status" className="mt-1.5 font-medium">
+            {images.length > MAX_PRODUCT_IMAGES
+              ? `All ${images.length} existing photos are preserved. New galleries hold up to ${MAX_PRODUCT_IMAGES}. Remove photos only if you want to make room for new ones.`
+              : "Gallery full. Remove a photo to add another."}
+          </p>
+        )}
+      </div>
 
       {/* AI photo — the honest fallback for an expired 1688/Taobao CDN photo. */}
       <div className="mb-3">
@@ -210,10 +233,10 @@ export default function ImageManager({
           category={categoryName}
           attributes={attributeRows}
           existingImages={images}
-          disabled={disabled}
+          disabled={cannotAdd}
           onUseImage={(url) => {
-            if (images.includes(url)) return;
-            onChange([...images, url].slice(0, MAX_PRODUCT_IMAGES));
+            if (cannotAdd || uploadingRef.current || images.includes(url)) return;
+            onChange([...images, url]);
           }}
         />
       </div>
@@ -230,8 +253,9 @@ export default function ImageManager({
             return (
               <li
                 key={`${url}-${i}`}
-                draggable={!disabled}
+                draggable={!locked}
                 onDragStart={() => setDragFrom(i)}
+                onDragEnd={() => setDragFrom(null)}
                 onDragOver={(e) => e.preventDefault()}
                 onDrop={() => {
                   if (dragFrom !== null) move(dragFrom, i);
@@ -240,7 +264,8 @@ export default function ImageManager({
                 className={cn(
                   "group rounded-xl border border-dark-900/[0.08] bg-warm-50 p-2 dark:border-white/[0.08] dark:bg-dark-950",
                   dragFrom === i && "opacity-50",
-                  !disabled && "cursor-grab"
+                  i < PICK_PHOTOS && "border-brand-500/40 bg-brand-500/5 dark:border-brand-400/40",
+                  !locked && "cursor-grab"
                 )}
               >
                 <div className="relative">
@@ -253,9 +278,9 @@ export default function ImageManager({
                     }}
                     draggable={false}
                   />
-                  {i === 0 && (
-                    <span className="absolute left-1 top-1 rounded-full bg-brand-500 px-1.5 py-0.5 text-[9px] font-bold uppercase text-white">
-                      Cover
+                  {i < PICK_PHOTOS && (
+                    <span className="absolute left-1 top-1 rounded-md bg-white/95 px-1.5 py-1 text-[10px] font-bold text-brand-700 shadow-sm">
+                      {i === 0 ? "1 · Cover" : `${i + 1} · Pick`}
                     </span>
                   )}
                   <button
@@ -294,7 +319,7 @@ export default function ImageManager({
                   <button
                     type="button"
                     onClick={() => move(i, i - 1)}
-                    disabled={disabled || i === 0}
+                    disabled={locked || i === 0}
                     className="admin-btn-ghost h-6 flex-1 px-0 disabled:opacity-30"
                     title="Move up (earlier for customers)"
                     aria-label={`Move image ${i + 1} up`}
@@ -304,7 +329,7 @@ export default function ImageManager({
                   <button
                     type="button"
                     onClick={() => move(i, i + 1)}
-                    disabled={disabled || i === images.length - 1}
+                    disabled={locked || i === images.length - 1}
                     className="admin-btn-ghost h-6 flex-1 px-0 disabled:opacity-30"
                     title="Move down"
                     aria-label={`Move image ${i + 1} down`}
@@ -315,7 +340,7 @@ export default function ImageManager({
                     <button
                       type="button"
                       onClick={() => move(i, 0)}
-                      disabled={disabled}
+                      disabled={locked}
                       className="admin-btn-ghost h-6 flex-1 px-0 hover:text-brand-600"
                       title="Set as cover (moves to position 1)"
                       aria-label={`Set image ${i + 1} as cover`}
@@ -326,7 +351,7 @@ export default function ImageManager({
                   <button
                     type="button"
                     onClick={() => onChange(images.filter((_, k) => k !== i))}
-                    disabled={disabled}
+                    disabled={locked}
                     className="admin-btn-ghost h-6 flex-1 px-0 hover:text-error"
                     title="Remove this image"
                     aria-label={`Remove image ${i + 1}`}
@@ -351,11 +376,11 @@ export default function ImageManager({
             value={pasteDraft}
             onChange={(e) => setPasteDraft(e.target.value)}
             rows={2}
-            disabled={disabled}
+            disabled={cannotAdd}
             placeholder={"https://example.com/1.jpg\nhttps://example.com/2.jpg"}
             className="admin-input flex-1 resize-none font-mono text-xs"
           />
-          <button type="button" onClick={addPasted} disabled={disabled || !pasteDraft.trim()} className="admin-btn-outline self-end whitespace-nowrap">
+          <button type="button" onClick={addPasted} disabled={cannotAdd || !pasteDraft.trim()} className="admin-btn-outline self-end whitespace-nowrap">
             <Plus className="h-4 w-4" /> Add
           </button>
         </div>
@@ -366,7 +391,7 @@ export default function ImageManager({
         onDragOver={(e) => e.preventDefault()}
         onDrop={(e) => {
           e.preventDefault();
-          if (!disabled) void handleFiles(e.dataTransfer.files);
+          if (!cannotAdd) void handleFiles(e.dataTransfer.files);
         }}
         className="rounded-xl border border-dashed border-dark-900/15 bg-warm-50 px-4 py-3 text-center dark:border-white/15 dark:bg-dark-950"
       >
@@ -378,13 +403,13 @@ export default function ImageManager({
           className="sr-only"
           id="product-image-upload"
           onChange={(e) => void handleFiles(e.target.files ?? [])}
-          disabled={disabled || uploading}
+          disabled={cannotAdd}
         />
         <label
           htmlFor="product-image-upload"
           className={cn(
             "inline-flex cursor-pointer items-center gap-2 text-sm font-semibold text-brand-600 dark:text-brand-400",
-            (disabled || uploading) && "cursor-not-allowed opacity-50"
+            cannotAdd && "cursor-not-allowed opacity-50"
           )}
         >
           {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <UploadCloud className="h-4 w-4" />}
@@ -399,7 +424,7 @@ export default function ImageManager({
             role="alert"
             className="mt-2 rounded-lg border border-rose-300/60 bg-rose-50 px-3 py-2 text-left text-[12px] leading-relaxed text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300"
           >
-            <p className="font-semibold">Upload did not succeed — the URL path below still works:</p>
+            <p className="font-semibold">Upload did not succeed — you can still paste a link above.</p>
             <p className="mt-1 break-words font-mono text-[11px]">{uploadError}</p>
           </div>
         )}

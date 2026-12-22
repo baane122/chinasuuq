@@ -12,6 +12,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { supabase, SUPABASE_URL } from "@/lib/supabase";
 import { getCachedCnyPerUsdSync, subscribeFx } from "@/lib/exchange";
 import { unadaptOrder, mapMobileStatusToDb, adaptSourcing, unadaptAddress, adaptAddress, adaptFavorite } from "@/lib/supabase-adapter";
+import { hasReviewedBasket } from "@/lib/basketPricing";
 import { partialJoinNotice, runInBatches } from "@/lib/in-batches";
 
 // ---- safe AsyncStorage helpers (never crash the app) ----
@@ -504,6 +505,51 @@ function buildRpcItems(order: LocalOrder) {
     moq: it.moq ?? null,
     variant: it.variant ?? null,
   }));
+}
+
+/**
+ * Reviewed carts require the matching v2 database function. Never replay a
+ * changed basket through the old flat-fee RPC or add it to the legacy queue.
+ * Older queued orders keep their original submission path and terms.
+ */
+export async function createReviewedOrder(
+  draft: Omit<LocalOrder, "id" | "synced">,
+  ownerId: string,
+): Promise<CreateOrderResult> {
+  if (!hasReviewedBasket(draft) || draft.status !== "pending" || draft.payment_status !== "pending" ||
+      !["zaad", "edahab", "evc", "bank", "whatsapp"].includes(draft.payment_method)) {
+    return { ok: false, error: "BASKET_REVIEW" };
+  }
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!ownerId || !session?.access_token || session.user.id !== ownerId) {
+    return { ok: false, error: "SIGN_IN_REQUIRED" };
+  }
+  const order: LocalOrder = { ...draft, id: "", synced: true };
+  const { data, error } = await supabase.rpc("submit_mobile_order_v2", {
+    p_reference: order.reference,
+    p_shipping_method: order.shipping_method,
+    p_delivery_address: order.address,
+    p_destination_city: order.city,
+    p_notes: order.notes || null,
+    p_expected_subtotal_usd: order.subtotal_usd,
+    p_expected_fee_usd: order.service_fee_usd,
+    p_items: buildRpcItems(order),
+  }).setHeader("Authorization", `Bearer ${session.access_token}`);
+  if (error) {
+    return { ok: false, error: error.code === "CS150" ? "BASKET_REVIEW" : "CHECKOUT_UNAVAILABLE" };
+  }
+  const id = data?.id;
+  if (!id || typeof id !== "string") return { ok: false, error: "CHECK_STATUS" };
+  const totals = readServerTotals(data);
+  order.id = id;
+  // A cache failure after server acceptance must not encourage a duplicate retry.
+  try {
+    const rows = await getOrders();
+    if (!rows.some(row => row.id === id)) {
+      await saveLocalOrders([applyServerTotals(order, totals), ...rows]);
+    }
+  } catch (e) { logDbError("cacheReviewedOrder", e); }
+  return { ok: true, id, stored: true, totals };
 }
 
 /** One submit path, used by createOrder and by the offline retry queue.

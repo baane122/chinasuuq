@@ -1,25 +1,22 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   View,
   Text,
   ScrollView,
   FlatList,
   TouchableOpacity,
-  TextInput,
   StyleSheet,
-  SafeAreaView,
-  KeyboardAvoidingView,
-  Platform,
+  Keyboard,
+  Modal,
+  Pressable,
   ActivityIndicator,
 } from "react-native";
 import {
-  Search,
-  ArrowLeft,
   X,
-  SlidersHorizontal,
+  Check,
+  Sparkles,
   ArrowUpDown,
   RefreshCw,
-  Link as LinkIcon,
 } from "lucide-react-native";
 import { COLORS, SPACING, RADIUS, FONTS } from "@/lib/theme";
 import { useRouter, useLocalSearchParams } from "expo-router";
@@ -28,15 +25,16 @@ import { getProducts } from "@/db";
 import { ProductCard } from "@/components/home/ProductCard";
 import { CategoryChips } from "@/components/home/CategoryChips";
 import { useBrowseCategories } from "@/components/home/useBrowseCategories";
-import { SmartAddSheet } from "@/components/home/SmartAddSheet";
 import { productInCategory } from "@/api/categories";
-import { detectProductLink } from "@/lib/productLink";
 import { useI18n } from "@/lib/i18n";
 import { LoadingSpinner } from "@/components/ui/LoadingSpinner";
 import { RouteErrorBoundary } from "@/components/ui/ErrorBoundary";
 import { Image } from "expo-image";
 import { aiRankProducts } from "@/lib/ai";
-import { Sparkles } from "lucide-react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { SearchStudio, looksLikeLink } from "@/components/home/SearchStudio";
+import { isMarket, MarketLogo, names } from "@/components/home/SearchMarkets";
+import { apiConfigured } from "@/lib/marketApi";
 import type { Product } from "@/types";
 
 const EMPTY_SEARCH_IMG = require("../../assets/screens/empty_search.png");
@@ -44,12 +42,12 @@ const EMPTY_SEARCH_IMG = require("../../assets/screens/empty_search.png");
 // Derived filter chips from data (plus "All")
 type SortKey = "relevance" | "price-asc" | "price-desc" | "rating" | "sales";
 
-const SORTS: { key: SortKey; label: string }[] = [
-  { key: "relevance", label: "Relevance" },
-  { key: "price-asc", label: "Price ↑" },
-  { key: "price-desc", label: "Price ↓" },
-  { key: "rating", label: "Top rated" },
-  { key: "sales", label: "Best selling" },
+const SORTS: { key: SortKey; en: string; so: string }[] = [
+  { key: "relevance", en: "Relevance", so: "Ku habboon" },
+  { key: "price-asc", en: "Price: low to high", so: "Qiimaha ugu hooseeya" },
+  { key: "price-desc", en: "Price: high to low", so: "Qiimaha ugu sarreeya" },
+  { key: "rating", en: "Top rated", so: "Qiimeynta ugu sarreysa" },
+  { key: "sales", en: "Best selling", so: "Ugu iibka badan" },
 ];
 
 function normalize(text: string): string {
@@ -94,10 +92,16 @@ export default function SearchScreen() {
 
 function SearchScreenContent() {
   const router = useRouter();
-  const params = useLocalSearchParams<{ marketplace?: string; q?: string }>();
+  const params = useLocalSearchParams<{ marketplace?: string; q?: string; photo?: string; mode?: string; category?: string }>();
   const { locale } = useI18n();
+  const somali = locale === "so";
+  const l = (en: string, so: string) => (somali ? so : en);
+  const searchText = typeof params.q === "string" ? params.q : "";
+  const initialMode = params.photo === "1" || params.mode === "image" ? "image"
+    : params.mode === "link" || looksLikeLink(searchText) ? "link" : "keyword";
+  const initialFilter = params.category ? "cat:" + params.category : params.marketplace || "all";
 
-  const [query, setQuery] = useState(params.q ?? "");
+  const [query, setQuery] = useState(searchText);
   // Filtering (and therefore list re-layout) follows the settled query, not
   // every keystroke: while the customer is typing, the visible results only
   // recompute once input pauses for 250ms. No Supabase/DB fetch happens per
@@ -105,7 +109,7 @@ function SearchScreenContent() {
   // cache — so this debounce is about JS-thread smoothness while typing.
   const [debouncedQuery, setDebouncedQuery] = useState(query);
   const [marketplaceFilter, setMarketplaceFilter] = useState<string>(
-    params.marketplace ?? "all"
+    initialFilter
   );
   const [sort, setSort] = useState<SortKey>("relevance");
   const [showSort, setShowSort] = useState(false);
@@ -139,28 +143,13 @@ function SearchScreenContent() {
     };
   }, [reloadTick]);
 
-  // Update marketplace when the home screen navigates here with a param.
-  useEffect(() => {
-    if (params.marketplace) {
-      setMarketplaceFilter(params.marketplace);
-    }
-    if (params.q != null) {
-      setQuery(params.q);
-    }
-  }, [params.marketplace, params.q]);
+  useEffect(() => { setMarketplaceFilter(initialFilter); }, [initialFilter]);
+  useEffect(() => { setQuery(searchText); }, [searchText]);
 
   useEffect(() => {
     const id = setTimeout(() => setDebouncedQuery(query), 250);
     return () => clearTimeout(id);
   }, [query]);
-
-  /* ── Native smart-add: this search bar is also the paste target its home
-     placeholder promises ("Search products or paste a link"). A 1688/Taobao/
-     Pinduoduo/Alibaba/YiwuGo/ChinaGoods PRODUCT url turns the field into a
-     detected-link banner and opens the EXISTING capture pipeline — not a new
-     results list for a url that can never match a title. ── */
-  const detectedLink = useMemo(() => detectProductLink(debouncedQuery), [debouncedQuery]);
-  const [smartAddVisible, setSmartAddVisible] = useState(false);
 
   // The SAME real-category vocabulary the home chips use (live `categories`
   // rows with bilingual names, sorted, counted; the cached catalog's own text
@@ -169,14 +158,12 @@ function SearchScreenContent() {
   const browse = useBrowseCategories(products);
 
   const marketplaces = useMemo(() => {
-    const set = new Set(products.map((p) => p.marketplace).filter(Boolean));
+    const set = new Set(products.map((p) => p.marketplace).filter(isMarket));
     return Array.from(set).sort();
   }, [products]);
 
   // Split the settled query into tokens once; the filter then only does
   // string.includes per product instead of re-splitting the query per product.
-  // (A pasted product link therefore yields "0 found" below the detected-link
-  // banner — honest, and the banner is the actionable path for it.)
   const queryTokens = useMemo(
     () => normalize(debouncedQuery).split(/\s+/).filter(Boolean),
     [debouncedQuery]
@@ -238,7 +225,7 @@ function SearchScreenContent() {
   const aiGenRef = useRef(0);
 
   const runAiSearch = async () => {
-    if (aiState === "loading" || debouncedQuery.trim().length < 3) return;
+    if (!apiConfigured || looksLikeLink(debouncedQuery) || aiState === "loading" || debouncedQuery.trim().length < 3) return;
     const gen = ++aiGenRef.current;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     setAiState("loading");
@@ -304,383 +291,301 @@ function SearchScreenContent() {
     return rows;
   }, [displayProducts]);
 
+  const sortLabel = SORTS.find((option) => option.key === sort)?.[locale];
+  const marketSelected = !marketplaceFilter.startsWith("cat:") && marketplaceFilter !== "category-all";
+  const count = filteredProducts.length;
+
   return (
-    <SafeAreaView style={styles.container}>
-      <KeyboardAvoidingView
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-        style={styles.keyboardView}
-      >
-        <View style={styles.searchRow}>
+    <SearchStudio
+      initialMode={initialMode}
+      activeMarket={isMarket(marketplaceFilter) ? marketplaceFilter : "auto"}
+      setMarket={(id) => setMarketplaceFilter(id === "auto" ? "all" : id)}
+      query={query}
+      setQuery={setQuery}
+      onExample={(term) => { setQuery(term); setDebouncedQuery(term); setMarketplaceFilter("all"); }}
+      sortButton={
           <TouchableOpacity
-            onPress={() => router.back()}
-            style={styles.backBtn}
-            activeOpacity={0.7}
-            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-          >
-            <ArrowLeft size={22} color={COLORS.black} />
-          </TouchableOpacity>
-
-          <View style={styles.searchInput}>
-            <Search size={18} color={COLORS.gray400} />
-            <TextInput
-              style={styles.input}
-              placeholder="Search products..."
-              placeholderTextColor={COLORS.gray400}
-              value={query}
-              onChangeText={setQuery}
-              autoFocus={!params.q}
-              returnKeyType="search"
-              autoCorrect={false}
-            />
-            {query.length > 0 && (
-              <TouchableOpacity onPress={() => setQuery("")} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-                <X size={18} color={COLORS.gray400} />
-              </TouchableOpacity>
-            )}
-          </View>
-
-          <TouchableOpacity
-            style={[styles.filterBtn, showSort && styles.filterBtnActive]}
+            accessibilityRole="button"
+            accessibilityLabel={l("Sort products", "Kala saar alaabta")}
+            accessibilityValue={{ text: sortLabel }}
+            accessibilityState={{ expanded: showSort }}
+            style={[styles.filterBtn, (showSort || sort !== "relevance") && styles.filterBtnActive]}
             activeOpacity={0.7}
             onPress={() => {
+              Keyboard.dismiss();
               Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-              setShowSort((v) => !v);
+              setShowSort(true);
             }}
           >
-            <ArrowUpDown size={20} color={showSort ? COLORS.white : COLORS.black} />
+            <ArrowUpDown size={19} color={showSort || sort !== "relevance" ? COLORS.white : "#AF4304"} />
           </TouchableOpacity>
-        </View>
-
-        {/* Detected product link — native smart-add entry */}
-        {detectedLink && (
-          <TouchableOpacity
-            style={styles.linkBanner}
-            activeOpacity={0.8}
-            onPress={() => {
-              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-              setSmartAddVisible(true);
-            }}
-          >
-            <LinkIcon size={15} color={COLORS.primary} />
-            <Text style={styles.linkBannerText} numberOfLines={1}>
-              {locale === "so"
-                ? `Link ${detectedLink.label} waa la aqoonsaday — taabo si aad u darto`
-                : `${detectedLink.label} link detected — tap to add this product`}
-            </Text>
-          </TouchableOpacity>
-        )}
-
-        {/* Loading */}
+      }
+    >
         {loading ? (
           <LoadingSpinner fullScreen />
         ) : (
-          <>
-            {/* Category chips */}
-            <View>
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.filterContent}
-              >
-                <TouchableOpacity
-                  onPress={() => setMarketplaceFilter("all")}
-                  style={[styles.chip, marketplaceFilter === "all" && styles.chipActive]}
-                  activeOpacity={0.7}
-                >
-                  <Text style={[styles.chipText, marketplaceFilter === "all" && styles.chipTextActive]}>
-                    All
-                  </Text>
-                </TouchableOpacity>
-                {marketplaces.map((m) => (
-                  <TouchableOpacity
-                    key={m}
-                    onPress={() => setMarketplaceFilter(m)}
-                    style={[styles.chip, marketplaceFilter === m && styles.chipActive]}
-                    activeOpacity={0.7}
-                  >
-                    <Text style={[styles.chipText, marketplaceFilter === m && styles.chipTextActive]}>
-                      {m}
+          <FlatList
+            data={displayRows}
+            keyExtractor={(row) => row[0].id}
+            contentContainerStyle={styles.grid}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
+            ListHeaderComponent={
+              <View>
+                {!loadFailed && (
+                  <>
+                    <Text style={styles.catalogTitle}>
+                      {l("ChinaSuuq catalogue", "Liiska ChinaSuuq")}{isMarket(marketplaceFilter) ? " · " + names[marketplaceFilter] : ""}
                     </Text>
+                    {!apiConfigured && (marketplaces.length > 0 || marketplaceFilter !== "all") && (
+                      <ScrollView
+                        horizontal
+                        showsHorizontalScrollIndicator={false}
+                        keyboardShouldPersistTaps="handled"
+                        contentContainerStyle={styles.filterContent}
+                      >
+                        <TouchableOpacity
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: !marketSelected || marketplaceFilter === "all" }}
+                          onPress={() => setMarketplaceFilter("all")}
+                          style={[styles.chip, (!marketSelected || marketplaceFilter === "all") && styles.chipActive]}
+                          activeOpacity={0.7}
+                        >
+                          <Text style={[styles.chipText, (!marketSelected || marketplaceFilter === "all") && styles.chipTextActive]}>
+                            {l("All markets", "Suuqyada oo dhan")}
+                          </Text>
+                        </TouchableOpacity>
+                        {marketplaces.map((m) => {
+                          const selected = marketplaceFilter === m;
+                          const brand = isMarket(m) ? m : null;
+                          return (
+                            <TouchableOpacity
+                              key={m}
+                              accessibilityRole="button"
+                              accessibilityState={{ selected }}
+                              onPress={() => setMarketplaceFilter(m)}
+                              style={[styles.chip, selected && styles.chipActive]}
+                              activeOpacity={0.7}
+                            >
+                              {brand && <MarketLogo market={brand} size={21} />}
+                              <Text style={[styles.chipText, selected && styles.chipTextActive]}>
+                                {brand ? names[brand] : m}
+                              </Text>
+                            </TouchableOpacity>
+                          );
+                        })}
+                      </ScrollView>
+                    )}
+
+                    <CategoryChips
+                      categories={browse.categories}
+                      selected={marketplaceFilter.startsWith("cat:") ? marketplaceFilter.slice(4) : "all"}
+                      onSelect={(id) => setMarketplaceFilter(id === "all" ? "category-all" : `cat:${id}`)}
+                      totalCount={products.length}
+                    />
+                  </>
+                )}
+
+                <View style={styles.resultRow}>
+                  <Text accessibilityRole="header" style={styles.resultText}>
+                    {loadFailed
+                      ? l("Catalogue unavailable", "Liiska lama heli karo")
+                      : `${count} ${l(count === 1 ? "product" : "products", "badeeco")}`}
+                  </Text>
+                  {aiState === "loading" && (
+                    <TouchableOpacity
+                      accessibilityRole="button"
+                      onPress={clearAi}
+                      style={styles.aiBtn}
+                    >
+                      <ActivityIndicator size="small" color={COLORS.primary} />
+                      <Text style={styles.aiText}>{l("Cancel AI", "Jooji AI")}</Text>
+                    </TouchableOpacity>
+                  )}
+                  {apiConfigured && !looksLikeLink(debouncedQuery) && debouncedQuery.trim().length >= 3 && aiState !== "loading" && !loadFailed && (
+                    <TouchableOpacity
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: aiState === "done" }}
+                      onPress={aiState === "done" ? clearAi : runAiSearch}
+                      style={[styles.aiBtn, aiState === "done" && styles.aiActive]}
+                    >
+                      <Sparkles size={15} color="#AC4302" />
+                      <Text style={styles.aiText}>
+                        {aiState === "done" ? l("AI on", "AI wuu shidan yahay") : l("AI pick", "Xulashada AI")}
+                      </Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+              </View>
+            }
+            ListEmptyComponent={
+              loadFailed ? (
+                <View style={styles.emptyState}>
+                  <Text style={styles.emptyTitle}>{l("Couldn’t load products", "Alaabta lama soo gelin karo")}</Text>
+                  <Text style={styles.emptySubtitle}>
+                    {l("Check your connection and try again. Your saved items are safe.",
+                      "Hubi internetka oo mar kale isku day. Alaabta aad kaydisay waa kuu jirtaa.")}
+                  </Text>
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    onPress={() => {
+                      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                      setReloadTick((t) => t + 1);
+                    }}
+                    activeOpacity={0.8}
+                    style={styles.retry}
+                  >
+                    <RefreshCw size={16} color="#AF4304" />
+                    <Text style={styles.retryText}>{l("Try again", "Isku day mar kale")}</Text>
                   </TouchableOpacity>
+                </View>
+              ) : (
+                <View style={styles.emptyState}>
+                  <Image source={EMPTY_SEARCH_IMG} style={styles.emptyImg} contentFit="contain" transition={150} />
+                  <Text style={styles.emptyTitle}>{l("No catalogue matches", "Liiska lagama helin")}</Text>
+                  <Text style={styles.emptySubtitle}>
+                    {l("Try another keyword or change your filters.", "Isku day erey kale ama beddel shaandhada.")}
+                  </Text>
+                  {marketplaceFilter !== "all" && (
+                    <TouchableOpacity
+                      accessibilityRole="button"
+                      style={styles.retry}
+                      onPress={() => setMarketplaceFilter("all")}
+                    >
+                      <Text style={styles.retryText}>{l("Clear filters", "Nadiifi shaandhada")}</Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+              )
+            }
+            renderItem={({ item: row }) => (
+              <View style={styles.gridRow}>
+                {row.map((p) => (
+                  <ProductCard
+                    key={p.id}
+                    product={p}
+                    eventKind="search_click"
+                    onPress={() => router.push(`/product/${p.id}`)}
+                  />
                 ))}
-              </ScrollView>
+                {row.length === 1 ? <View style={styles.gridOddSpacer} /> : null}
+              </View>
+            )}
+            initialNumToRender={5}
+            maxToRenderPerBatch={5}
+            windowSize={7}
+            removeClippedSubviews
+            showsVerticalScrollIndicator={false}
+          />
+        )}
 
-              {/* Category filter row — the home chips' component, same real
-                  categories, same counts, so the two screens can never show
-                  different shelves again. */}
-              <CategoryChips
-                categories={browse.categories}
-                selected={
-                  marketplaceFilter.startsWith("cat:") ? marketplaceFilter.slice(4) : "all"
-                }
-                onSelect={(id) =>
-                  setMarketplaceFilter(id === "all" ? "category-all" : `cat:${id}`)
-                }
-                totalCount={products.length}
-              />
-            </View>
-
-            {/* Sort dropdown */}
-            {showSort && (
-              <View style={styles.sortPanel}>
+      {showSort && (
+        <Modal transparent animationType="fade" onRequestClose={() => setShowSort(false)}>
+          <View style={styles.sortBackdrop}>
+            <Pressable
+              accessibilityLabel={l("Close", "Xir")}
+              accessibilityRole="button"
+              style={StyleSheet.absoluteFill}
+              onPress={() => setShowSort(false)}
+            />
+            <SafeAreaView style={styles.sortPanel} edges={["bottom"]}>
+              <View style={styles.sortHeading}>
+                <Text style={styles.sortTitle}>{l("Sort by", "Kala saar")}</Text>
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityLabel={l("Close", "Xir")}
+                  onPress={() => setShowSort(false)}
+                  style={styles.backBtn}
+                >
+                  <X size={22} color={COLORS.black} />
+                </TouchableOpacity>
+              </View>
+              <ScrollView bounces={false}>
                 {SORTS.map((s) => (
                   <TouchableOpacity
                     key={s.key}
+                    accessibilityRole="radio"
+                    accessibilityState={{ checked: sort === s.key }}
                     style={[styles.sortOption, sort === s.key && styles.sortOptionActive]}
                     onPress={() => pickSort(s.key)}
                     activeOpacity={0.7}
                   >
                     <Text style={[styles.sortOptionText, sort === s.key && styles.sortOptionTextActive]}>
-                      {s.label}
+                      {s[locale]}
                     </Text>
+                    {sort === s.key && <Check size={20} color="#B64500" />}
                   </TouchableOpacity>
                 ))}
-              </View>
-            )}
+              </ScrollView>
+            </SafeAreaView>
+          </View>
+        </Modal>
+      )}
 
-            {/* Result count */}
-            <View style={styles.resultRow}>
-              <SlidersHorizontal size={14} color={COLORS.textSecondary} />
-              <Text style={styles.resultText}>
-                {loadFailed
-                  ? "Catalogue unavailable"
-                  : `${filteredProducts.length} ${filteredProducts.length === 1 ? "product" : "products"}`}
-                {aiState === "loading" && (
-                  // In-flight AI must be cancellable — without this the only
-                  // escape is an up-to-8s spinner with no way out.
-                  <TouchableOpacity
-                    onPress={clearAi}
-                    style={{
-                      marginLeft: 8,
-                      flexDirection: "row",
-                      alignItems: "center",
-                      gap: 4,
-                      paddingHorizontal: 8,
-                      paddingVertical: 3,
-                      borderRadius: 999,
-                      borderWidth: 1,
-                      borderColor: COLORS.gray400,
-                    }}
-                  >
-                    <ActivityIndicator size="small" color={COLORS.primary} />
-                    <Text style={{ fontSize: 11, fontWeight: "700", color: COLORS.textSecondary }}>
-                      AI… cancel
-                    </Text>
-                  </TouchableOpacity>
-                )}
-                {debouncedQuery.trim().length >= 3 && aiState !== "loading" && !loadFailed && (
-                  <TouchableOpacity
-                    onPress={aiState === "done" ? clearAi : runAiSearch}
-                    style={{
-                      marginLeft: 8,
-                      flexDirection: "row",
-                      alignItems: "center",
-                      gap: 4,
-                      paddingHorizontal: 8,
-                      paddingVertical: 3,
-                      borderRadius: 999,
-                      backgroundColor: aiState === "done" ? COLORS.primary : "transparent",
-                      borderWidth: 1,
-                      borderColor: COLORS.primary,
-                    }}
-                  >
-                    <Sparkles size={12} color={aiState === "done" ? COLORS.white : COLORS.primary} />
-                    <Text style={{ fontSize: 11, fontWeight: "700", color: aiState === "done" ? COLORS.white : COLORS.primary }}>
-                      {aiState === "done" ? "AI on" : "AI pick"}
-                    </Text>
-                  </TouchableOpacity>
-                )}
-              </Text>
-            </View>
-
-            {loadFailed ? (
-              <View style={styles.emptyState}>
-                <Text style={styles.emptyTitle}>Couldn’t load products</Text>
-                <Text style={styles.emptySubtitle}>
-                  The catalogue didn’t answer. Nothing you saved was lost — check
-                  your connection and try again.
-                </Text>
-                <TouchableOpacity
-                  onPress={() => {
-                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                    setReloadTick((t) => t + 1);
-                  }}
-                  activeOpacity={0.8}
-                  style={{
-                    marginTop: SPACING.md,
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: 6,
-                    paddingHorizontal: 16,
-                    paddingVertical: 10,
-                    borderRadius: RADIUS.pill,
-                    borderWidth: 1,
-                    borderColor: COLORS.primary,
-                  }}
-                >
-                  <RefreshCw size={15} color={COLORS.primary} />
-                  <Text style={{ fontSize: 14, fontFamily: FONTS.bold, color: COLORS.primary }}>
-                    Try again
-                  </Text>
-                </TouchableOpacity>
-              </View>
-            ) : filteredProducts.length === 0 ? (
-              <View style={styles.emptyState}>
-                <Image source={EMPTY_SEARCH_IMG} style={styles.emptyImg} contentFit="contain" transition={150} />
-                <Text style={styles.emptyTitle}>No products found</Text>
-                <Text style={styles.emptySubtitle}>
-                  Try adjusting your search or filters
-                </Text>
-              </View>
-            ) : (
-              <FlatList
-                data={displayRows}
-                keyExtractor={(row) => row[0].id}
-                contentContainerStyle={styles.grid}
-                renderItem={({ item: row }) => (
-                  <View style={styles.gridRow}>
-                    {row.map((p) => (
-                      <ProductCard
-                        key={p.id}
-                        product={p}
-                        // A search result the customer opens is search_click
-                        // — a different weight from a home browse, same funnel.
-                        eventKind="search_click"
-                        onPress={() => router.push(`/product/${p.id}`)}
-                      />
-                    ))}
-                    {row.length === 1 ? <View style={styles.gridOddSpacer} /> : null}
-                  </View>
-                )}
-                initialNumToRender={5}
-                maxToRenderPerBatch={5}
-                windowSize={7}
-                removeClippedSubviews
-                showsVerticalScrollIndicator={false}
-              />
-            )}
-          </>
-        )}
-      </KeyboardAvoidingView>
-
-      {/* Reuses the marketplace capture pipeline (SmartProductForm + MOQ +
-          sourcing) with the parsed link — no second scraper is introduced. */}
-      <SmartAddSheet
-        visible={smartAddVisible}
-        link={detectedLink}
-        onClose={() => setSmartAddVisible(false)}
-      />
-    </SafeAreaView>
+    </SearchStudio>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: COLORS.warmWhite },
-  keyboardView: { flex: 1 },
-  searchRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    padding: SPACING.lg,
-    gap: SPACING.md,
-  },
   backBtn: { width: 44, height: 44, justifyContent: "center", alignItems: "center" },
-  searchInput: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: COLORS.white,
-    borderRadius: RADIUS.lg,
-    paddingHorizontal: SPACING.md,
-    height: 44,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    gap: SPACING.sm,
-  },
-  input: { flex: 1, fontSize: 15, color: COLORS.black, padding: 0 },
   filterBtn: {
-    width: 44,
-    height: 44,
-    justifyContent: "center",
-    alignItems: "center",
-    borderRadius: RADIUS.md,
-    backgroundColor: COLORS.white,
-    borderWidth: 1,
-    borderColor: COLORS.border,
+    width: 44, height: 44, justifyContent: "center", alignItems: "center",
+    borderRadius: 16, backgroundColor: COLORS.white, borderWidth: 1, borderColor: "#F2DAC7",
   },
-  filterBtnActive: { backgroundColor: COLORS.primary, borderColor: COLORS.primary },
-  linkBanner: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: SPACING.sm,
-    marginHorizontal: SPACING.lg,
-    marginBottom: SPACING.sm,
-    paddingVertical: SPACING.sm,
-    paddingHorizontal: SPACING.md,
-    borderRadius: RADIUS.md,
-    backgroundColor: COLORS.softOrange,
-    borderWidth: 1,
-    borderColor: COLORS.primary,
-  },
-  linkBannerText: {
-    flex: 1,
-    fontSize: 12,
-    fontFamily: FONTS.semibold,
-    color: COLORS.primaryDark,
-  },
-  filterContent: { paddingHorizontal: SPACING.lg, gap: SPACING.sm, paddingBottom: SPACING.sm },
+  filterBtnActive: { backgroundColor: "#FF680D", borderColor: "#FF680D" },
+  filterContent: { paddingHorizontal: SPACING.lg, gap: SPACING.sm, paddingBottom: 10 },
   chip: {
-    paddingHorizontal: SPACING.lg,
-    paddingVertical: SPACING.sm,
-    borderRadius: RADIUS.pill,
-    backgroundColor: COLORS.white,
-    borderWidth: 1,
-    borderColor: COLORS.border,
+    flexDirection: "row", alignItems: "center", gap: 7, minHeight: 40, paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.sm, borderRadius: RADIUS.pill, backgroundColor: COLORS.white,
+    borderWidth: 1, borderColor: "#F0E4D8",
   },
-  chipActive: { backgroundColor: COLORS.primary, borderColor: COLORS.primary },
+  chipActive: { backgroundColor: "#FFF0DE", borderColor: "#FFA05A" },
   chipText: { fontSize: 13, fontFamily: FONTS.semibold, color: COLORS.black },
-  chipTextActive: { color: COLORS.white },
+  chipTextActive: { color: "#9B3D04", fontFamily: FONTS.bold },
+  sortBackdrop: { flex: 1, backgroundColor: "rgba(40, 26, 14, 0.32)", justifyContent: "flex-end" },
   sortPanel: {
-    marginHorizontal: SPACING.lg,
-    marginBottom: SPACING.sm,
-    backgroundColor: COLORS.white,
-    borderRadius: RADIUS.md,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    overflow: "hidden",
+    backgroundColor: COLORS.warmWhite, borderTopLeftRadius: 28, borderTopRightRadius: 28,
+    padding: SPACING.lg, maxHeight: "86%", width: "100%", maxWidth: 570, alignSelf: "center",
   },
+  sortHeading: {
+    flexDirection: "row", alignItems: "center", justifyContent: "space-between",
+    paddingLeft: SPACING.md, marginBottom: SPACING.sm,
+  },
+  sortTitle: { fontSize: 22, fontFamily: FONTS.bold, letterSpacing: -0.7, color: COLORS.black },
   sortOption: {
-    paddingVertical: SPACING.md,
-    paddingHorizontal: SPACING.lg,
+    flexDirection: "row", alignItems: "center", gap: SPACING.sm, minHeight: 52,
+    borderRadius: RADIUS.lg, paddingVertical: SPACING.md, paddingHorizontal: SPACING.lg,
   },
-  sortOptionActive: { backgroundColor: COLORS.softOrange },
-  sortOptionText: { fontSize: 14, fontFamily: FONTS.medium, color: COLORS.black },
-  sortOptionTextActive: { color: COLORS.primary, fontFamily: FONTS.bold },
+  sortOptionActive: { backgroundColor: "#FFEDD8" },
+  sortOptionText: { flex: 1, fontSize: 15, fontFamily: FONTS.medium, color: COLORS.black },
+  sortOptionTextActive: { color: "#9B3D04", fontFamily: FONTS.bold },
   resultRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    paddingHorizontal: SPACING.lg,
-    marginBottom: SPACING.sm,
+    flexDirection: "row", alignItems: "center", justifyContent: "space-between",
+    gap: SPACING.sm, paddingHorizontal: SPACING.lg, marginVertical: SPACING.md, minHeight: 36,
   },
-  resultText: { fontSize: 12, color: COLORS.textSecondary, fontFamily: FONTS.medium },
-  grid: {
-    paddingBottom: 40,
+  resultText: { flex: 1, fontSize: 18, letterSpacing: -0.6, color: COLORS.black, fontFamily: FONTS.bold },
+  aiBtn: {
+    flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 11, minHeight: 36,
+    borderRadius: RADIUS.pill, backgroundColor: COLORS.white, borderColor: "#F1D4BC", borderWidth: 1, maxWidth: "55%",
   },
-  gridRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    paddingHorizontal: SPACING.lg,
-  },
-  // Keeps an odd trailing card left-aligned exactly where the second column
-  // would have started.
+  aiText: { flexShrink: 1, fontSize: 12, fontFamily: FONTS.bold, color: "#93400D" },
+  aiActive: { borderColor: "#FF8936", backgroundColor: "#FFEAD0" },
+  catalogTitle: { paddingHorizontal: 16, fontSize: 16, letterSpacing: -0.4, fontFamily: FONTS.bold, marginBottom: 10, color: COLORS.black },
+  grid: { paddingBottom: 40, flexGrow: 1 },
+  gridRow: { flexDirection: "row", justifyContent: "space-between", paddingHorizontal: SPACING.lg },
   gridOddSpacer: { width: "48%" },
-  emptyState: {
-    flex: 1,
-    justifyContent: "center",
-    alignItems: "center",
-    paddingHorizontal: SPACING.xxl,
+  emptyState: { alignItems: "center", padding: SPACING.xxl },
+  emptyImg: { width: 155, height: 155, marginBottom: SPACING.md },
+  emptyTitle: {
+    textAlign: "center", fontSize: 20, letterSpacing: -0.55, fontFamily: FONTS.bold,
+    color: COLORS.black, marginBottom: SPACING.sm,
   },
-  emptyImg: { width: 200, height: 200, marginBottom: SPACING.md },
-  emptyTitle: { fontSize: 18, fontFamily: FONTS.bold, color: COLORS.black, marginBottom: SPACING.sm },
-  emptySubtitle: { fontSize: 14, color: COLORS.textSecondary, textAlign: "center" },
+  emptySubtitle: {
+    fontSize: 14, lineHeight: 21, color: "#6D6056", textAlign: "center", maxWidth: 340, fontFamily: FONTS.regular,
+  },
+  retry: {
+    marginTop: SPACING.lg, flexDirection: "row", alignItems: "center", gap: SPACING.sm, minHeight: 46,
+    paddingHorizontal: SPACING.lg, borderRadius: RADIUS.pill, backgroundColor: "#FFEDD9",
+  },
+  retryText: { fontSize: 14, fontFamily: FONTS.bold, color: "#9D4100" },
 });

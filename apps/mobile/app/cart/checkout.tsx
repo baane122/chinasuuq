@@ -6,7 +6,6 @@ import {
   TouchableOpacity,
   TextInput,
   StyleSheet,
-  SafeAreaView,
   Linking,
   Alert,
   KeyboardAvoidingView,
@@ -21,47 +20,36 @@ import {
   Plane,
   Ship,
 } from "lucide-react-native";
-import { useRouter } from "expo-router";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import * as Haptics from "expo-haptics";
 import { COLORS, SPACING, RADIUS, FONTS, whatsappOrderLink } from "@/lib/theme";
 import { useI18n } from "@/lib/i18n";
 import { useCartStore } from "@/store/cart";
 import { useAuthStore } from "@/store/auth";
 import StepIndicator from "@/components/checkout/StepIndicator";
-import PaymentMethodCard from "@/components/checkout/PaymentMethodCard";
+import { BasketFigures, BasketReviewSheet } from "@/components/cart/BasketReview";
+import { destination, DESTINATIONS, estimateFreight, priceBasket } from "@/lib/basketPricing";
+import { PAYMENT_METHODS, paymentLabel, reviewBasket } from "@/lib/basketReview";
+import { validateCartItem } from "@/lib/cartValidation";
 import { formatUSD, generateOrderRef, WHATSAPP_NUMBER } from "@/lib/utils";
-import { createOrder } from "@/db";
+import { createReviewedOrder } from "@/db";
 import { validateCartRemote } from "@/lib/cartValidateRemote";
-import { resolveMoq } from "@/lib/moqIngest";
+import { moqOrderRules, resolveMoq } from "@/lib/moqIngest";
 import { SmartRoute } from "@/components/orders/SmartRoute";
-import { getShippingEstimates } from "@/lib/shipping";
-import { refreshFx } from "@/lib/exchange";
-
-const STEP_LABELS = ["Contact", "Shipping", "Payment", "Confirm"];
-
-/** Card copy for one freight method: this cart's own figure when it can be
- *  costed, otherwise the same "estimate" wording with NO number. A card must
- *  never print the other method's figure to fill the gap. */
-function shippingQuoteText(cost: number | null): string {
-  return cost === null ? "Est. after weighing" : `Est. ~$${cost}`;
-}
-const CITIES = [
-  "Mogadishu",
-  "Hargeisa",
-  "Berbera",
-  "Kismayo",
-  "Garowe",
-  "Bosaso",
-  "Mandera",
-  "Nairobi",
-];
+import { getFxSync, refreshFx, useFx } from "@/lib/exchange";
 
 export default function CheckoutScreen() {
   const router = useRouter();
   const { t, locale } = useI18n();
+  const { city: initialCity, mode } = useLocalSearchParams<{city?: string; mode?: string}>();
   const cartItems = useCartStore((s) => s.items);
-  const getTotal = useCartStore((s) => s.getTotal);
-  const total = getTotal();
+  const { cnyPerUsd } = useFx();
+  const so = locale === "so";
+  const l = (en: string, somali: string) => so ? somali : en;
+  const stepLabels = so ? ["Xiriir", "Rarista", "Bixinta", "Hubi"] : ["Contact", "Shipping", "Payment", "Confirm"];
+  const [sharing, setSharing] = useState(false);
+  const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const user = useAuthStore((s) => s.user);
   const authReady = useAuthStore((s) => s.initialized);
 
@@ -90,11 +78,11 @@ export default function CheckoutScreen() {
   // Step 1 — Contact
   const [fullName, setFullName] = useState("");
   const [phone, setPhone] = useState("");
-  const [city, setCity] = useState("");
+  const [city, setCity] = useState<string>(() => destination(initialCity) ?? "");
   const [address, setAddress] = useState("");
 
   // Step 2 — Shipping
-  const [shippingMethod, setShippingMethod] = useState<"air" | "sea">("air");
+  const [shippingMethod, setShippingMethod] = useState<"air" | "sea">(mode === "sea" ? "sea" : "air");
 
   // Step 3 — Payment
   const [paymentMethod, setPaymentMethod] = useState("");
@@ -104,46 +92,23 @@ export default function CheckoutScreen() {
   const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [deliveryNotes, setDeliveryNotes] = useState("");
 
-  // Cost calculation — auto-calculate shipping based on cart items
-  // Note: Domestic shipping within China is included in product price
-  // Customer pays international shipping (air/sea) when goods arrive in Somalia
-  const subtotal = total.subtotalUSD;
-  const serviceFee = Math.round(subtotal * 0.05 * 100) / 100;
-
-  // Auto-calculate estimated international shipping cost (China → Somalia) for
-  // BOTH freight methods in one pass keyed on the cart alone: the cards are
-  // side-by-side choices, and air (max(w*8.50, 15)) and sea
-  // (max(max(w, 10)*2.20, 25)) are different numbers. Quoting the selected
-  // method twice meant a customer who chose sea because it "looked like $15"
-  // was billed something else on arrival. The pure per-item weight math used to
-  // re-run on every keystroke of the contact form, so it stays memoized.
-  const shippingQuotes = useMemo(() => {
-    let air = 0;
-    let sea = 0;
-    for (const item of cartItems) {
-      const weight = item.product.attributes?.weight
-        ? parseFloat(String(item.product.attributes.weight).replace(/[^0-9.]/g, "")) || 0.5
-        : 0.5;
-      const [airEst, seaEst] = getShippingEstimates(
-        {
-          weight_kg: weight * item.quantity,
-          domestic_shipping_cny: 0, // not needed - international only
-          marketplace: item.product.marketplace,
-        },
-        1 // already multiplied weight by quantity
-      );
-      air += airEst.costUSD;
-      sea += seaEst.costUSD;
-    }
-    const quote = (cost: number) =>
-      Number.isFinite(cost) ? Math.round(cost * 100) / 100 : null;
-    return { air: quote(air), sea: quote(sea) };
-  }, [cartItems]);
-
-  // The method the customer actually picked — what the order summary quotes.
-  const estimatedShipping = shippingQuotes[shippingMethod];
-
-  const grandTotal = subtotal + serviceFee; // shipping paid on arrival in Somalia
+  const selected = PAYMENT_METHODS.find(option => option.id === paymentMethod);
+  const review = useMemo(() => reviewBasket(cartItems, cnyPerUsd, destination(city) ?? "Hargeisa", shippingMethod, locale),
+    [cartItems, cnyPerUsd, city, shippingMethod, locale]);
+  const basket = review.basket;
+  const needsCorrection = useMemo(() => cartItems.some(item => {
+    const { rules } = moqOrderRules(item.product, item.product.moq_raw_text);
+    return validateCartItem({ itemId: item.id, quantity: item.quantity, locale, rules }).status === "needs_review";
+  }), [cartItems, locale]);
+  const shippingQuoteText = (method: "air" | "sea") => {
+    const cost = estimateFreight(cartItems, city, method);
+    return cost === null ? l("Quote required", "Qiime dalbo") : l("Est. ", "Qiyaas ") + formatUSD(cost / 100);
+  };
+  const reviewKey = JSON.stringify([user?.id, basket, review.freight, city, shippingMethod, paymentMethod,
+    cartItems.map(item => [item.id, item.quantity, item.selected_options])]);
+  useEffect(() => setAcceptedTerms(false), [reviewKey]);
+  useEffect(() => scroll.current?.scrollTo({ y: 0, animated: false }), [step]);
+  const goBack = () => router.canGoBack() ? router.back() : router.replace("/(tabs)/basket");
 
   // Guest hard gate (see effect above): a confirmed guest is being redirected
   // to /login; while the session is still restoring nobody but a signed-in
@@ -154,6 +119,28 @@ export default function CheckoutScreen() {
         <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
           <ActivityIndicator size="small" color={COLORS.primary} />
         </View>
+      </SafeAreaView>
+    );
+  }
+
+  if (basket.kind !== "ready" || needsCorrection) {
+    const canAsk = !needsCorrection && !review.invalidQuantity && basket.kind !== "short";
+    return (
+      <SafeAreaView style={styles.container}>
+        <ScrollView contentContainerStyle={styles.scrollContent}>
+          <Text accessibilityRole="header" style={styles.stepTitle}>{l("Review your basket", "Hubi dalabkaaga")}</Text>
+          {needsCorrection && <Text style={styles.paymentHint}>{l("Review the supplier quantities in your basket.", "Hubi tirada alaabta ee dalabkaaga.")}</Text>}
+          <BasketFigures review={review} />
+          {canAsk && (
+            <TouchableOpacity style={styles.quoteButton} onPress={() => setSharing(true)} accessibilityRole="button">
+              <Text style={styles.nextBtnText}>{l("Review WhatsApp quote", "Hubi codsiga WhatsApp")}</Text>
+            </TouchableOpacity>
+          )}
+          <TouchableOpacity style={styles.backBtn} onPress={goBack} accessibilityRole="button">
+            <Text style={styles.backBtnText}>{l("Back", "Dib")}</Text>
+          </TouchableOpacity>
+          {sharing && canAsk && <BasketReviewSheet review={review} onClose={() => setSharing(false)} />}
+        </ScrollView>
       </SafeAreaView>
     );
   }
@@ -169,20 +156,21 @@ export default function CheckoutScreen() {
         );
       case 1: return !!shippingMethod;
       case 2:
-        if (!paymentMethod) return false;
+        if (!selected) return false;
+        if (!selected.supported || review.quote) return true;
         // require a phone / account for non-WhatsApp methods
         if (paymentMethod !== "whatsapp" && !/^[0-9+\s-]{7,}$/.test(paymentIdentifier.trim())) {
           return false;
         }
         return true;
-      case 3: return acceptedTerms;
+      case 3: return acceptedTerms && !!selected?.supported && !!destination(city) && review.freight !== null;
       default: return false;
     }
   };
 
   const handleNext = () => {
     if (!canProceed()) {
-      Alert.alert("Incomplete", "Please fill in all required fields for this step.");
+      Alert.alert(l("Incomplete", "Xog ayaa maqan"), l("Please complete this step first.", "Fadlan buuxi xogta loo baahan yahay."));
       return;
     }
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
@@ -206,7 +194,7 @@ export default function CheckoutScreen() {
       );
       return;
     }
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    if (!canProceed() || step !== 3 || !selected?.supported || review.quote) return;
     // One resolution per line: it is the number the customer was shown, the
     // number the offline gate below tests, and the number the order keeps.
     const resolutions = cartItems.map((it) => resolveMoq(it.product));
@@ -228,7 +216,7 @@ export default function CheckoutScreen() {
       refreshFx().catch(() => {}),
     ]);
     if (validation.blocking) {
-      Alert.alert("Cart needs review", validation.messages.join("\n"));
+      Alert.alert(l("Cart needs review", "Hubi dalabkaaga"), validation.messages.join("\n"));
       return;
     }
     // ran === false means the function was skipped or unreachable — for a guest
@@ -240,7 +228,7 @@ export default function CheckoutScreen() {
         .filter(({ it, moq }) => moq?.enforce && it.quantity < (moq?.displayMoq ?? 1));
       if (under.length > 0) {
         Alert.alert(
-          "Cart needs review",
+          l("Cart needs review", "Hubi dalabkaaga"),
           under
             .map(({ it, moq }) =>
               `${it.product.title_english || it.product.title_original}: minimum ${moq?.displayMoq} (you have ${it.quantity}).`
@@ -250,6 +238,17 @@ export default function CheckoutScreen() {
         return;
       }
     }
+    // Recheck the actual reviewed snapshot after both asynchronous validations.
+    const latestItems = useCartStore.getState().items;
+    const currentRate = getFxSync().cnyPerUsd;
+    const latest = priceBasket(latestItems, currentRate);
+    if (latestItems !== cartItems || useAuthStore.getState().user?.id !== user.id ||
+        latest.kind !== "ready" || latest.goods !== basket.goods || latest.fee !== basket.fee ||
+        latest.units.some((price, i) => price !== basket.units[i])) {
+      setAcceptedTerms(false);
+      Alert.alert(l("Review current prices", "Hubi qiimaha cusub"), l("Your basket changed. Review the latest total.", "Dalabka ayaa is beddelay. Hubi wadarta cusub."));
+      return;
+    }
     // Production stores no recipient/phone/payment-method columns on `orders`;
     // checkout folds them into `notes` (→ orders.notes) so staff can still
     // arrange WhatsApp payment. The server recomputes the money — this screen's
@@ -257,13 +256,13 @@ export default function CheckoutScreen() {
     const notes = [
       deliveryNotes.trim(),
       `Recipient: ${fullName.trim()} · Phone: ${phone.trim()}`,
-      `Payment: ${paymentMethod.toUpperCase()}${paymentIdentifier.trim() ? ` (${paymentIdentifier.trim()})` : ""}`,
+      `Payment: ${selected.label}${paymentIdentifier.trim() ? ` (${paymentIdentifier.trim()})` : ""}`,
     ]
       .filter(Boolean)
       .join("\n");
 
     // refreshFx was already pulled in parallel with the cart validation above.
-    const result = await createOrder({
+    const result = await createReviewedOrder({
       reference: generateOrderRef(),
       status: "pending",
       items: cartItems.map((it, i) => ({
@@ -271,19 +270,21 @@ export default function CheckoutScreen() {
         product_id: it.product_id ?? it.product?.id,
         product_name: it.product.title_english || it.product.title_original,
         quantity: it.quantity,
-        price_usd: it.price_usd_estimated,
+        price_usd: basket.units[i] / 100,
         marketplace: it.product.marketplace,
         source_url: it.product.source_url,
         image_url: it.product.images?.[0],
         price_cny: it.price_cny_snapshot,
-        exchange_rate: it.exchange_rate,
+        exchange_rate: currentRate,
         // What the customer was actually held to, not the raw column: a
         // supplier minimum the parser read off the page never reaches this
         // row unless the cart enforced it.
         moq: resolutions[i]?.displayMoq ?? it.product.moq,
-        variant: it.variant?.name,
+        variant: review.lines[i].variant || it.variant?.name,
       })),
-      total_usd: grandTotal,
+      subtotal_usd: basket.goods / 100,
+      service_fee_usd: basket.fee / 100,
+      total_usd: basket.total / 100,
       shipping_method: shippingMethod,
       payment_status: "pending",
       payment_method: paymentMethod,
@@ -294,21 +295,23 @@ export default function CheckoutScreen() {
       notes,
       created_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
-    });
+    }, user.id);
 
-    if (!result.ok || !result.id) {
-      // The order was NOT stored. Keep the cart and tell the customer what to do.
+    if (!result.ok || !result.id || !result.stored) {
+      setAcceptedTerms(false);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
-      Alert.alert(
-        locale === "en" ? "Order not placed" : "Dalabka lama gudbin",
-        (locale === "en"
-          ? `We could not save your order: ${result.error || "unknown error"}. Your cart is safe — check your connection and try again.`
-          : `Ma aanu kaydin karin dalabkaaga: ${result.error || "khalad aan la aqoonsanayn"}. Gariinkaagu waa badbaaday — hubi internetka oo mar kale isku day.`),
-        [{ text: locale === "en" ? "OK" : "Hagaag" }]
-      );
+      Alert.alert(l("Order not confirmed", "Dalabka lama xaqiijin"),
+        result.error === "BASKET_REVIEW"
+          ? l("Check the latest prices and fees before trying again.", "Hubi qiimaha iyo khidmadda cusub.")
+          : result.error === "SIGN_IN_REQUIRED"
+            ? l("Please sign in again.", "Fadlan mar kale gal.")
+            : l("Checkout is unavailable. Your basket is saved. Check your orders before retrying.",
+              "Adeegga hadda ma shaqaynayo. Dalabkaagu waa kaydsan yahay. Hubi dalabyadaada ka hor intaadan mar kale isku dayin."));
       return;
     }
-    useCartStore.getState().clearCart();
+    if (useAuthStore.getState().user?.id !== user.id) return;
+    if (useCartStore.getState().items === cartItems) useCartStore.getState().clearCart();
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     router.replace(`/orders/success?id=${result.id}`);
   };
 
@@ -321,6 +324,10 @@ export default function CheckoutScreen() {
     setSubmitting(true);
     try {
       await placeOrder();
+    } catch {
+      setAcceptedTerms(false);
+      Alert.alert(l("Couldn’t confirm the order", "Dalabka lama xaqiijin"),
+        l("Check My Orders before trying again.", "Hubi dalabyadaada ka hor intaadan mar kale isku dayin."));
     } finally {
       submittingRef.current = false;
       setSubmitting(false);
@@ -329,41 +336,41 @@ export default function CheckoutScreen() {
 
   const renderStep1 = () => (
     <View style={styles.stepContent}>
-      <Text style={styles.stepTitle}>Contact Information</Text>
-      <Text style={styles.label}>Full Name</Text>
-      <TextInput style={styles.input} placeholder="e.g. Ahmed Hassan" placeholderTextColor={COLORS.gray400} value={fullName} onChangeText={setFullName} autoCapitalize="words" />
-      <Text style={styles.label}>Phone Number</Text>
+      <Text style={styles.stepTitle}>{l("Contact Information", "Xogta xiriirka")}</Text>
+      <Text style={styles.label}>{l("Full Name", "Magaca oo buuxa")}</Text>
+      <TextInput style={styles.input} placeholder={l("Your name", "Magacaaga")} placeholderTextColor={COLORS.gray400} value={fullName} onChangeText={setFullName} autoCapitalize="words" />
+      <Text style={styles.label}>{l("Phone Number", "Lambarka taleefanka")}</Text>
       <TextInput style={styles.input} placeholder="+252 61 234 5678" placeholderTextColor={COLORS.gray400} value={phone} onChangeText={setPhone} keyboardType="phone-pad" />
-      <Text style={styles.label}>City</Text>
+      <Text style={styles.label}>{l("City", "Magaalada")}</Text>
       <TouchableOpacity style={styles.dropdown} onPress={() => setShowCityDropdown(!showCityDropdown)} activeOpacity={0.7}>
-        <Text style={[styles.dropdownText, !city && styles.placeholder]}>{city || "Select city"}</Text>
+        <Text style={[styles.dropdownText, !city && styles.placeholder]}>{city || l("Select city", "Dooro magaalada")}</Text>
         <ChevronDown size={18} color={COLORS.gray400} style={showCityDropdown ? { transform: [{ rotate: "180deg" }] } : undefined} />
       </TouchableOpacity>
       {showCityDropdown && (
         <View style={styles.dropdownList}>
-          {CITIES.map((c) => (
+          {DESTINATIONS.map((c) => (
             <TouchableOpacity key={c} style={[styles.dropdownItem, c === city && styles.dropdownItemActive]} onPress={() => { setCity(c); setShowCityDropdown(false); Haptics.selectionAsync(); }} activeOpacity={0.7}>
               <Text style={[styles.dropdownItemText, c === city && styles.dropdownItemTextActive]}>{c}</Text>
             </TouchableOpacity>
           ))}
         </View>
       )}
-      <Text style={styles.label}>Delivery Address</Text>
-      <TextInput style={[styles.input, styles.textArea]} placeholder="Street address, building, apartment..." placeholderTextColor={COLORS.gray400} value={address} onChangeText={setAddress} multiline numberOfLines={3} textAlignVertical="top" />
+      <Text style={styles.label}>{l("Delivery Address", "Cinwaanka gaarsiinta")}</Text>
+      <TextInput style={[styles.input, styles.textArea]} placeholder={l("Street, building, apartment", "Jidka, dhismaha, guriga")} placeholderTextColor={COLORS.gray400} value={address} onChangeText={setAddress} multiline numberOfLines={3} textAlignVertical="top" />
     </View>
   );
 
   const renderStep2 = () => (
     <View style={styles.stepContent}>
-      <Text style={styles.stepTitle}>Shipping Method</Text>
+      <Text style={styles.stepTitle}>{l("Shipping Method", "Habka rarista")}</Text>
       <TouchableOpacity style={[styles.shippingCard, shippingMethod === "air" && styles.shippingCardActive]} onPress={() => { setShippingMethod("air"); Haptics.selectionAsync(); }} activeOpacity={0.7}>
         <View style={styles.shippingIconBox}>
           <Plane size={28} color={shippingMethod === "air" ? COLORS.primary : COLORS.gray400} />
         </View>
         <View style={styles.shippingInfo}>
-          <Text style={[styles.shippingTitle, shippingMethod === "air" && styles.shippingTitleActive]}>Air Freight</Text>
-          <Text style={styles.shippingDesc}>7-14 days from China warehouse</Text>
-          <Text style={styles.shippingCost}>{shippingQuoteText(shippingQuotes.air)} · Pay on arrival</Text>
+          <Text style={[styles.shippingTitle, shippingMethod === "air" && styles.shippingTitleActive]}>{l("Air Freight", "Rarista diyaaradda")}</Text>
+          <Text style={styles.shippingDesc}>{l("7-14 days from China warehouse", "7–14 maalmood laga bilaabo bakhaarka Shiinaha")}</Text>
+          <Text style={styles.shippingCost}>{shippingQuoteText("air")} · {l("Pay on arrival", "Bixi marka ay timaaddo")}</Text>
         </View>
         <View style={[styles.radioOuter, shippingMethod === "air" && styles.radioOuterActive]}>
           {shippingMethod === "air" && <View style={styles.radioDot} />}
@@ -374,15 +381,16 @@ export default function CheckoutScreen() {
           <Ship size={28} color={shippingMethod === "sea" ? COLORS.primary : COLORS.gray400} />
         </View>
         <View style={styles.shippingInfo}>
-          <Text style={[styles.shippingTitle, shippingMethod === "sea" && styles.shippingTitleActive]}>Sea Freight</Text>
-          <Text style={styles.shippingDesc}>25-35 days from China warehouse</Text>
-          <Text style={styles.shippingCost}>{shippingQuoteText(shippingQuotes.sea)} · Pay on arrival</Text>
+          <Text style={[styles.shippingTitle, shippingMethod === "sea" && styles.shippingTitleActive]}>{l("Sea Freight", "Rarista badda")}</Text>
+          <Text style={styles.shippingDesc}>{l("25-35 days from China warehouse", "25–35 maalmood laga bilaabo bakhaarka Shiinaha")}</Text>
+          <Text style={styles.shippingCost}>{shippingQuoteText("sea")} · {l("Pay on arrival", "Bixi marka ay timaaddo")}</Text>
         </View>
         <View style={[styles.radioOuter, shippingMethod === "sea" && styles.radioOuterActive]}>
           {shippingMethod === "sea" && <View style={styles.radioDot} />}
         </View>
       </TouchableOpacity>
 
+      <BasketFigures review={review} />
       {/* Route preview — show once city + method selected */}
       {city && (
         <View style={styles.routePreview}>
@@ -397,88 +405,98 @@ export default function CheckoutScreen() {
 
   const renderStep3 = () => (
     <View style={styles.stepContent}>
-      <Text style={styles.stepTitle}>Payment Method</Text>
-      <PaymentMethodCard icon="📱" name="ZAAD" description="Mobile money transfer" selected={paymentMethod === "zaad"} onSelect={() => { setPaymentMethod("zaad"); setPaymentIdentifier(""); Haptics.selectionAsync(); }} />
-      <PaymentMethodCard icon="💰" name="eDahab" description="Mobile wallet payment" selected={paymentMethod === "edahab"} onSelect={() => { setPaymentMethod("edahab"); setPaymentIdentifier(""); Haptics.selectionAsync(); }} />
-      <PaymentMethodCard icon="📞" name="EVC Plus" description="Prepaid scratch card" selected={paymentMethod === "evc"} onSelect={() => { setPaymentMethod("evc"); setPaymentIdentifier(""); Haptics.selectionAsync(); }} />
-      <PaymentMethodCard icon="🏦" name="Bank Transfer" description="Direct bank deposit" selected={paymentMethod === "bank"} onSelect={() => { setPaymentMethod("bank"); setPaymentIdentifier(""); Haptics.selectionAsync(); }} />
-      <PaymentMethodCard icon="💬" name="Pay on WhatsApp" description="Arrange payment via chat" selected={paymentMethod === "whatsapp"} onSelect={() => { setPaymentMethod("whatsapp"); setPaymentIdentifier(""); Haptics.selectionAsync(); }} />
-
-      {paymentMethod && paymentMethod !== "whatsapp" ? (
+      <Text style={styles.stepTitle}>{l("Payment preference", "Habka lacag bixinta")}</Text>
+      <Text style={styles.explain}>{l("Choose how you prefer to pay. Staff confirm payment separately. Nothing is charged here.",
+        "Dooro habka aad doorbidayso. Shaqaalaha ayaa xaqiijinaya bixinta. Halkan lacag lagama jarayo.")}</Text>
+      {PAYMENT_METHODS.map(option => {
+        const active = selected?.id === option.id;
+        return (
+          <TouchableOpacity key={option.id} accessibilityRole="radio" accessibilityState={{ checked: active }}
+            style={[styles.paymentOption, active && styles.shippingCardActive]} activeOpacity={0.8}
+            onPress={() => { setPaymentMethod(option.id); setPaymentIdentifier(""); Haptics.selectionAsync(); }}>
+            <View style={[styles.walletMark, { backgroundColor: option.color }]}>
+              <Text style={styles.walletLetter}>{option.mark}</Text>
+            </View>
+            <View style={styles.shippingInfo}>
+              <Text style={styles.shippingTitle}>{paymentLabel(option.id, so)}</Text>
+              <Text style={styles.shippingDesc}>{option.supported
+                ? l("Staff confirmation", "Shaqaalaha ayaa xaqiijinaya")
+                : l("Request via WhatsApp", "Ku codso WhatsApp")}</Text>
+            </View>
+            <View style={[styles.radioOuter, active && styles.radioOuterActive]}>
+              {active && <View style={styles.radioDot} />}
+            </View>
+          </TouchableOpacity>
+        );
+      })}
+      {selected && !selected.supported && (
+        <Text accessibilityRole="alert" style={styles.explain}>
+          {l("Request this method by WhatsApp. Wait for staff to confirm availability.", "Habkan ku codso WhatsApp. Sug xaqiijinta shaqaalaha.")}
+        </Text>
+      )}
+      {selected?.supported && !review.quote && paymentMethod !== "whatsapp" && (
         <View style={styles.paymentIdWrap}>
-          <Text style={styles.label}>
-            {paymentMethod === "bank"
-              ? "Bank account number"
-              : "Mobile money phone number"}
-          </Text>
-          <TextInput
-            style={styles.input}
-            placeholder={paymentMethod === "bank" ? "e.g. 1234 5678 9012" : "+252 61 234 5678"}
-            placeholderTextColor={COLORS.gray400}
-            keyboardType={paymentMethod === "bank" ? "number-pad" : "phone-pad"}
-            value={paymentIdentifier}
-            onChangeText={setPaymentIdentifier}
-          />
-          <Text style={styles.paymentHint}>
-            {paymentMethod === "bank"
-              ? "We will email transfer instructions to confirm."
-              : "We'll confirm the transfer before shipping."}
-          </Text>
+          <Text style={styles.label}>{l("Phone for payment instructions", "Taleefanka lacag bixinta")}</Text>
+          <TextInput style={styles.input} keyboardType="phone-pad" maxLength={20}
+            placeholder="+252 61 234 5678" placeholderTextColor={COLORS.textMuted}
+            accessibilityLabel={l("Payment phone", "Taleefanka lacag bixinta")}
+            value={paymentIdentifier} onChangeText={setPaymentIdentifier} />
+          <Text style={styles.paymentHint}>{l("Never enter a PIN, card number or verification code.", "Ha gelin PIN, lambar kaar ama koodh xaqiijin.")}</Text>
         </View>
-      ) : null}
+      )}
     </View>
   );
 
+  const manual = review.quote || !selected?.supported;
   const renderStep4 = () => (
     <View style={styles.stepContent}>
-      <Text style={styles.stepTitle}>Order Summary</Text>
+      <Text style={styles.stepTitle}>{l("Review order", "Hubi dalabka")}</Text>
       <View style={styles.summaryCard}>
-        {cartItems.map((item) => (
-          <View key={item.id} style={styles.summaryRow}>
-            <Text style={styles.summaryItemName} numberOfLines={1}>{item.product.title_english} × {item.quantity}</Text>
-            <Text style={styles.summaryItemPrice}>{formatUSD(item.price_usd_estimated * item.quantity)}</Text>
+        {review.lines.map(line => (
+          <View key={line.id} style={styles.summaryRow}>
+            <Text style={styles.summaryItemName}>{line.title} × {line.quantity}{line.variant ? " · " + line.variant : ""}</Text>
+            <Text style={styles.summaryItemPrice}>{line.amount}</Text>
           </View>
         ))}
-        {cartItems.length === 0 && (
-          <View style={styles.summaryRow}>
-            <Text style={styles.summaryItemName}>No items in cart</Text>
-            <Text style={styles.summaryItemPrice}>$0.00</Text>
-          </View>
-        )}
-        <View style={styles.divider} />
-        {/* The server recomputes subtotal + fee authoritatively; everything here is a preview. */}
-        <View style={styles.summaryRow}><Text style={styles.summaryLabel}>Subtotal (estimate)</Text><Text style={styles.summaryValue}>{formatUSD(subtotal)}</Text></View>
-        <View style={styles.summaryRow}><Text style={styles.summaryLabel}>Service Fee (est. 5%)</Text><Text style={styles.summaryValue}>{formatUSD(serviceFee)}</Text></View>
-        <View style={styles.divider} />
-        <View style={styles.summaryRow}><Text style={styles.totalLabel}>Subtotal + Service Fee</Text><Text style={styles.totalValue}>{formatUSD(grandTotal)}</Text></View>
-        <View style={styles.shippingNote}><Text style={styles.shippingNoteText}>Shipping: {shippingMethod === "air" ? "Air Freight" : "Sea Freight"} · {shippingQuoteText(estimatedShipping)} · Paid on arrival</Text></View>
       </View>
+      <BasketFigures review={review} />
       <View style={styles.infoSummary}>
-        <Text style={styles.infoLabel}>Contact: {fullName}</Text>
-        <Text style={styles.infoLabel}>Phone: {phone}</Text>
-        <Text style={styles.infoLabel}>City: {city}</Text>
-        <Text style={styles.infoLabel}>Address: {address}</Text>
-        <Text style={styles.infoLabel}>Shipping: {shippingMethod === "air" ? "Air Freight" : "Sea Freight"}</Text>
-        <Text style={styles.infoLabel}>Payment: {paymentMethod.toUpperCase()}{paymentIdentifier ? ` (${paymentIdentifier})` : ""}</Text>
+        <Text style={styles.infoLabel}>{review.city} · {review.method}</Text>
+        <Text style={styles.shippingTitle}>{l("Payment preference", "Habka lacag bixinta")} · {paymentLabel(paymentMethod, so)}</Text>
+        {!manual && <>
+          <Text style={styles.infoLabel}>{fullName.trim()} · {phone.trim()}</Text>
+          <Text style={styles.infoLabel}>{address.trim()}</Text>
+          {!!paymentIdentifier && <Text style={styles.infoLabel}>{l("Payment phone", "Taleefanka lacag bixinta")} · {paymentIdentifier}</Text>}
+        </>}
       </View>
-
-      <Text style={styles.label}>Delivery notes (optional)</Text>
-      <TextInput
-        style={[styles.input, styles.textArea]}
-        placeholder="Any instructions for the courier..."
-        placeholderTextColor={COLORS.gray400}
-        value={deliveryNotes}
-        onChangeText={setDeliveryNotes}
-        multiline
-        numberOfLines={3}
-        textAlignVertical="top"
-      />
-      <TouchableOpacity style={styles.termsRow} onPress={() => setAcceptedTerms(!acceptedTerms)} activeOpacity={0.7}>
-        <View style={[styles.checkbox, acceptedTerms && styles.checkboxActive]}>
-          {acceptedTerms && <Check size={14} color={COLORS.white} strokeWidth={3} />}
-        </View>
-        <Text style={styles.termsText}>I agree to the Terms of Service and Privacy Policy</Text>
-      </TouchableOpacity>
+      {manual ? (
+        <Text style={styles.explain}>{l(
+          "Send an unpaid request for staff confirmation. Your contact details and street address stay out of the PDF and WhatsApp draft.",
+          "Dir codsi aan lacag laga bixin si shaqaaluhu u xaqiijiyaan. Xogta xiriirka iyo cinwaanka laguma darayo PDF-ka ama WhatsApp."
+        )}</Text>
+      ) : (
+        <>
+          <Text style={styles.explain}>{l(
+            "Pending order for goods and service fee", "Dalabka alaabta iyo khidmadda ee sugaya xaqiijinta"
+          )} · {formatUSD(basket.total / 100)}. {l("Freight is settled separately. No charge now.", "Rarista gooni ayaa loo bixiyaa. Lacag lagama jarayo hadda.")}</Text>
+          <Text style={styles.label}>{l("Delivery notes (optional)", "Faahfaahinta gaarsiinta (ikhtiyaar)")}</Text>
+          <TextInput style={[styles.input, styles.textArea]} maxLength={500}
+            placeholder={l("Instructions for the courier", "Tilmaamaha qofka alaabta keenaya")}
+            placeholderTextColor={COLORS.textMuted} value={deliveryNotes} onChangeText={setDeliveryNotes}
+            multiline numberOfLines={3} textAlignVertical="top" />
+          <TouchableOpacity style={styles.termsRow} accessibilityRole="checkbox" accessibilityState={{checked: acceptedTerms}}
+            disabled={submitting} onPress={() => setAcceptedTerms(!acceptedTerms)} activeOpacity={0.7}>
+            <View style={[styles.checkbox, acceptedTerms && styles.checkboxActive]}>
+              {acceptedTerms && <Check size={14} color={COLORS.black} strokeWidth={3} />}
+            </View>
+            <Text style={styles.termsText}>{l("I agree to the Terms of Service and Privacy Policy.", "Waxaan oggolahay shuruudaha adeegga iyo siyaasadda asturnaanta.")}</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.whatsappLink} onPress={() => setSharing(true)} disabled={submitting}>
+            <MessageCircle size={16} color={COLORS.whatsapp} />
+            <Text style={styles.whatsappLinkText}>{l("Review a WhatsApp request", "Hubi codsiga WhatsApp")}</Text>
+          </TouchableOpacity>
+        </>
+      )}
     </View>
   );
 
@@ -496,18 +514,18 @@ export default function CheckoutScreen() {
     <SafeAreaView style={styles.container}>
       {/* Header */}
       <View style={styles.header}>
-        <TouchableOpacity style={styles.headerBtn} onPress={() => router.back()} activeOpacity={0.7}>
+        <TouchableOpacity style={styles.headerBtn} onPress={goBack} disabled={submitting} activeOpacity={0.7}>
           <ArrowLeft size={22} color={COLORS.black} />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>{t("checkout.title")}</Text>
       </View>
 
       {/* Step Indicator */}
-      <StepIndicator steps={STEP_LABELS} currentStep={step} />
+      <StepIndicator steps={stepLabels} currentStep={step} />
 
       {/* Content */}
       <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={styles.flex1}>
-        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
+        <ScrollView ref={scroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
           {renderCurrentStep()}
           <View style={styles.bottomSpacer} />
         </ScrollView>
@@ -517,18 +535,18 @@ export default function CheckoutScreen() {
       <View style={styles.bottomBar}>
         <View style={styles.bottomRow}>
           {step > 0 && (
-            <TouchableOpacity style={styles.backBtn} onPress={() => { setStep(step - 1); Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); }} activeOpacity={0.7}>
-              <Text style={styles.backBtnText}>Back</Text>
+            <TouchableOpacity style={styles.backBtn} disabled={submitting} onPress={() => { setStep(step - 1); Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); }} activeOpacity={0.7}>
+              <Text style={styles.backBtnText}>{l("Back", "Dib")}</Text>
             </TouchableOpacity>
           )}
           <TouchableOpacity
             style={[styles.nextBtn, step === 0 && { flex: 1 }, submitting && styles.nextBtnDisabled]}
-            onPress={handleNext}
+            onPress={step === 3 && manual ? () => setSharing(true) : handleNext}
             activeOpacity={0.8}
             disabled={submitting}
           >
             <Text style={styles.nextBtnText}>
-              {step === 3
+              {step === 3 && manual ? l("Review request", "Hubi codsiga") : step === 3
                 ? submitting
                   ? locale === "en"
                     ? "Placing…"
@@ -554,10 +572,11 @@ export default function CheckoutScreen() {
             }
           }}>
             <MessageCircle size={16} color={COLORS.whatsapp} />
-            <Text style={styles.whatsappLinkText}>Need help? Chat on WhatsApp</Text>
+            <Text style={styles.whatsappLinkText}>{l("Need help? Chat on WhatsApp", "Caawimo ka hel WhatsApp")}</Text>
           </TouchableOpacity>
         )}
       </View>
+      {sharing && <BasketReviewSheet review={review} paymentMethod={paymentMethod} onClose={() => setSharing(false)} />}
     </SafeAreaView>
   );
 }
@@ -568,7 +587,12 @@ const styles = StyleSheet.create({
   header: { flexDirection: "row", alignItems: "center", paddingHorizontal: SPACING.lg, paddingVertical: SPACING.md, backgroundColor: COLORS.white, borderBottomWidth: 1, borderBottomColor: COLORS.border },
   headerBtn: { width: 44, height: 44, justifyContent: "center", alignItems: "center" },
   headerTitle: { flex: 1, fontSize: 18, fontFamily: FONTS.bold, color: COLORS.black, textAlign: "center", marginRight: 44 },
-  scrollContent: { padding: SPACING.lg },
+  scrollContent: { padding: SPACING.lg, width: "100%", maxWidth: 680, alignSelf: "center" },
+  quoteButton: { minHeight: 50, borderRadius: 16, backgroundColor: COLORS.primary, alignItems: "center", justifyContent: "center", padding: 12, marginBottom: 12 },
+  paymentOption: { flexDirection: "row", alignItems: "center", gap: 12, borderWidth: 1.5, borderColor: COLORS.border, borderRadius: 18, padding: 12, marginBottom: 8, backgroundColor: COLORS.white },
+  walletMark: { width: 42, height: 42, borderRadius: 13, alignItems: "center", justifyContent: "center" },
+  walletLetter: { color: COLORS.white, fontFamily: FONTS.bold, fontSize: 22 },
+  explain: { fontFamily: FONTS.regular, fontSize: 14, lineHeight: 21, color: COLORS.textSecondary, marginVertical: 12 },
   // Route preview
   routePreview: {
     backgroundColor: COLORS.white,
@@ -595,7 +619,7 @@ const styles = StyleSheet.create({
   dropdown: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", height: 52, borderRadius: RADIUS.lg, borderWidth: 1, borderColor: COLORS.border, paddingHorizontal: SPACING.lg, backgroundColor: COLORS.white },
   dropdownText: { fontSize: 15, color: COLORS.black },
   placeholder: { color: COLORS.gray400 },
-  dropdownList: { backgroundColor: COLORS.white, borderRadius: RADIUS.lg, borderWidth: 1, borderColor: COLORS.border, marginTop: SPACING.xs, maxHeight: 200 },
+  dropdownList: { backgroundColor: COLORS.white, borderRadius: RADIUS.lg, borderWidth: 1, borderColor: COLORS.border, marginTop: SPACING.xs },
   dropdownItem: { paddingHorizontal: SPACING.lg, paddingVertical: SPACING.md, borderBottomWidth: 1, borderBottomColor: COLORS.gray100 },
   dropdownItemActive: { backgroundColor: COLORS.softOrange },
   dropdownItemText: { fontSize: 15, color: COLORS.black },
@@ -614,7 +638,7 @@ const styles = StyleSheet.create({
   radioOuterActive: { borderColor: COLORS.primary },
   radioDot: { width: 12, height: 12, borderRadius: 6, backgroundColor: COLORS.primary },
   // Summary
-  summaryCard: { backgroundColor: COLORS.white, borderRadius: RADIUS.lg, padding: SPACING.lg, borderWidth: 1, borderColor: COLORS.border },
+  summaryCard: { marginBottom: 12, backgroundColor: COLORS.white, borderRadius: RADIUS.lg, padding: SPACING.lg, borderWidth: 1, borderColor: COLORS.border },
   summaryRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingVertical: SPACING.xs },
   summaryItemName: { fontSize: 14, color: COLORS.black, flex: 1, marginRight: SPACING.md },
   summaryItemPrice: { fontSize: 14, fontFamily: FONTS.semibold, color: COLORS.black },
@@ -636,9 +660,9 @@ const styles = StyleSheet.create({
   bottomRow: { flexDirection: "row", gap: SPACING.sm },
   backBtn: { height: 50, borderRadius: RADIUS.lg, borderWidth: 1.5, borderColor: COLORS.border, justifyContent: "center", alignItems: "center", paddingHorizontal: SPACING.xl },
   backBtnText: { fontSize: 16, fontFamily: FONTS.semibold, color: COLORS.black },
-  nextBtn: { height: 50, borderRadius: RADIUS.lg, backgroundColor: COLORS.primary, justifyContent: "center", alignItems: "center", flex: 1 },
+  nextBtn: { minHeight: 50, padding: 10, borderRadius: RADIUS.lg, backgroundColor: COLORS.primary, justifyContent: "center", alignItems: "center", flex: 1 },
   nextBtnDisabled: { opacity: 0.6 },
-  nextBtnText: { fontSize: 16, fontFamily: FONTS.bold, color: COLORS.white },
+  nextBtnText: { fontSize: 16, fontFamily: FONTS.bold, color: COLORS.black, textAlign: "center" },
   whatsappLink: { flexDirection: "row", alignItems: "center", justifyContent: "center", marginTop: SPACING.md, gap: SPACING.xs },
   whatsappLinkText: { fontSize: 13, color: COLORS.whatsapp, fontFamily: FONTS.semibold },
   bottomSpacer: { height: 20 },

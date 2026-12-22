@@ -7,6 +7,8 @@ import { cn } from "@/lib/utils";
 import { Loader2, Save, RefreshCw, CheckCircle2, AlertCircle } from "lucide-react";
 import { z } from "zod";
 import { AiSettingsTab } from "@/components/admin/AiSettingsTab";
+import { MarketSettingsTab } from "@/components/admin/MarketSettingsTab";
+import { allowed, useAdminPermissions } from "@/lib/admin/permissions";
 import { PageHeader, SectionCard, Field } from "@/components/admin/ui";
 import { saveExchangeRate } from "@/lib/admin/supabase-data";
 import {
@@ -18,7 +20,7 @@ import {
   normalizeCnyPerUsd,
 } from "@/lib/fx";
 
-const tabs = ["General", "Currency", "Shipping", "Staff", "System Health", "AI Provider"] as const;
+const tabs = ["General", "Currency", "Shipping", "Staff", "System Health", "AI Provider", "Marketplaces"] as const;
 
 // ONE number to manage: how many yuan make one dollar. The shilling rate is not
 // an owner setting — the checkout display keeps using the fixed 530 SOS per $1
@@ -41,7 +43,12 @@ const shippingMethods = [
 ];
 
 export default function SettingsPage() {
-  const [activeTab, setActiveTab] = useState<string>("General");
+  const perms = useAdminPermissions();
+  const canManageMarkets = !perms.loading &&
+    (perms.isSuperAdmin || (perms.configured && !perms.checksFailed && allowed(perms, "aiKeys")));
+  const [requestedTab, setActiveTab] = useState<string>("General");
+  // Honour a direct settings link only after permissions resolve.
+  const activeTab = requestedTab === "Marketplaces" && !canManageMarkets ? "General" : requestedTab;
   const [isSaving, setIsSaving] = useState(false);
   const [saveMessage, setSaveMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
@@ -377,10 +384,11 @@ export default function SettingsPage() {
       <PageHeader title="Settings" subtitle="Platform configuration and preferences" />
 
       {/* Tabs */}
-      <div className="flex flex-wrap items-center gap-1 rounded-full bg-dark-50 p-1.5">
-        {tabs.map((tab) => (
+      <div className="flex flex-wrap items-center gap-1 rounded-2xl bg-dark-50 p-1.5">
+        {tabs.filter((tab) => tab !== "Marketplaces" || canManageMarkets).map((tab) => (
           <button
             key={tab}
+            aria-pressed={activeTab === tab}
             onClick={() => setActiveTab(tab)}
             className={cn(
               "rounded-full px-4 py-2 text-sm font-semibold transition-all",
@@ -804,6 +812,7 @@ export default function SettingsPage() {
 
       {/* AI Provider Settings */}
       {activeTab === "AI Provider" && <AiSettingsTab />}
+      {canManageMarkets && activeTab === "Marketplaces" && <MarketSettingsTab />}
     </div>
   );
 }

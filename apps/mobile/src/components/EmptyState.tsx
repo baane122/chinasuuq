@@ -1,5 +1,6 @@
-import React from "react";
-import { View, Text, StyleSheet, Pressable } from "react-native";
+import React, { useEffect, useRef } from "react";
+import { Animated, View, Text, StyleSheet, Pressable, useWindowDimensions } from "react-native";
+import { usePrefersReduceMotion } from "@/lib/useReduceMotion";
 import { Image } from "expo-image";
 import { Package } from "lucide-react-native";
 import { COLORS, SPACING, RADIUS, FONTS } from "@/lib/theme";
@@ -23,19 +24,47 @@ export function EmptyState({
   onAction,
   compact,
 }: EmptyStateProps) {
+  const { width, height } = useWindowDimensions();
+  const reduceMotion = usePrefersReduceMotion();
+  const size = compact ? 96 : Math.min(210, width * 0.5, height * 0.25);
+  const scale = useRef(new Animated.Value(1)).current;
+  useEffect(() => {
+    if (reduceMotion) {
+      scale.setValue(1);
+      return;
+    }
+    scale.setValue(0.9);
+    const reveal = Animated.spring(scale, {
+      toValue: 1,
+      friction: 7,
+      tension: 100,
+      useNativeDriver: true,
+    });
+    reveal.start();
+    return () => reveal.stop();
+  }, [scale, reduceMotion]);
+
   return (
-    <View style={[styles.wrap, compact && styles.wrapCompact]}>
-      {image ? (
-        <Image source={image} style={styles.image} contentFit="contain" transition={150} />
-      ) : (
-        <View style={[styles.iconContainer, compact && styles.iconContainerCompact]}>
-          {icon ?? <Package size={compact ? 32 : 48} color={COLORS.gray300} />}
-        </View>
-      )}
-      <Text style={styles.title}>{title}</Text>
+    <View style={[styles.wrap, (compact || height < 600) && styles.wrapCompact]}>
+      <Animated.View style={[styles.art, { transform: [{ scale }] }]}>
+        {image ? (
+          <Image
+            source={image}
+            style={{ width: size, height: size }}
+            contentFit="contain"
+            transition={reduceMotion ? 0 : 150}
+          />
+        ) : (
+          <View style={[styles.iconContainer, compact && styles.iconContainerCompact]}>
+            {icon ?? <Package size={compact ? 32 : 48} color={COLORS.primary} strokeWidth={1.7} />}
+          </View>
+        )}
+      </Animated.View>
+      <Text accessibilityRole="header" style={[styles.title, compact && styles.titleCompact]}>{title}</Text>
       {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
       {actionLabel && onAction ? (
         <Pressable
+          accessibilityRole="button"
           style={({ pressed }) => [styles.action, pressed && { opacity: 0.85 }]}
           onPress={onAction}
         >
@@ -49,25 +78,23 @@ export function EmptyState({
 const styles = StyleSheet.create({
   wrap: {
     alignItems: "center",
-    paddingTop: SPACING.xxxl * 2,
+    paddingTop: SPACING.xxxl + SPACING.lg,
+    paddingBottom: SPACING.xl,
     paddingHorizontal: SPACING.xl,
   },
   wrapCompact: {
     paddingTop: SPACING.xl,
   },
-  image: {
-    width: 220,
-    height: 220,
-    marginBottom: SPACING.md,
+  art: {
+    marginBottom: SPACING.lg,
   },
   iconContainer: {
     width: 96,
     height: 96,
     borderRadius: 48,
-    backgroundColor: COLORS.gray100,
+    backgroundColor: COLORS.softOrange,
     alignItems: "center",
     justifyContent: "center",
-    marginBottom: SPACING.lg,
   },
   iconContainerCompact: {
     width: 72,
@@ -75,19 +102,23 @@ const styles = StyleSheet.create({
     borderRadius: 36,
   },
   title: {
-    fontSize: 18,
-    fontFamily: FONTS.semibold,
+    maxWidth: 380,
+    fontSize: 24,
+    letterSpacing: -0.9,
+    fontFamily: FONTS.bold,
     color: COLORS.black,
     marginBottom: SPACING.sm,
     textAlign: "center",
   },
+  titleCompact: { fontSize: 18, letterSpacing: -0.5 },
   subtitle: {
-    fontSize: 14,
+    maxWidth: 315,
+    fontSize: 15,
     color: COLORS.textSecondary,
     marginBottom: SPACING.xl,
     fontFamily: FONTS.regular,
     textAlign: "center",
-    lineHeight: 20,
+    lineHeight: 22,
   },
   action: {
     backgroundColor: COLORS.primary,
@@ -95,12 +126,13 @@ const styles = StyleSheet.create({
     paddingVertical: SPACING.md,
     borderRadius: RADIUS.pill,
     minHeight: 48,
-    flexDirection: "row",
+    justifyContent: "center",
     alignItems: "center",
   },
   actionText: {
-    color: COLORS.white,
+    color: COLORS.black,
     fontSize: 15,
-    fontFamily: FONTS.semibold,
+    textAlign: "center",
+    fontFamily: FONTS.bold,
   },
 });

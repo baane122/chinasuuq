@@ -7,10 +7,10 @@ import {
   Animated,
 } from "react-native";
 import { Image } from "expo-image";
-import { LinearGradient } from "expo-linear-gradient";
-import { Plus, Package, Star, Flame, Images } from "lucide-react-native";
+import { Plus, Package, Star, Flame, Images, Store } from "lucide-react-native";
 import * as Haptics from "expo-haptics";
 import { COLORS, SPACING, RADIUS, FONTS } from "@/lib/theme";
+import { MARKETPLACE_BY_ID } from "@/lib/marketplaces";
 import type { Product } from "@/types";
 import { useCartStore } from "@/store/cart";
 import { parseMOQ, getMOQText } from "@/lib/shipping";
@@ -18,8 +18,15 @@ import { useFx, DEFAULT_CNY_PER_USD } from "@/lib/exchange";
 import { useI18n } from "@/lib/i18n";
 import { trackAddToCart, trackProductView, trackSearchClick } from "@/api/browseEvents";
 import { prefersReduceMotion } from "@/lib/useReduceMotion";
+import PickGallery from "./PickGallery";
+import { productPhotos } from "./popularSelection";
 
 interface ProductCardProps {
+  pick?: {
+    saved: boolean;
+    saving: boolean;
+    toggle: (id: string) => void;
+  };
   product: Product;
   onPress?: () => void;
   /**
@@ -31,35 +38,20 @@ interface ProductCardProps {
   eventKind?: "view" | "search_click";
 }
 
-/** Bundled gray placeholder — replaces the old external picsum.photos URL. */
-const PLACEHOLDER_IMAGE = require("../../../assets/images/placeholder.png");
-
-/** RN's typings here lack absoluteFillObject; the scrim needs the four sides. */
-const FILL = { position: "absolute", top: 0, left: 0, right: 0, bottom: 0 } as const;
-
-// Module-level so a memoized card doesn't allocate a new lookup object on
-// every render of every visible card while the list scrolls.
-const MARKETPLACE_BADGE_COLORS: Record<string, string> = {
-  "1688": "#FF6600",
-  taobao: "#FF5000",
-  yiwugo: "#1A8CFF",
-  chinasuuq: COLORS.primary,
-};
+// Share the photo geometry with the sibling add target, even on rotation.
+const PHOTO_RATIO = 1.12;
 
 export const ProductCard = React.memo(
-  function ProductCard({ product, onPress, eventKind = "view" }: ProductCardProps) {
+  function ProductCard({ product, onPress, eventKind = "view", pick }: ProductCardProps) {
     const { locale } = useI18n();
     const addItem = useCartStore((s) => s.addItem);
     const { cnyPerUsd } = useFx();
 
-    // Image pipeline: the FIRST photo is the card; a second, slimmer photo
-    // peeks along the right edge so a multi-image listing reads as "there is
-    // more here" without any carousel machinery in a list cell (that would
-    // cost a scroll listener and an animation per card). If the photo CDN
-    // rejects the request the card degrades to the bundled placeholder plus a
-    // "No photo" caption — a loaded-looking empty grey box is the failure this
-    // used to have.
-    const photos = product.images ?? [];
+    const market = MARKETPLACE_BY_ID[product.marketplace];
+    const marketName = market?.name ?? (product.marketplace === "chinasuuq" ? "ChinaSuuq" : product.marketplace);
+    // A static second-photo preview avoids mounting a carousel per listing.
+    const isPick = !!pick;
+    const photos = useMemo(() => isPick ? productPhotos(product) : product.images ?? [], [product, isPick]);
     const thumb = photos[0] || null;
     const second = photos.length > 1 ? photos[1] : null;
     const [failedUri, setFailedUri] = useState<string | null>(null);
@@ -104,9 +96,7 @@ export const ProductCard = React.memo(
       [product]
     );
 
-    // Press feedback: a small scale/elevation dip (the old card only dimmed via
-    // activeOpacity). Honours the device's reduce-motion setting; the flag is
-    // read imperatively so a list of memoized cards never re-renders for it.
+    // Read the device setting at press time instead of subscribing every card.
     const pressScale = useRef(new Animated.Value(1)).current;
     const beginPress = useCallback(() => {
       if (prefersReduceMotion()) return;
@@ -118,7 +108,10 @@ export const ProductCard = React.memo(
       }).start();
     }, [pressScale]);
     const endPress = useCallback(() => {
-      if (prefersReduceMotion()) return;
+      if (prefersReduceMotion()) {
+        pressScale.setValue(1);
+        return;
+      }
       Animated.spring(pressScale, {
         toValue: 1,
         friction: 5,
@@ -136,149 +129,145 @@ export const ProductCard = React.memo(
       onPress?.();
     }, [eventKind, onPress, product]);
 
+    const addScale = useRef(new Animated.Value(1)).current;
     const handleAdd = useCallback(() => {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
       addItem(product, smartMOQ);
       trackAddToCart(product);
-    }, [addItem, product, smartMOQ]);
+      if (!prefersReduceMotion()) {
+        addScale.setValue(0.84);
+        Animated.spring(addScale, {
+          toValue: 1,
+          friction: 5,
+          tension: 215,
+          useNativeDriver: true,
+        }).start();
+      }
+    }, [addItem, addScale, product, smartMOQ]);
 
     const featured = product.curation?.featured === true;
     const lowStock = product.stock_status !== "in_stock";
 
     return (
-    <Animated.View style={[styles.cardOuter, { transform: [{ scale: pressScale }] }]}>
-      <TouchableOpacity
-        style={styles.card}
-        activeOpacity={0.9}
-        onPress={handleOpen}
-        onPressIn={beginPress}
-        onPressOut={endPress}
-      >
-        <View style={styles.photoBox}>
-          {showPhoto ? (
-            <Image
-              source={{ uri: thumb }}
-              style={styles.image}
-              contentFit="cover"
-              transition={150}
-              cachePolicy="memory-disk"
-              recyclingKey={thumb ?? `placeholder-${product.id}`}
-              placeholder={COLORS.gray100}
-              onError={() => setFailedUri(thumb)}
+      <Animated.View style={[styles.cardOuter, { transform: [{ scale: pressScale }] }]}>
+        {pick && (
+          <View style={[styles.photoBox, styles.pickPhoto]}>
+            <PickGallery
+              key={product.id}
+              images={photos}
+              aspectRatio={PHOTO_RATIO}
+              title={displayTitle}
+              saved={pick.saved}
+              saving={pick.saving}
+              onSave={() => pick.toggle(product.id)}
+              onOpen={handleOpen}
             />
-          ) : (
-            <View style={styles.imageFallback}>
-              <Package size={26} color={COLORS.gray400} strokeWidth={1.6} />
-              <Text style={styles.imageFallbackText} numberOfLines={1}>
-                {locale === "so" ? "Sawir ma jiro" : "No photo yet"}
-              </Text>
-            </View>
-          )}
-
-          {/* Bottom scrim: the title overlays the photo, so a bright product
-              shot can never make white text unreadable. */}
-          {showPhoto && (
-            <LinearGradient
-              colors={["transparent", "rgba(0,0,0,0.55)"]}
-              locations={[0.55, 1]}
-              style={styles.scrim}
-              pointerEvents="none"
-            />
-          )}
-
-          {/* Second-photo peek: a slim strip of images[1] on the right edge,
-              reading as a stacked deck. Static — costs nothing while scrolling. */}
-          {second && showPhoto && (
-            <View style={styles.peekWrap}>
-              <Image
-                source={{ uri: second }}
-                style={styles.peekImage}
-                contentFit="cover"
-                cachePolicy="memory-disk"
-                recyclingKey={second}
-                placeholder={COLORS.gray100}
-              />
-            </View>
-          )}
-
-          {/* Photo count: the peek alone cannot say how deep the stack is. */}
-          {photos.length > 1 && (
-            <View style={styles.imageCountPill}>
-              <Images size={10} color={COLORS.white} />
-              <Text style={styles.imageCountText}>{photos.length}</Text>
-            </View>
-          )}
-
-          {/* Marketplace badge */}
-          <View
-            style={[
-              styles.marketBadge,
-              { backgroundColor: MARKETPLACE_BADGE_COLORS[product.marketplace] || COLORS.primary },
-            ]}
-          >
-            <Text style={styles.marketBadgeText}>{product.marketplace}</Text>
           </View>
+        )}
+        <TouchableOpacity
+          style={[styles.card, pick && styles.pickInfo]}
+          accessibilityRole="button"
+          activeOpacity={0.92}
+          onPress={handleOpen}
+          onPressIn={beginPress}
+          onPressOut={endPress}
+        >
+          {!pick && (
+            <View style={styles.photoBox}>
+              {showPhoto ? (
+                <Image
+                  source={{ uri: thumb }}
+                  style={styles.image}
+                  contentFit="cover"
+                  transition={prefersReduceMotion() ? 0 : 150}
+                  cachePolicy="memory-disk"
+                  recyclingKey={thumb ?? `placeholder-${product.id}`}
+                  onError={() => setFailedUri(thumb)}
+                />
+              ) : (
+                <View style={styles.imageFallback}>
+                  <Package size={26} color={COLORS.primaryDark} strokeWidth={1.6} />
+                  <Text style={styles.imageFallbackText} numberOfLines={1}>
+                    {locale === "so" ? "Sawir ma jiro" : "No photo yet"}
+                  </Text>
+                </View>
+              )}
 
-          {/* Stock, only when it is not the ordinary case. */}
-          {lowStock && (
-            <View style={styles.stockBadge}>
-              <Text style={styles.stockBadgeText}>
-                {product.stock_status === "out_of_stock"
-                  ? locale === "so"
-                    ? "Dhammaaday"
-                    : "Sold out"
-                  : locale === "so"
-                    ? "Yar"
-                    : "Low stock"}
-              </Text>
+              {photos.length > 1 && (
+                <View style={styles.imageCountPill}>
+                  {second && showPhoto ? (
+                    <Image
+                      source={{ uri: second }}
+                      style={styles.peekImage}
+                      contentFit="cover"
+                      cachePolicy="memory-disk"
+                      recyclingKey={second}
+                    />
+                  ) : (
+                    <Images size={13} color={COLORS.textSecondary} />
+                  )}
+                  <Text style={styles.imageCountText}>{photos.length}</Text>
+                </View>
+              )}
+
+              {/* Featured ribbon — the staff pick the website's Mission Control
+                  pins via the reserved `_curation` attribute; rank 1 reads "#1 pick". */}
+              {featured && (
+                <View style={styles.ribbonWrap}>
+                  <Star size={11} color={COLORS.primaryDark} fill={COLORS.primary} />
+                  <Text style={styles.ribbonText} numberOfLines={1}>
+                    {product.curation?.rank
+                      ? `${locale === "so" ? "Dooro" : "Pick"} #${product.curation.rank}`
+                      : locale === "so"
+                        ? "La Doortay"
+                        : "Featured"}
+                  </Text>
+                </View>
+              )}
             </View>
           )}
 
-          {/* Featured ribbon — the staff pick the website's Mission Control
-              pins via the reserved `_curation` attribute; rank 1 reads "#1 pick". */}
-          {featured && (
-            <View style={styles.ribbonWrap}>
-              <Star size={9} color={COLORS.black} fill={COLORS.black} />
-              <Text style={styles.ribbonText}>
-                {product.curation?.rank
-                  ? `${locale === "so" ? "Dooro" : "Pick"} #${product.curation.rank}`
-                  : locale === "so"
-                    ? "La Doortay"
-                    : "Featured"}
-              </Text>
+          <View style={styles.info}>
+            <View style={styles.marketRow}>
+              {market?.icon ? (
+                <Image source={market.icon} style={styles.marketIcon} contentFit="contain" />
+              ) : (
+                <Store size={15} color={COLORS.primaryDark} />
+              )}
+              <Text style={styles.marketName} numberOfLines={1}>{marketName}</Text>
+              {pick && featured && (
+                <Star size={12} color={COLORS.primaryDark} fill={COLORS.primary} />
+              )}
             </View>
-          )}
-        </View>
-
-        <View style={styles.info}>
-          <Text style={styles.title} numberOfLines={2}>
-            {displayTitle}
-          </Text>
-
-          <View style={styles.priceRow}>
-            <Text style={styles.price}>
-              ${usdPrice.toFixed(2)}
+            <Text style={styles.title} numberOfLines={2}>
+              {displayTitle}
             </Text>
-            <View
-              style={[
-                styles.stockDot,
-                {
-                  backgroundColor:
-                    product.stock_status === "in_stock"
-                      ? COLORS.success
-                      : COLORS.warning,
-                },
-              ]}
-            />
-            {product.price_cny_max > product.price_cny_min && (
-              <Text style={styles.cnyRange}>
-                ¥{product.price_cny_min}~{product.price_cny_max}
-              </Text>
-            )}
-          </View>
 
-          {(product.sales_count > 0 || product.supplier_rating > 0) && (
+            <View style={styles.priceRow}>
+              <Text style={styles.price}>
+                ${usdPrice.toFixed(2)}
+              </Text>
+              <Text style={styles.moq}>{getMOQText(smartMOQ, locale)}</Text>
+            </View>
+            {product.price_cny_max > product.price_cny_min && (
+              <Text style={styles.stat}>¥{product.price_cny_min}~{product.price_cny_max}</Text>
+            )}
+            {lowStock && (
+              <View style={styles.stockRow}>
+                <View style={[styles.stockDot, styles.stockWarning]} />
+                <Text style={styles.stockText}>
+                  {product.stock_status === "out_of_stock"
+                    ? locale === "so" ? "Dhammaaday" : "Sold out"
+                    : locale === "so" ? "Yar" : "Low stock"}
+                </Text>
+              </View>
+            )}
+
             <View style={styles.statsRow}>
+              {!lowStock && <View style={styles.stockDot} />}
+              {Boolean(product.category) && (
+                <Text style={styles.category} numberOfLines={1}>{product.category}</Text>
+              )}
               {product.sales_count > 0 && (
                 <View style={styles.statChip}>
                   <Flame size={10} color={COLORS.primary} />
@@ -296,261 +285,219 @@ export const ProductCard = React.memo(
                 </View>
               )}
             </View>
-          )}
-
-          <View style={styles.metaRow}>
-            <View style={styles.moqChip}>
-              <Text style={styles.moqChipText}>{getMOQText(smartMOQ)}</Text>
-            </View>
-            {Boolean(product.category) && (
-              <Text style={styles.categoryChip} numberOfLines={1}>
-                {product.category}
-              </Text>
-            )}
           </View>
-        </View>
-
-        <TouchableOpacity
-          style={styles.addButton}
-          activeOpacity={0.7}
-          hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
-          onPress={handleAdd}
-          accessibilityRole="button"
-          accessibilityLabel={locale === "so" ? "Ku dar gaariga" : "Add to cart"}
-        >
-          <Plus size={19} color={COLORS.white} strokeWidth={2.5} />
         </TouchableOpacity>
-      </TouchableOpacity>
-    </Animated.View>
-  );
+        <View pointerEvents="none" style={styles.outline} />
+
+        {/* Sibling touch targets let screen readers open a listing or add it independently. */}
+        <View pointerEvents="box-none" style={styles.addOverlay}>
+          <Animated.View style={{ transform: [{ scale: addScale }] }}>
+            <TouchableOpacity
+              style={styles.addButton}
+              activeOpacity={0.75}
+              onPress={handleAdd}
+              accessibilityRole="button"
+              accessibilityLabel={[locale === "so" ? "Ku dar gaariga" : "Add to cart", displayTitle].join(", ")}
+            >
+              <View style={styles.addCircle}>
+                <Plus size={20} color={COLORS.white} strokeWidth={2.6} />
+              </View>
+            </TouchableOpacity>
+          </Animated.View>
+        </View>
+      </Animated.View>
+    );
   },
-  // Lists (home grid, search results) hand every card a fresh inline `onPress`
-  // closure on each parent render, which defeats the default shallow compare.
-  // The only values that closure captures and that ever change are `product`
-  // and the constant `eventKind`, so comparing those two is sufficient — a
-  // "stale" onPress from the previous render still navigates to the same id.
-  // Prices stay live because useFx() subscribes inside the card and re-renders
-  // it on rate changes regardless of this comparator.
+  // List rows recreate navigation closures for the same product ID.
   (prev, next) => prev.product === next.product && prev.eventKind === next.eventKind
+    && prev.pick?.saved === next.pick?.saved && prev.pick?.saving === next.pick?.saving
+    && prev.pick?.toggle === next.pick?.toggle
 );
 
 const styles = StyleSheet.create({
   cardOuter: {
-    width: "48%",
+    width: "48.5%",
     marginBottom: SPACING.md,
+    backgroundColor: COLORS.white,
+    borderRadius: RADIUS.xl,
+    shadowColor: "#603410",
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.06,
+    shadowRadius: 8,
+    elevation: 2,
   },
   card: {
     flex: 1,
     backgroundColor: COLORS.white,
     borderRadius: RADIUS.xl,
+    overflow: "hidden",
+  },
+  outline: {
+    position: "absolute",
+    top: 0, left: 0, right: 0, bottom: 0,
+    borderRadius: RADIUS.xl,
     borderWidth: 1,
     borderColor: COLORS.border,
-    overflow: "hidden",
-    shadowColor: COLORS.black,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.09,
-    shadowRadius: 12,
-    elevation: 4,
   },
   photoBox: {
     width: "100%",
-    height: 178,
+    aspectRatio: PHOTO_RATIO,
     backgroundColor: COLORS.gray100,
-    position: "relative",
+    overflow: "hidden",
   },
-  image: {
-    width: "100%",
-    height: "100%",
-  },
-  scrim: {
-    ...FILL,
-  },
+  pickPhoto: { borderTopLeftRadius: RADIUS.xl, borderTopRightRadius: RADIUS.xl },
+  pickInfo: { borderTopLeftRadius: 0, borderTopRightRadius: 0 },
+  image: { width: "100%", height: "100%" },
   imageFallback: {
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: COLORS.softOrange,
+    backgroundColor: COLORS.primaryBg,
     paddingHorizontal: SPACING.sm,
     gap: SPACING.xs,
   },
   imageFallbackText: {
-    fontSize: 10,
-    fontFamily: FONTS.regular,
-    color: COLORS.textMuted,
-  },
-  peekWrap: {
-    position: "absolute",
-    top: 6,
-    right: 6,
-    bottom: 6,
-    width: 14,
-    borderRadius: RADIUS.sm,
-    overflow: "hidden",
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.8)",
-  },
-  peekImage: {
-    width: "100%",
-    height: "100%",
-  },
-  marketBadge: {
-    position: "absolute",
-    top: SPACING.sm,
-    left: SPACING.sm,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: RADIUS.pill,
-  },
-  marketBadgeText: {
-    fontSize: 9,
-    fontFamily: FONTS.semibold,
-    color: COLORS.white,
-    textTransform: "uppercase",
-    letterSpacing: 0.5,
-  },
-  ribbonWrap: {
-    position: "absolute",
-    top: 10,
-    right: 10,
-    backgroundColor: COLORS.black,
-    borderRadius: RADIUS.pill,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderWidth: 1.5,
-    borderColor: COLORS.primary,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 3,
-  },
-  ribbonText: {
-    fontSize: 9,
-    fontFamily: FONTS.bold,
-    color: COLORS.primary,
-    letterSpacing: 0.3,
-  },
-  stockBadge: {
-    position: "absolute",
-    bottom: SPACING.sm,
-    left: SPACING.sm,
-    backgroundColor: "rgba(17,17,17,0.72)",
-    borderRadius: RADIUS.pill,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-  },
-  stockBadgeText: {
-    fontSize: 9,
-    fontFamily: FONTS.semibold,
-    color: COLORS.white,
-  },
-  imageCountPill: {
-    position: "absolute",
-    bottom: SPACING.sm,
-    right: SPACING.sm,
-    backgroundColor: "rgba(17,17,17,0.65)",
-    borderRadius: RADIUS.pill,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 3,
-  },
-  imageCountText: {
-    fontSize: 10,
-    fontFamily: FONTS.semibold,
-    color: COLORS.white,
-  },
-  info: {
-    padding: SPACING.md,
-    gap: 5,
-  },
-  title: {
-    fontSize: 13,
-    fontFamily: FONTS.semibold,
-    color: COLORS.black,
-    lineHeight: 17.5,
-  },
-  priceRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-  },
-  price: {
-    fontSize: 17,
-    fontFamily: FONTS.bold,
-    color: COLORS.primary,
-    letterSpacing: -0.3,
-  },
-  stockDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-  },
-  cnyRange: {
-    fontSize: 10,
-    color: COLORS.textMuted,
-  },
-  statsRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    marginTop: 1,
-  },
-  statChip: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 3,
-    backgroundColor: COLORS.gray50,
-    borderRadius: RADIUS.pill,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-  },
-  stat: {
-    fontSize: 10,
+    textAlign: "center",
+    fontSize: 11,
     fontFamily: FONTS.medium,
     color: COLORS.textSecondary,
   },
-  metaRow: {
+  ribbonWrap: {
+    position: "absolute",
+    top: SPACING.sm,
+    left: SPACING.sm,
+    maxWidth: "90%",
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
-    marginTop: 2,
-  },
-  moqChip: {
-    alignSelf: "flex-start",
+    gap: 4,
+    borderRadius: RADIUS.sm,
+    paddingHorizontal: 7,
+    paddingVertical: 4,
     backgroundColor: COLORS.softOrange,
-    borderRadius: RADIUS.pill,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: "rgba(255,90,10,0.25)",
   },
-  moqChipText: {
+  ribbonText: {
+    flexShrink: 1,
     fontSize: 10,
     fontFamily: FONTS.semibold,
     color: COLORS.primaryDark,
   },
-  categoryChip: {
-    flex: 1,
-    fontSize: 9.5,
-    fontFamily: FONTS.regular,
+  imageCountPill: {
+    position: "absolute",
+    bottom: SPACING.sm,
+    left: SPACING.sm,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    borderRadius: RADIUS.sm,
+    padding: 2,
+    paddingRight: 7,
+    backgroundColor: "rgba(255,255,255,0.94)",
+  },
+  peekImage: {
+    width: 22,
+    height: 22,
+    borderRadius: 6,
+    backgroundColor: COLORS.gray100,
+  },
+  imageCountText: {
+    fontSize: 11,
+    fontFamily: FONTS.semibold,
+    color: COLORS.black,
+  },
+  info: { padding: 10, gap: 5 },
+  marketRow: { flexDirection: "row", alignItems: "center", gap: 5 },
+  marketIcon: { width: 15, height: 15, borderRadius: 4 },
+  marketName: {
+    flexShrink: 1,
+    fontSize: 11,
+    fontFamily: FONTS.semibold,
+    color: COLORS.textSecondary,
+  },
+  title: {
+    fontSize: 14,
+    lineHeight: 18,
+    minHeight: 36,
+    letterSpacing: -0.25,
+    fontFamily: FONTS.medium,
+    color: COLORS.black,
+  },
+  priceRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "baseline",
+    columnGap: 6,
+    rowGap: 2,
+  },
+  price: {
+    fontSize: 18,
+    letterSpacing: -0.65,
+    fontFamily: FONTS.bold,
+    color: COLORS.black,
+  },
+  moq: {
+    fontSize: 11,
+    fontFamily: FONTS.medium,
+    color: COLORS.textSecondary,
+  },
+  stockRow: { flexDirection: "row", alignItems: "center", gap: 5 },
+  stockDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: COLORS.success,
+  },
+  stockWarning: { backgroundColor: COLORS.warning },
+  stockText: {
+    flexShrink: 1,
+    fontSize: 11,
+    fontFamily: FONTS.semibold,
+    color: COLORS.primaryDark,
+  },
+  statsRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    flexWrap: "wrap",
+    gap: 5,
+  },
+  category: {
+    flexShrink: 1,
+    fontSize: 11,
     color: COLORS.textMuted,
-    textTransform: "uppercase",
-    letterSpacing: 0.4,
+    fontFamily: FONTS.regular,
+  },
+  statChip: { flexDirection: "row", alignItems: "center", gap: 2 },
+  stat: {
+    fontSize: 11,
+    fontFamily: FONTS.medium,
+    color: COLORS.textMuted,
+  },
+  addOverlay: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    width: "100%",
+    aspectRatio: PHOTO_RATIO,
+    alignItems: "flex-end",
+    justifyContent: "flex-end",
+    padding: 3,
   },
   addButton: {
-    position: "absolute",
-    bottom: 12,
-    right: 12,
+    width: 44,
+    height: 44,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  addCircle: {
     width: 34,
     height: 34,
     borderRadius: 17,
     backgroundColor: COLORS.primary,
     alignItems: "center",
     justifyContent: "center",
-    shadowColor: COLORS.primary,
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.35,
-    shadowRadius: 6,
-    elevation: 4,
+    shadowColor: "#B44007",
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.21,
+    shadowRadius: 5,
+    elevation: 3,
   },
 });

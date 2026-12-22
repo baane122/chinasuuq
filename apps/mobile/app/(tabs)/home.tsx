@@ -1,27 +1,22 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
-import { type ComponentRef } from "react";
 import {
   View,
   Text,
   StyleSheet,
-  ScrollView,
   TouchableOpacity,
   RefreshControl,
   FlatList,
-  Dimensions,
+  useWindowDimensions,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from "react-native";
-import { Image } from "expo-image";
+import { PopularPicks } from "@/components/home/PopularPicks";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import {
-  Bell,
-  Mic,
-  Search as SearchIcon,
-} from "lucide-react-native";
+import { Bell, Globe, Camera, Search as SearchIcon } from "lucide-react-native";
 import { useRouter } from "expo-router";
 import * as Haptics from "expo-haptics";
 import { LinearGradient } from "expo-linear-gradient";
+import { OrangeCampaigns } from "@/components/home/OrangeCampaigns";
 import { COLORS, SPACING, RADIUS, FONTS } from "@/lib/theme";
 import { useAuthStore } from "@/store/auth";
 import { useStaffStore } from "@/store/staff";
@@ -39,13 +34,8 @@ import { FloatingCartButton } from "@/components/cart/FloatingCartButton";
 import { EmptyState } from "@/components/EmptyState";
 import { getProducts, getUnreadNotificationCount, isBackendOnline } from "@/db";
 import { getTrendingFeed, type TrendingItem, type TrendingStatus } from "@/api/trending";
-import { MARKETPLACES } from "@/lib/marketplaces";
+import { MarketLogo, markets, names } from "@/components/home/SearchMarkets";
 import type { Product } from "@/types";
-
-// Brand assets — clean circular app icon (NOT the busy promo image)
-const LOGO = require("../../assets/images/logo.jpg");
-
-const { width: SCREEN_W, height: SCREEN_H } = Dimensions.get("window");
 
 /** Two ProductCards per virtualised row — the same chunked-row pattern the
  *  search screen proved out, so a 200-product catalog mounts ~visible rows,
@@ -56,111 +46,11 @@ function chunkRows(products: Product[]): Product[][] {
   return rows;
 }
 
-// ─── Hero banner data with generated images ─────────────────
-const HERO_BANNERS = [
-  {
-    id: "1",
-    title_en: "Order from China\nto Somalia",
-    title_so: "Ka Dalbo Shiinaha\nilaa Soomaaliya",
-    subtitle_en: "1688 · Taobao · YiwuGo",
-    subtitle_so: "1688 · Taobao · YiwuGo",
-    image: require("../../assets/hero/hero1.png"),
-  },
-  {
-    id: "2",
-    title_en: "Shop the Whole App\nBattle, Compare, Order",
-    title_so: "Iibso Abka Oo Dhan\nTixgeli, Barbar dhig, Dalbo",
-    subtitle_en: "Real browsing, in-app",
-    subtitle_so: "Dhabtii ka dalbo, abka gudihiisa",
-    image: require("../../assets/hero/hero2.png"),
-  },
-  {
-    id: "3",
-    title_en: "Pay with Zaad, EVC & more",
-    title_so: "Ku bixi Zaad, EVC & kale",
-    subtitle_en: "Across every Somali city",
-    subtitle_so: "Magaalo kasta oo Soomaali",
-    image: require("../../assets/hero/hero3.png"),
-  },
-];
-
-// ─── Hero Banner Component ─────────────────────────
-function HeroBannerCarousel() {
-  const [activeIndex, setActiveIndex] = useState(0);
-  const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
-  const { locale } = useI18n();
-  const router = useRouter();
-
-  useEffect(() => {
-    const interval = setInterval(() => {
-      setActiveIndex((prev) => {
-        const next = (prev + 1) % HERO_BANNERS.length;
-        scrollRef.current?.scrollTo({ x: next * (SCREEN_W - 32), animated: true });
-        return next;
-      });
-    }, 4000);
-    return () => clearInterval(interval);
-  }, []);
-
-  return (
-    <View style={styles.heroWrap}>
-      <ScrollView
-        ref={scrollRef}
-        horizontal
-        pagingEnabled
-        showsHorizontalScrollIndicator={false}
-        onMomentumScrollEnd={(e) => {
-          const idx = Math.round(e.nativeEvent.contentOffset.x / (SCREEN_W - 32));
-          setActiveIndex(idx);
-        }}
-      >
-        {HERO_BANNERS.map((b) => (
-          <TouchableOpacity
-            key={b.id}
-            activeOpacity={0.9}
-            style={[styles.heroSlide, { width: SCREEN_W - 32 }]}
-            onPress={() => {
-              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-              router.push("/(tabs)/markets");
-            }}
-          >
-            {/* expo-image, not RN Image: disk cache + transition, same as every
-                other photo surface in the app. */}
-            <Image
-              source={b.image}
-              style={styles.heroImg}
-              contentFit="cover"
-              transition={200}
-              cachePolicy="memory-disk"
-            />
-            <LinearGradient
-              colors={["transparent", "rgba(17,17,17,0.7)"]}
-              style={styles.heroGradient}
-            />
-            <View style={styles.heroOverlay}>
-              <Text style={styles.heroTitle} numberOfLines={2}>
-                {locale === "en" ? b.title_en : b.title_so}
-              </Text>
-              <Text style={styles.heroSub}>{locale === "en" ? b.subtitle_en : b.subtitle_so}</Text>
-            </View>
-          </TouchableOpacity>
-        ))}
-      </ScrollView>
-      <View style={styles.heroDots}>
-        {HERO_BANNERS.map((_, i) => (
-          <View key={i} style={[styles.heroDot, i === activeIndex && styles.heroDotActive]} />
-        ))}
-      </View>
-    </View>
-  );
-}
-
-// ─── Home Tab ────────────────────────────────────────────────
 export default function HomeTab() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const user = useAuthStore((s) => s.user);
-  const { role, initFromProfile } = useStaffStore();
+  const { initFromProfile } = useStaffStore();
 
   // Initialize staff mode when user loads
   React.useEffect(() => {
@@ -168,7 +58,9 @@ export default function HomeTab() {
     const staffRole = user?.role || null;
     initFromProfile(staffRole);
   }, [user?.role]);
-  const { t, locale } = useI18n();
+  const { t, locale, setLocale } = useI18n();
+  const { height: viewportHeight, width: viewportWidth } = useWindowDimensions();
+  const [campaignVisible, setCampaignVisible] = useState(true);
   // Chip selection is a REAL category id now (uuid from `categories`, or
   // `text:<key>` for the fallback vocabulary), no longer one of ten hardcoded
   // strings that matched almost no product.
@@ -185,12 +77,21 @@ export default function HomeTab() {
   const [catalogUnreachable, setCatalogUnreachable] = useState(false);
 
   useEffect(() => {
-    if (!user?.id) { setNotifCount(0); return; }
+    if (!user?.id) {
+      setNotifCount(0);
+      return;
+    }
     let cancelled = false;
     getUnreadNotificationCount(user.id)
-      .then((n) => { if (!cancelled) setNotifCount(n); })
-      .catch(() => { if (!cancelled) setNotifCount(0); });
-    return () => { cancelled = true; };
+      .then((n) => {
+        if (!cancelled) setNotifCount(n);
+      })
+      .catch(() => {
+        if (!cancelled) setNotifCount(0);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [user?.id]);
 
   // ── The shelf: staff picks, then the live event ranking, then marketplace sales ──
@@ -266,15 +167,21 @@ export default function HomeTab() {
    * Once set it stays set — the dedupe that prevents repeats lives in
    * TrendingRow and the 60s throttle lives in record_product_event.
    */
-  const onHomeScroll = useCallback((e: NativeSyntheticEvent<NativeScrollEvent>) => {
-    if (Math.abs(e.nativeEvent.contentOffset.y) > 4) hasScrolledRef.current = true;
-    if (trendingOnScreen) return;
-    const { top, height } = trendingBox.current;
-    if (!top || !height) return;
-    const y = e.nativeEvent.contentOffset.y;
-    const overlap = Math.min(top + height, y + SCREEN_H) - Math.max(top, y);
-    if (overlap > Math.min(height * 0.5, 120)) setTrendingOnScreen(true);
-  }, [trendingOnScreen]);
+  const onHomeScroll = useCallback(
+    (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+      const offset = e.nativeEvent.contentOffset.y;
+      const inView = offset < insets.top + 125 + Math.min((viewportWidth - 32) / 1.98, 310);
+      if (campaignVisible !== inView) setCampaignVisible(inView);
+      if (Math.abs(offset) > 4) hasScrolledRef.current = true;
+      if (trendingOnScreen) return;
+      const { top, height } = trendingBox.current;
+      if (!top || !height) return;
+      const y = e.nativeEvent.contentOffset.y;
+      const overlap = Math.min(top + height, y + viewportHeight) - Math.max(top, y);
+      if (overlap > Math.min(height * 0.5, 120)) setTrendingOnScreen(true);
+    },
+    [trendingOnScreen, viewportHeight, viewportWidth, insets.top, campaignVisible],
+  );
 
   /**
    * Home opens at scroll offset 0, so a section already inside the viewport is
@@ -282,12 +189,15 @@ export default function HomeTab() {
    * never scrolls produces no scroll event. Without this the trending feed
    * could never gather its first views.
    */
-  const onTrendingLayout = useCallback((y: number, height: number) => {
-    trendingBox.current = { top: y, height };
-    if (!trendingOnScreen && !hasScrolledRef.current && y < SCREEN_H - 120) {
-      setTrendingOnScreen(true);
-    }
-  }, [trendingOnScreen]);
+  const onTrendingLayout = useCallback(
+    (y: number, height: number) => {
+      trendingBox.current = { top: y, height };
+      if (!trendingOnScreen && !hasScrolledRef.current && y < viewportHeight - 120) {
+        setTrendingOnScreen(true);
+      }
+    },
+    [trendingOnScreen, viewportHeight],
+  );
 
   // Real categories: table rows with honest counts; falls back to the texts
   // the cached catalog actually carries if the table read has nothing.
@@ -301,21 +211,18 @@ export default function HomeTab() {
       filterProductsByCategory(products, browse.categories, selectedCategory)
         .slice()
         .sort((a, b) => b.sales_count - a.sales_count),
-    [products, browse.categories, selectedCategory]
+    [products, browse.categories, selectedCategory],
   );
 
   // Virtualised payload: rows of two cards, computed once per input change.
   const gridRows = useMemo(() => chunkRows(catalogBySales), [catalogBySales]);
 
   const selectedBrowseCat =
-    selectedCategory !== "all"
-      ? browse.categories.find((c) => c.id === selectedCategory) ?? null
-      : null;
+    selectedCategory !== "all" ? (browse.categories.find((c) => c.id === selectedCategory) ?? null) : null;
 
   // Nothing to show and nothing honest to say → the section disappears rather
   // than leaving a broken spinner or an empty card.
-  const showTrendingSection =
-    trendingLoading || trendingItems.length > 0 || trendingStatus === "empty";
+  const showTrendingSection = trendingLoading || trendingItems.length > 0 || trendingStatus === "empty";
 
   /**
    * What the shelf actually IS, in the customer's language. Calling a staff-picked
@@ -407,9 +314,7 @@ export default function HomeTab() {
               loadProducts(true);
             }}
           >
-            <Text style={styles.retryButtonText}>
-              {locale === "en" ? "Try again" : "Isku day mar kale"}
-            </Text>
+            <Text style={styles.retryButtonText}>{locale === "en" ? "Try again" : "Isku day mar kale"}</Text>
           </TouchableOpacity>
         </View>
       );
@@ -462,9 +367,7 @@ export default function HomeTab() {
             loadProducts(true);
           }}
         >
-          <Text style={styles.retryButtonText}>
-            {locale === "en" ? "Try again" : "Isku day mar kale"}
-          </Text>
+          <Text style={styles.retryButtonText}>{locale === "en" ? "Try again" : "Isku day mar kale"}</Text>
         </TouchableOpacity>
       </View>
     );
@@ -476,61 +379,108 @@ export default function HomeTab() {
         {/* Staff Entry Banner */}
         <StaffEntryBanner />
 
-        {/* ── Clean App Header ── */}
-        <View style={styles.header}>
-          <View style={styles.headerLeft}>
-            <Image source={LOGO} style={styles.headerLogo} contentFit="contain" transition={120} />
-            <View>
-              <Text style={styles.greeting}>
-                {locale === "en" ? "Good day" : "Maalin wanaagsan"} 👋
-              </Text>
-              <View style={styles.brandRow}>
-                <Text style={styles.brandChina}>China</Text>
-                <Text style={styles.brandSuuq}>Suuq</Text>
-              </View>
-            </View>
+        <LinearGradient colors={["#FFF0DE", "#FFFBF7", "#FFFFFF"]} style={styles.masthead}>
+          <View style={styles.header}>
+            <Text style={styles.wordmark} numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.25}>
+              China<Text style={styles.orange}>Suuq</Text>
+            </Text>
+            <TouchableOpacity
+              style={styles.language}
+              accessibilityRole="button"
+              accessibilityLabel={locale === "en" ? "Soomaali" : "English"}
+              onPress={() => void setLocale(locale === "en" ? "so" : "en")}
+            >
+              <Globe size={16} color={COLORS.black} />
+              <Text style={styles.langCode}>{locale.toUpperCase()}</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.notifButton}
+              accessibilityRole="button"
+              accessibilityLabel={locale === "en" ? "Notifications" : "Ogeysiisyada"}
+              onPress={() => {
+                void Haptics.selectionAsync();
+                router.push("/notifications");
+              }}
+            >
+              <Bell size={20} color={COLORS.black} />
+              {notifCount > 0 && (
+                <View style={styles.notifBadge}>
+                  <Text style={styles.notifBadgeText}>{notifCount > 99 ? "99+" : notifCount}</Text>
+                </View>
+              )}
+            </TouchableOpacity>
           </View>
-          <TouchableOpacity
-            style={styles.notifButton}
-            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-            onPress={() => {
-              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-              router.push("/notifications");
-            }}
-          >
-            <Bell size={22} color={COLORS.black} />
-            {notifCount > 0 && (
-              <View style={styles.notifBadge}>
-                <Text style={styles.notifBadgeText}>{notifCount}</Text>
-              </View>
-            )}
-          </TouchableOpacity>
+          <View style={styles.searchBar}>
+            <TouchableOpacity
+              style={styles.searchInput}
+              accessibilityRole="button"
+              onPress={() => router.push("/search")}
+            >
+              <SearchIcon size={18} color={COLORS.gray500} />
+              <Text numberOfLines={1} style={styles.searchPlaceholder}>
+                {locale === "en" ? "Search or paste a link" : "Raadi ama geli link"}
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.searchAction}
+              accessibilityRole="button"
+              accessibilityLabel={locale === "en" ? "Find by photo" : "Sawir ku raadi"}
+              onPress={() => router.push({ pathname: "/search", params: { photo: "1" } })}
+            >
+              <Camera size={19} color="white" />
+            </TouchableOpacity>
+          </View>
+          <OrangeCampaigns so={locale === "so"} city={user?.city} visible={campaignVisible} />
+        </LinearGradient>
+        <View style={styles.marketRow}>
+          {markets.map((market) => (
+            <TouchableOpacity
+              key={market}
+              style={styles.marketCard}
+              activeOpacity={0.75}
+              accessibilityRole="button"
+              accessibilityLabel={names[market]}
+              onPress={() => {
+                void Haptics.selectionAsync();
+                router.push({ pathname: "/search", params: { marketplace: market } });
+              }}
+            >
+              <MarketLogo market={market} size={37} />
+              <Text
+                style={[styles.marketName, viewportWidth < 356 && styles.compactMarketName]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.78}
+              >
+                {names[market]}
+              </Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+        <View style={styles.section}>
+          <View style={styles.sectionHeader}>
+            <Text style={styles.sectionTitle}>
+              {locale === "en" ? "Shop by category" : "Qaybaha alaabta"}
+            </Text>
+            <TouchableOpacity onPress={() => router.push("/(tabs)/markets")} accessibilityRole="button">
+              <Text style={styles.seeAll}>{locale === "en" ? "All markets" : "Suuqyada"}</Text>
+            </TouchableOpacity>
+          </View>
+          <CategoryChips
+            categories={browse.categories}
+            selected={selectedCategory}
+            onSelect={setSelectedCategory}
+            totalCount={products.length}
+          />
         </View>
 
-        {/* ── Search Bar ── */}
-        <TouchableOpacity
-          style={styles.searchBar}
-          activeOpacity={0.8}
-          onPress={() => router.push("/search")}
-        >
-          <SearchIcon size={18} color={COLORS.gray400} />
-          <Text style={styles.searchPlaceholder}>
-            {locale === "en" ? "Search products or paste a link" : "Raadi alaab ama Geli link"}
-          </Text>
-          <View style={styles.micIcon}>
-            <Mic size={16} color={COLORS.primary} />
-          </View>
-        </TouchableOpacity>
-        {/* ── Hero Banner Carousel ── */}
-        <HeroBannerCarousel />
+        {selectedCategory === "all" && <PopularPicks products={products} />}
 
         {/* ── Trending this week — real photos, one-tap add ── */}
         {showTrendingSection && (
           <View
             style={styles.section}
-            onLayout={(e) =>
-              onTrendingLayout(e.nativeEvent.layout.y, e.nativeEvent.layout.height)
-            }
+            onLayout={(e) => onTrendingLayout(e.nativeEvent.layout.y, e.nativeEvent.layout.height)}
           >
             <View style={styles.sectionHeader}>
               <View style={styles.sectionHeadingText}>
@@ -555,11 +505,7 @@ export default function HomeTab() {
             ) : (
               <EmptyState
                 compact
-                title={
-                  locale === "en"
-                    ? "Nothing is trending yet"
-                    : "Wali ma jiro alaab Trending ah"
-                }
+                title={locale === "en" ? "Nothing is trending yet" : "Wali ma jiro alaab Trending ah"}
                 subtitle={
                   locale === "en"
                     ? "Once customers start looking at products, the most-wanted items this week appear here."
@@ -570,66 +516,16 @@ export default function HomeTab() {
           </View>
         )}
 
-        {/* ── Marketplace Shortcuts ── */}
-        <View style={styles.section}>
-          <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>
-              {locale === "en" ? "Browse Marketplaces" : "Eeg Suuqyada"}
-            </Text>
-            <TouchableOpacity onPress={() => router.push("/(tabs)/markets")}>
-              <Text style={styles.seeAll}>{locale === "en" ? "View all" : "Eeg dhammaan"}</Text>
-            </TouchableOpacity>
-          </View>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.marketRow}
-          >
-            {MARKETPLACES.map((m) => (
-              <TouchableOpacity
-                key={m.id}
-                style={styles.marketCard}
-                activeOpacity={0.7}
-                onPress={() => {
-                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                  router.push({
-                    pathname: "/marketplace/[marketplace]",
-                    params: { marketplace: m.id },
-                  });
-                }}
-              >
-                <Image source={m.icon} style={styles.marketIconImg} contentFit="contain" cachePolicy="disk" recyclingKey={m.id} />
-                <Text style={styles.marketName}>{m.name}</Text>
-                <Text style={styles.marketDesc} numberOfLines={1}>
-                  {locale === "en" ? m.tagline_en : m.tagline_so}
-                </Text>
-              </TouchableOpacity>
-            ))}
-          </ScrollView>
-        </View>
-
-        {/* ── Category filter chips — the REAL categories, with counts ── */}
-        <View style={styles.section}>
-          <CategoryChips
-            categories={browse.categories}
-            selected={selectedCategory}
-            onSelect={setSelectedCategory}
-            totalCount={products.length}
-          />
-        </View>
-
         {/* ── Product Grid header (the grid itself is the list body) ── */}
-        <View style={styles.section}>
+        <View style={{ marginBottom: 4 }}>
           <View style={styles.sectionHeader}>
             {/* "Trending" belongs to the event-ranked row above; this grid is
                 the catalog itself, ordered by the sales the marketplace shows. */}
             <View style={styles.gridHeaderLeft}>
-              <Text style={styles.sectionTitle}>
-                {locale === "en" ? "Browse products" : "Eeg Alaabta"}
-              </Text>
+              <Text style={styles.sectionTitle}>{locale === "en" ? "Browse products" : "Eeg Alaabta"}</Text>
               <View style={styles.countPill}>
                 <Text style={styles.countPillText}>
-                  {loading ? "…" : `${catalogBySales.length} items`}
+                  {loading ? "…" : `${catalogBySales.length} ${locale === "en" ? "items" : "alaab"}`}
                 </Text>
               </View>
             </View>
@@ -642,6 +538,10 @@ export default function HomeTab() {
     ),
     [
       locale,
+      setLocale,
+      campaignVisible,
+      viewportWidth,
+      user?.city,
       notifCount,
       router,
       t,
@@ -653,10 +553,10 @@ export default function HomeTab() {
       onTrendingLayout,
       browse.categories,
       selectedCategory,
-      products.length,
+      products,
       catalogBySales.length,
       loading,
-    ]
+    ],
   );
 
   const renderItem = useCallback(
@@ -674,7 +574,7 @@ export default function HomeTab() {
         {item.length === 1 ? <View style={styles.gridOddSpacer} /> : null}
       </View>
     ),
-    [router]
+    [router],
   );
 
   const keyExtractor = useCallback((row: Product[]) => row[0]?.id ?? "row", []);
@@ -691,12 +591,12 @@ export default function HomeTab() {
         <FlatList
           style={styles.container}
           contentContainerStyle={{
-            paddingTop: insets.top + SPACING.lg,
+            paddingTop: insets.top,
             paddingBottom: 100,
           }}
           showsVerticalScrollIndicator={false}
           data={gridRows}
-          ListHeaderComponent={renderHeader}
+          ListHeaderComponent={renderHeader()}
           ListEmptyComponent={renderGridEmpty}
           ListFooterComponent={
             <View style={styles.section}>
@@ -729,49 +629,29 @@ export default function HomeTab() {
 
 // ─── Styles ──────────────────────────────────────────
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: COLORS.warmWhite,
-  },
-  // Header
-  header: {
+  container: { flex: 1, backgroundColor: COLORS.white },
+  masthead: { paddingTop: 10 },
+  header: { flexDirection: "row", alignItems: "center", paddingHorizontal: 16, gap: 8, marginBottom: 9 },
+  wordmark: { flex: 1, fontFamily: FONTS.bold, fontSize: 28, letterSpacing: -1.7, color: COLORS.black },
+  orange: { color: COLORS.primary },
+  language: {
+    height: 40,
+    minWidth: 54,
     flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    paddingHorizontal: SPACING.lg,
-    marginBottom: SPACING.lg,
-  },
-  headerLeft: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: SPACING.md,
-  },
-  headerLogo: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-  },
-  greeting: {
-    fontSize: 13,
-    fontFamily: FONTS.regular,
-    color: COLORS.textSecondary,
-    marginBottom: 1,
-  },
-  brandRow: { flexDirection: "row", alignItems: "baseline" },
-  brandChina: { fontSize: 22, fontFamily: FONTS.bold, color: COLORS.black, letterSpacing: -0.5 },
-  brandSuuq: { fontSize: 22, fontFamily: FONTS.bold, color: COLORS.primary, letterSpacing: -0.5 },
-  notifButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: COLORS.white,
     alignItems: "center",
     justifyContent: "center",
-    shadowColor: COLORS.black,
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.06,
-    shadowRadius: 4,
-    elevation: 2,
+    gap: 5,
+  },
+  langCode: { fontFamily: FONTS.bold, fontSize: 12, color: COLORS.black },
+  notifButton: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: COLORS.white,
+    borderWidth: 1,
+    borderColor: COLORS.border,
   },
   notifBadge: {
     position: "absolute",
@@ -793,60 +673,31 @@ const styles = StyleSheet.create({
   searchBar: {
     flexDirection: "row",
     alignItems: "center",
+    marginHorizontal: 16,
+    marginBottom: 14,
+    borderRadius: 18,
     backgroundColor: COLORS.white,
-    borderRadius: RADIUS.lg,
+    paddingRight: 5,
     borderWidth: 1,
-    borderColor: COLORS.border,
-    paddingHorizontal: SPACING.md,
-    height: 48,
-    marginHorizontal: SPACING.lg,
-    marginBottom: SPACING.xl,
+    borderColor: "#FFD5AF",
   },
-  searchPlaceholder: {
+  searchInput: {
     flex: 1,
-    marginLeft: SPACING.sm,
-    fontSize: 14,
-    fontFamily: FONTS.regular,
-    color: COLORS.gray400,
+    minHeight: 48,
+    flexDirection: "row",
+    gap: 9,
+    paddingHorizontal: 13,
+    alignItems: "center",
   },
-  micIcon: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: COLORS.softOrange,
+  searchPlaceholder: { flexShrink: 1, fontFamily: FONTS.regular, fontSize: 14, color: COLORS.textSecondary },
+  searchAction: {
+    height: 38,
+    width: 38,
+    borderRadius: 13,
     alignItems: "center",
     justifyContent: "center",
+    backgroundColor: COLORS.primary,
   },
-  // Hero Banner
-  heroWrap: {
-    marginHorizontal: SPACING.lg,
-    marginBottom: SPACING.xl,
-  },
-  heroSlide: {
-    height: 210,
-    borderRadius: 20,
-    overflow: "hidden",
-    position: "relative",
-  },
-  heroImg: { width: "100%", height: "100%", position: "absolute" },
-  heroGradient: {
-    position: "absolute",
-    left: 0, right: 0, bottom: 0,
-    height: 70,
-  },
-  heroOverlay: {
-    position: "absolute",
-    left: 0, right: 0, bottom: 0,
-    padding: SPACING.lg,
-    borderTopLeftRadius: 24,
-    borderBottomLeftRadius: RADIUS.xl,
-    borderBottomRightRadius: RADIUS.xl,
-  },
-  heroTitle: { fontSize: 20, fontFamily: FONTS.bold, color: "#fff", lineHeight: 25, marginBottom: 4, letterSpacing: -0.3 },
-  heroSub: { fontSize: 13, fontFamily: FONTS.semibold, color: "rgba(255,255,255,0.9)" },
-  heroDots: { flexDirection: "row", justifyContent: "center", marginTop: 10, gap: 6 },
-  heroDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: "rgba(255,90,10,0.25)" },
-  heroDotActive: { width: 20, backgroundColor: COLORS.primary },
   // Sections
   section: {
     marginBottom: SPACING.xl,
@@ -875,8 +726,10 @@ const styles = StyleSheet.create({
     color: COLORS.primaryDark,
   },
   sectionTitle: {
-    fontSize: 17,
-    fontFamily: FONTS.semibold,
+    fontSize: 19,
+    letterSpacing: -0.7,
+    flexShrink: 1,
+    fontFamily: FONTS.bold,
     color: COLORS.black,
   },
   sectionHeadingText: {
@@ -891,44 +744,28 @@ const styles = StyleSheet.create({
     lineHeight: 15,
   },
   seeAll: {
-    fontSize: 13,
-    fontFamily: FONTS.medium,
-    color: COLORS.primary,
+    fontSize: 12,
+    fontFamily: FONTS.semibold,
+    color: COLORS.primaryDark,
   },
   // Marketplace shortcuts — real icons
   marketRow: {
-    paddingHorizontal: SPACING.lg,
-    gap: SPACING.sm,
-  },
-  marketCard: {
-    width: 110,
-    backgroundColor: COLORS.white,
-    borderRadius: RADIUS.md,
-    padding: SPACING.md,
+    flexDirection: "row",
     alignItems: "center",
-    shadowColor: COLORS.black,
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.04,
-    shadowRadius: 3,
-    elevation: 1,
+    paddingVertical: 16,
+    marginHorizontal: 11,
+    borderBottomColor: COLORS.border,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    marginBottom: 18,
   },
-  marketIconImg: {
-    width: 56,
-    height: 56,
-    borderRadius: RADIUS.md,
-    marginBottom: SPACING.sm,
-  },
+  marketCard: { flex: 1, alignItems: "center", gap: 7 },
+  compactMarketName: { fontSize: 9.5, letterSpacing: -0.4 },
   marketName: {
-    fontSize: 13,
+    fontSize: 11,
+    maxWidth: "96%",
     fontFamily: FONTS.semibold,
     color: COLORS.black,
-    marginBottom: 2,
-  },
-  marketDesc: {
-    fontSize: 10,
-    fontFamily: FONTS.regular,
-    color: COLORS.textSecondary,
-    textAlign: "center",
+    letterSpacing: -0.35,
   },
   // Product grid rows (virtualised: two ProductCards per row)
   gridRow: {
@@ -936,7 +773,7 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     paddingHorizontal: SPACING.lg,
   },
-  gridOddSpacer: { width: "48%" },
+  gridOddSpacer: { width: "48.5%" },
   skeletonRow: {
     flexDirection: "row",
     justifyContent: "space-between",

@@ -1,25 +1,25 @@
-import React, { useEffect, useMemo } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   View,
   Text,
   ScrollView,
   TouchableOpacity,
   StyleSheet,
-  Linking,
-  Alert,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ArrowLeft, MessageCircle, Store } from "lucide-react-native";
-import { useRouter } from "expo-router";
+import { usePathname, useRouter } from "expo-router";
 import * as Haptics from "expo-haptics";
-import { COLORS, SPACING, RADIUS, FONTS, whatsappOrderLink } from "@/lib/theme";
+import { COLORS, SPACING, RADIUS, FONTS } from "@/lib/theme";
 import { useI18n } from "@/lib/i18n";
 import { useCartStore } from "@/store/cart";
 import { useAuthStore } from "@/store/auth";
 import CartItem from "@/components/cart/CartItem";
 import EmptyCart from "@/components/cart/EmptyCart";
-import { formatUSD } from "@/lib/utils";
-import { refreshFx } from "@/lib/exchange";
+import { refreshFx, useFx } from "@/lib/exchange";
+import { destination, type Destination, type FreightMode } from "@/lib/basketPricing";
+import { reviewBasket } from "@/lib/basketReview";
+import { BasketFigures, BasketReviewSheet, DeliveryPicker } from "@/components/cart/BasketReview";
 import type { Marketplace } from "@/types";
 import { moqOrderRules, describeMoq } from "@/lib/moqIngest";
 import { validateCartItem } from "@/lib/cartValidation";
@@ -63,10 +63,16 @@ function CartScreenContent() {
   const items = useCartStore((s) => s.items);
   const updateQuantity = useCartStore((s) => s.updateQuantity);
   const removeItem = useCartStore((s) => s.removeItem);
-  const getTotal = useCartStore((s) => s.getTotal);
   const getMarketplaceCount = useCartStore((s) => s.getMarketplaceCount);
-  const total = getTotal();
   const marketCount = getMarketplaceCount();
+  const tab = usePathname().endsWith("/basket");
+  const so = locale === "so";
+  const { cnyPerUsd } = useFx();
+  const [city, setCity] = useState<Destination>(() => destination(user?.city) ?? "Hargeisa");
+  const [mode, setMode] = useState<FreightMode>("air");
+  const [sharing, setSharing] = useState(false);
+  const review = useMemo(() => reviewBasket(items, cnyPerUsd, city, mode, locale),
+    [items, cnyPerUsd, city, mode, locale]);
 
   // Opening the cart precedes money decisions: pull the live rate
   // (non-blocking — a failure keeps the last good cached value).
@@ -82,7 +88,7 @@ function CartScreenContent() {
    */
   const lines = useMemo(
     () =>
-      items.map((item) => {
+      items.map((item, index) => {
         const { rules, resolution, structure } = moqOrderRules(
           item.product,
           item.product.moq_raw_text
@@ -113,7 +119,7 @@ function CartScreenContent() {
               : `Add ${next.minQty - item.quantity} more → ¥${next.priceCny.toFixed(2)}/pc`
           );
         }
-        return { item, check, notes };
+        return { item, check, notes, index };
       }),
     [items, locale]
   );
@@ -135,45 +141,30 @@ function CartScreenContent() {
     }));
   }, [items, lines]);
 
-  // Shipping estimate comment removed — no cost calc in cart
-
-  const handleWhatsAppOrder = async () => {
-    try {
-      const url = whatsappOrderLink();
-      const supported = await Linking.canOpenURL(url);
-      if (supported) {
-        await Linking.openURL(url);
-      } else {
-        Alert.alert(
-          locale === "en" ? "WhatsApp not available" : "WhatsApp lama helin",
-          locale === "en"
-            ? "Please install WhatsApp to use this feature."
-            : "Fadlan rakib WhatsApp si aad u isticmaasho sifarkan."
-        );
-      }
-    } catch {
-      Alert.alert(
-        locale === "en" ? "Error" : "Khalad",
-        locale === "en" ? "Unable to open WhatsApp." : "WhatsApp la furi waayay."
-      );
-    }
-  };
+  const canReview = items.length > 0 && !blockedLines && !review.invalidQuantity && review.basket.kind !== "short";
+  const canCheckout = canReview && review.basket.kind === "ready";
+  useEffect(() => {
+    if (!canReview) setSharing(false);
+  }, [canReview]);
 
   return (
     <SafeAreaView style={styles.container} edges={["top"]}>
       {/* Header */}
       <View style={styles.header}>
-        <TouchableOpacity
+        {!tab && <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel={so ? "Dib" : "Back"}
           style={styles.headerBtn}
           onPress={() => {
             Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-            router.back();
+            if (router.canGoBack()) router.back();
+            else router.replace("/(tabs)/home");
           }}
           activeOpacity={0.7}
         >
           <ArrowLeft size={22} color={COLORS.black} />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>{t("cart.title")}</Text>
+        </TouchableOpacity>}
+        <Text style={styles.headerTitle} accessibilityRole="header">{t("cart.title")}</Text>
         <View style={styles.countBadge}>
           <Text style={styles.countText}>
             {items.length} {t("cart.items")}
@@ -209,14 +200,14 @@ function CartScreenContent() {
                   <Text style={styles.groupName}>{MARKET_NAMES[mkt] || mkt}</Text>
                   <Text style={styles.groupCount}>{groupLines.length}</Text>
                 </View>
-                {groupLines.map(({ item, check, notes }) => (
+                {groupLines.map(({ item, check, notes, index }) => (
                   <CartItem
                     key={item.id}
-                    image={item.product.images?.[0] || ""}
-                    title={item.product.title_english}
-                    variant={Object.values(item.selected_options).join(", ") || (locale === "en" ? "Default" : "Caadi")}
+                    image={review.lines[index].image}
+                    title={review.lines[index].title}
+                    variant={review.lines[index].variant || (locale === "en" ? "Default" : "Caadi")}
                     quantity={item.quantity}
-                    price={formatUSD(item.price_usd_estimated)}
+                    price={review.lines[index].each}
                     warning={check.problems[0] ?? null}
                     fixLabel={
                       check.fixTo && check.fixTo !== item.quantity
@@ -250,6 +241,8 @@ function CartScreenContent() {
                 ))}
               </View>
             ))}
+            <DeliveryPicker review={review} onCity={setCity} onMode={setMode} />
+            <BasketFigures review={review} />
             <View style={styles.bottomSpacer} />
           </ScrollView>
 
@@ -265,30 +258,37 @@ function CartScreenContent() {
               </View>
             )}
 
-            <View style={styles.totalRow}>
-              <Text style={styles.totalLabel}>{t("cart.subtotal")}</Text>
-              <Text style={styles.totalPrice}>{formatUSD(total.subtotalUSD)}</Text>
-            </View>
-
-            <TouchableOpacity
-              style={styles.checkoutBtn}
-              onPress={() => {
-                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-                router.push("/cart/checkout");
-              }}
-              activeOpacity={0.8}
-            >
-              <Text style={styles.checkoutText}>{t("cart.checkout")}</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={styles.whatsappBtn}
-              onPress={handleWhatsAppOrder}
-              activeOpacity={0.8}
-            >
-              <MessageCircle size={18} color={COLORS.white} />
-              <Text style={styles.whatsappText}>{t("cart.whatsapp")}</Text>
-            </TouchableOpacity>
+            {review.invalidQuantity && (
+              <Text style={styles.reviewStripText}>{so ? "Hubi tirada alaabta." : "Check the quantities before continuing."}</Text>
+            )}
+            {canCheckout && (
+              <TouchableOpacity
+                accessibilityRole="button"
+                style={styles.checkoutBtn}
+                onPress={() => {
+                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                  router.push({ pathname: "/cart/checkout", params: { city, mode } });
+                }}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.checkoutText}>{t("cart.checkout")}</Text>
+              </TouchableOpacity>
+            )}
+            {canReview ? (
+              <TouchableOpacity style={styles.whatsappBtn} accessibilityRole="button"
+                onPress={() => setSharing(true)} activeOpacity={0.8}>
+                <MessageCircle size={19} color="#167347" />
+                <Text style={styles.whatsappText}>{review.quote
+                  ? so ? "WhatsApp ku codso qiime" : "Request a WhatsApp quote"
+                  : so ? "Hubi WhatsApp iyo PDF" : "Review WhatsApp & PDF"}</Text>
+              </TouchableOpacity>
+            ) : (
+              <TouchableOpacity accessibilityRole="button" style={styles.checkoutBtn}
+                onPress={() => router.push("/(tabs)/home")}>
+                <Text style={styles.checkoutText}>{so ? "Sii wad iibka" : "Continue shopping"}</Text>
+              </TouchableOpacity>
+            )}
+            {sharing && canReview && <BasketReviewSheet review={review} onClose={() => setSharing(false)} />}
           </View>
         </>
       )}
@@ -303,15 +303,15 @@ const styles = StyleSheet.create({
     alignItems: "center",
     paddingHorizontal: SPACING.lg,
     paddingVertical: SPACING.md,
-    backgroundColor: COLORS.white,
+    backgroundColor: COLORS.warmWhite,
     borderBottomWidth: 1,
     borderBottomColor: COLORS.border,
   },
   headerBtn: { width: 44, height: 44, justifyContent: "center", alignItems: "center" },
-  headerTitle: { flex: 1, fontSize: 18, fontFamily: FONTS.bold, color: COLORS.black, textAlign: "center" },
+  headerTitle: { flex: 1, fontSize: 26, fontFamily: FONTS.bold, color: COLORS.black, letterSpacing: -1 },
   countBadge: { backgroundColor: COLORS.softOrange, paddingHorizontal: SPACING.md, paddingVertical: 4, borderRadius: RADIUS.pill },
-  countText: { fontSize: 13, fontFamily: FONTS.semibold, color: COLORS.primary },
-  list: { padding: SPACING.lg },
+  countText: { fontSize: 13, fontFamily: FONTS.semibold, color: COLORS.black },
+  list: { padding: SPACING.lg, maxWidth: 700, width: "100%", alignSelf: "center" },
   multiStrip: {
     flexDirection: "row",
     alignItems: "center",
@@ -322,7 +322,7 @@ const styles = StyleSheet.create({
     paddingVertical: SPACING.sm,
     marginBottom: SPACING.md,
   },
-  multiText: { fontSize: 12, fontFamily: FONTS.semibold, color: COLORS.primaryDark, flex: 1 },
+  multiText: { fontSize: 12, fontFamily: FONTS.semibold, color: COLORS.black, flex: 1 },
   group: { marginBottom: SPACING.md },
   groupHeader: { flexDirection: "row", alignItems: "center", marginBottom: SPACING.sm, paddingHorizontal: SPACING.xs },
   groupDot: { width: 8, height: 8, borderRadius: 4, marginRight: SPACING.sm },
@@ -330,19 +330,16 @@ const styles = StyleSheet.create({
   groupCount: { fontSize: 12, fontFamily: FONTS.semibold, color: COLORS.textMuted },
   bottomSection: {
     padding: SPACING.lg,
-    paddingBottom: SPACING.xxl,
+    paddingBottom: SPACING.lg,
     backgroundColor: COLORS.white,
     borderTopWidth: 1,
     borderTopColor: COLORS.border,
-    shadowColor: COLORS.black,
+    shadowColor: "#743B0F",
     shadowOffset: { width: 0, height: -2 },
     shadowOpacity: 0.06,
     shadowRadius: 6,
     elevation: 6,
   },
-  totalRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: SPACING.md },
-  totalLabel: { fontSize: 16, fontFamily: FONTS.semibold, color: COLORS.black },
-  totalPrice: { fontSize: 22, fontFamily: FONTS.bold, color: COLORS.black },
   reviewStrip: {
     backgroundColor: COLORS.warningBg,
     borderRadius: RADIUS.md,
@@ -350,10 +347,10 @@ const styles = StyleSheet.create({
     paddingVertical: SPACING.sm,
     marginBottom: SPACING.sm,
   },
-  reviewStripText: { fontSize: 12, fontFamily: FONTS.semibold, color: COLORS.warning },
-  checkoutBtn: { height: 50, borderRadius: RADIUS.lg, backgroundColor: COLORS.primary, justifyContent: "center", alignItems: "center", marginBottom: SPACING.sm },
-  checkoutText: { fontSize: 16, fontFamily: FONTS.bold, color: COLORS.white },
-  whatsappBtn: { height: 48, borderRadius: RADIUS.lg, backgroundColor: COLORS.darkSurface, flexDirection: "row", justifyContent: "center", alignItems: "center", gap: SPACING.sm },
-  whatsappText: { fontSize: 15, fontFamily: FONTS.semibold, color: COLORS.white },
+  reviewStripText: { fontSize: 12, fontFamily: FONTS.semibold, color: COLORS.textSecondary },
+  checkoutBtn: { minHeight: 50, padding: 10, borderRadius: RADIUS.lg, backgroundColor: COLORS.primary, justifyContent: "center", alignItems: "center", marginBottom: SPACING.sm },
+  checkoutText: { fontSize: 16, fontFamily: FONTS.bold, color: COLORS.black, textAlign: "center" },
+  whatsappBtn: { minHeight: 48, padding: 10, borderRadius: RADIUS.lg, backgroundColor: "#ECF9F1", borderWidth: 1, borderColor: "#BFE7D1", flexDirection: "row", justifyContent: "center", alignItems: "center", gap: SPACING.sm },
+  whatsappText: { fontSize: 15, fontFamily: FONTS.semibold, color: "#167347", textAlign: "center", flexShrink: 1 },
   bottomSpacer: { height: 20 },
 });
