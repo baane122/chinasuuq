@@ -15,7 +15,7 @@ import { orderLabel, paidOrderTotal } from "@/lib/orderProgress";
 import * as Haptics from "expo-haptics";
 import { COLORS, SPACING, RADIUS, FONTS } from "@/lib/theme";
 import { useI18n } from "@/lib/i18n";
-import { getOrdersByUser } from "@/db/index";
+import { getOrdersByUser, getOrders, syncPendingOrders } from "@/db/index";
 import type { LocalOrder } from "@/db/index";
 import { useAuthStore } from "@/store/auth";
 import { OrderCardSkeleton } from "@/components/ui/SkeletonLoader";
@@ -88,6 +88,24 @@ function OrdersScreenContent() {
       );
       setOrders(sorted);
       setLoadError(null);
+      const owner = authUser?.id;
+      if (owner && data.some(o => !o.synced && !o.sync_issue && o.status !== "cancelled")) {
+        // The repository also triggers this flight. Single-flight avoids
+        // another submit; refresh the local state when reconciliation finishes.
+        void syncPendingOrders(owner).then(async () => {
+          if (useAuthStore.getState().user?.id !== owner) return;
+          const latest = await getOrders();
+          if (useAuthStore.getState().user?.id === owner) {
+            // A cache-write failure must not erase a previously readable
+            // remote order. Prefer reconciled rows by server/local id or ref.
+            setOrders(prev => {
+              const combined = [...latest, ...prev.filter(o => !latest.some(r =>
+                r.id === o.id || r.local_id === o.id || r.reference === o.reference))];
+              return combined.sort((a,b) => new Date(b.created_at).getTime()-new Date(a.created_at).getTime());
+            });
+          }
+        }).catch(() => {});
+      }
     } catch (e) {
       console.warn("[orders] load failed", e);
       setLoadError(e);
@@ -106,6 +124,7 @@ function OrdersScreenContent() {
   }, [loadOrders]);
 
   const activeOrders = orders.filter((o) => ACTIVE_STATUSES.includes(o.status));
+  const trackingOrders = activeOrders.filter(o => o.synced);
   const historyOrders = orders.filter((o) => HISTORY_STATUSES.includes(o.status));
   const deliveredCount = historyOrders.filter((o) => o.status === "delivered").length;
   const totalSpent = paidOrderTotal(orders);
@@ -116,7 +135,7 @@ function OrdersScreenContent() {
 
   const tabs: { id: TabId; label: string; count?: number }[] = [
     { id: "orders", label: l("Orders", "Dalabka"), count: orders.length || undefined },
-    { id: "tracking", label: l("Tracking", "Raadinta"), count: activeOrders.length || undefined },
+    { id: "tracking", label: l("Tracking", "Raadinta"), count: trackingOrders.length || undefined },
   ];
 
   return (
@@ -280,7 +299,7 @@ function OrdersScreenContent() {
                             {date} · {order.shipping_method === "air" ? `${l("Air", "Hawada")}` : `${l("Sea", "Badda")}`} · {itemCount}{" "}
                             {l("items", "alab")}
                           </Text>
-                          <Text style={styles.orderTotal}>${order.total_usd.toFixed(2)}</Text>
+                          <Text style={styles.orderTotal}>{!order.synced ? l("Est. ", "Qiyaas ") : ""}${order.total_usd.toFixed(2)}</Text>
                         </View>
                       </Pressable>
                     );
@@ -306,7 +325,7 @@ function OrdersScreenContent() {
                 <OrderCardSkeleton />
                 <OrderCardSkeleton />
               </>
-            ) : loadError && activeOrders.length === 0 ? (
+            ) : loadError && trackingOrders.length === 0 ? (
               <ErrorState
                 error={loadError}
                 body={l(
@@ -318,12 +337,12 @@ function OrdersScreenContent() {
             ) : !authUser ? (
               <SignInPrompt image={require("../../assets/hargeisa/screens-tracking.webp")} title={l("Sign in to track deliveries", "Soo gal si aad ula socoto rarka")}
                 detail={l("Follow your shipments from purchase to delivery.", "La soco halka uu marayo dalabkaagu.")} />
-            ) : activeOrders.length === 0 ? (
+            ) : trackingOrders.length === 0 ? (
               <EmptyState compact image={require("../../assets/hargeisa/screens-tracking.webp")} title={l("Nothing in transit", "Wax socda ma jiro")}
                 subtitle={l("Track active orders here as they ship.", "Dalabyada socda halkan kala soco.")}
                 actionLabel={l("View orders", "Eeg dalabyada")} onAction={() => setActiveTab("orders")} />
             ) : (
-              activeOrders.map((order, i) => (
+              trackingOrders.map((order, i) => (
                 <ActiveOrderCard key={order.id} order={order} index={i} />
               ))
             )}

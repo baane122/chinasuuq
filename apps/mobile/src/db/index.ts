@@ -204,6 +204,11 @@ export interface LocalOrder {
   created_at: string;
   updated_at: string;
   synced: boolean;
+  /** A definite server policy rejection is not a network failure. Keep the
+   * original selection locally and require the customer to review it. */
+  sync_issue?: "minimum_cart";
+  /** Original local receipt identity, retained on successful reconciliation. */
+  local_id?: string;
   /** Server-decided breakdown (submit_mobile_order echo / orders row).
    *  Absent on queued offline orders, which only carry the client preview. */
   subtotal_usd?: number;
@@ -343,6 +348,7 @@ export async function getOrderById(
           const cur = local[idx];
           local[idx] = {
             ...order,
+            local_id: cur.local_id ?? (cur.id.startsWith("local-") ? cur.id : undefined),
             items: itemsRes.error ? cur.items : order.items,
             recipient_name: order.recipient_name || cur.recipient_name,
             phone: order.phone || cur.phone,
@@ -366,7 +372,7 @@ export async function getOrderById(
   // Cache fallback: offline, guest, or row not visible under this policy.
   if ((await orderSession())?.user.id !== owner) return null;
   const all = await readOrders(owner);
-  const cached = all.find((o) => o.id === id || o.reference === id) || null;
+  const cached = all.find((o) => o.id === id || o.local_id === id || o.reference === id) || null;
   if (lookup) lookup.readFailed = couldNotAsk && !cached;
   return cached;
 }
@@ -459,7 +465,10 @@ export async function getOrdersByUser(userId: string): Promise<LocalOrder[]> {
   const refs = new Set(remote.map((r) => r.reference));
   if ((await orderSession())?.user.id !== userId) return [];
   const merge = (rows: LocalOrder[]) => [
-    ...remote, ...rows.filter((row) => !ids.has(row.id) && !refs.has(row.reference)),
+    ...remote.map(r => {
+      const previous = rows.find(o => o.id === r.id || o.reference === r.reference);
+      return { ...r, local_id: previous?.local_id ?? (previous?.id?.startsWith("local-") ? previous.id : undefined) };
+    }), ...rows.filter((row) => !ids.has(row.id) && !refs.has(row.reference)),
   ];
   const merged = remote.length === 0 ? await readOrders(userId) :
     await mutateOrders(userId, (orders) => {
@@ -471,21 +480,23 @@ export async function getOrdersByUser(userId: string): Promise<LocalOrder[]> {
       return merge(await readOrders(userId).catch(() => []));
     });
   if ((await orderSession())?.user.id !== userId) return [];
-  if (merged.some((order) => !order.synced && order.status !== "cancelled")) void syncPendingOrders(userId).catch(() => {});
+  if (merged.some((order) => !order.synced && !order.sync_issue && order.status !== "cancelled")) void syncPendingOrders(userId).catch(() => {});
   return merged;
 }
 
 /** Money the server decided for a submitted order. PostgREST numerics arrive
- *  as strings; anything NaN or ≤0 is treated as missing, never billed. */
+ *  as strings; invalid/negative values are missing, an explicit zero fee is real. */
 export interface ServerTotals {
   subtotal_usd?: number;
   service_fee_usd?: number;
   total_usd?: number;
+  reference?: string;
 }
 
-function serverMoney(v: unknown): number | undefined {
+function serverMoney(v: unknown, allowZero = false): number | undefined {
+  if (v == null || v === "") return undefined;
   const n = Number(v);
-  return Number.isFinite(n) && n > 0 ? n : undefined;
+  return Number.isFinite(n) && (allowZero ? n >= 0 : n > 0) ? n : undefined;
 }
 
 /** Read the submit_mobile_order money echo ({subtotal_usd, service_fee_usd,
@@ -494,11 +505,12 @@ function readServerTotals(data: unknown): ServerTotals {
   const d = (data ?? {}) as Record<string, unknown>;
   const totals: ServerTotals = {};
   const subtotal = serverMoney(d.subtotal_usd);
-  const fee = serverMoney(d.service_fee_usd);
+  const fee = serverMoney(d.service_fee_usd, true);
   const total = serverMoney(d.total_usd);
   if (subtotal !== undefined) totals.subtotal_usd = subtotal;
   if (fee !== undefined) totals.service_fee_usd = fee;
   if (total !== undefined) totals.total_usd = total;
+  if (typeof d.reference === "string" && d.reference) totals.reference = d.reference;
   return totals;
 }
 
@@ -508,6 +520,7 @@ function readServerTotals(data: unknown): ServerTotals {
 function applyServerTotals(order: LocalOrder, totals: ServerTotals): LocalOrder {
   return {
     ...order,
+    reference: totals.reference ?? order.reference,
     subtotal_usd: totals.subtotal_usd ?? order.subtotal_usd,
     service_fee_usd: totals.service_fee_usd ?? order.service_fee_usd,
     total_usd: totals.total_usd ?? order.total_usd,
@@ -552,7 +565,7 @@ function buildRpcItems(order: LocalOrder) {
  *  5% so the wire never claims the phone chose the fee. */
 async function submitMobileOrderRpc(
   order: LocalOrder, owner: string
-): Promise<{ id: string | null; error: string | null; totals: ServerTotals }> {
+): Promise<{ id: string | null; error: string | null; totals: ServerTotals; minimumRejected?: boolean }> {
   const session = await orderSession();
   if (!session || session.user.id !== owner) {
     return { id: null, error: "Order session changed", totals: {} };
@@ -574,7 +587,10 @@ async function submitMobileOrderRpc(
     RPC_DEADLINE_MS,
     "submit_mobile_order"
   );
-  if (error) return { id: null, error: error.message || "Could not place the order.", totals: {} };
+  if (error) return {
+    id: null, error: error.message || "Could not place the order.", totals: {},
+    minimumRejected: error.code === "22023" && error.message === "ChinaSuuq: minimum merchandise cart is $150 USD, excluding fees and shipping",
+  };
   const id = (data as any)?.id;
   if (!id || typeof id !== "string") return { id: null, error: "The server did not return an order id.", totals: {} };
   // The echo's money is the truth of what was billed; it may legitimately
@@ -627,6 +643,28 @@ export async function createOrder(
  * also carries a deadline (a stalled socket used to hang the whole queue
  * behind it), and the local writes are one mutation instead of one per order.
  */
+type ReconciledOrder = { id: string; reference: string; status: string; payment_status: string; totals: ServerTotals };
+
+/** A timeout does not prove the server rejected the order. Look up the same
+ * customer/reference first; a failed check is unknown, not permission to retry. */
+async function reconcilePendingReference(order: LocalOrder, owner: string): Promise<ReconciledOrder | null | undefined> {
+  const session = await orderSession();
+  if (!session || session.user.id !== owner || !order.reference) return undefined;
+  const { data, error } = await withDeadline(
+    supabase.from("orders").select("id, reference, status, payment_status, subtotal_usd, service_fee_usd, total_usd")
+      .eq("user_id", owner).eq("reference", order.reference).limit(1)
+      .setHeader("Authorization", `Bearer ${session.access_token}`),
+    RPC_DEADLINE_MS, "reconcile mobile order reference",
+  );
+  if (error || !Array.isArray(data)) return undefined;
+  cachedOnline = true;
+  cachedCheckedAt = Date.now();
+  if (!data.length) return null;
+  const row = data[0];
+  if (!row?.id || row.reference !== order.reference) return undefined;
+  return { id: row.id, reference: row.reference, status: row.status, payment_status: row.payment_status, totals: readServerTotals(row) };
+}
+
 const syncInFlight = new Map<string, Promise<number>>();
 
 export function syncPendingOrders(userId: string): Promise<number> {
@@ -636,25 +674,41 @@ export function syncPendingOrders(userId: string): Promise<number> {
     if (!userId || (await orderSession())?.user.id !== userId) return 0;
     // Finish any local cancellation that claimed the write queue first.
     await ordersWrite;
-    const pending = (await readOrders(userId)).filter((o) => !o.synced && o.status !== "cancelled");
+    const pending = (await readOrders(userId)).filter((o) => !o.synced && !o.sync_issue && o.status !== "cancelled");
     if (pending.length === 0) return 0;
-    const synced = new Map<string, { id: string; totals: ServerTotals }>();
+    const synced = new Map<string, { id: string; totals: ServerTotals; status?: string; payment_status?: string }>();
+    const review = new Set<string>();
     for (const order of pending) {
       try {
         // submitMobileOrderRpc already carries its own deadline, so one stalled
         // socket can no longer hold the rest of the queue behind it.
-        const { id, error, totals } = await submitMobileOrderRpc(order, userId);
+        const existing = await reconcilePendingReference(order, userId);
+        if (existing === undefined) continue;
+        if (existing) { synced.set(order.id, existing); continue; }
+        const { id, error, totals, minimumRejected } = await submitMobileOrderRpc(order, userId);
+        if (minimumRejected) {
+          // A previous attempt may have reached the server before the minimum
+          // went live. Check again before marking the draft unsent/terminal.
+          const accepted = await reconcilePendingReference(order, userId);
+          if (accepted) synced.set(order.id, accepted);
+          else if (accepted === null) review.add(order.id);
+          continue;
+        }
         if (!id || error) continue;
         synced.set(order.id, { id, totals });
       } catch (e) {
         logDbError("syncPendingOrders", e);
       }
     }
-    if (synced.size === 0) return 0;
+    if (synced.size === 0 && review.size === 0) return 0;
     await mutateOrders(userId, (orders) => {
       for (const row of orders) {
         const saved = synced.get(row.id);
-        if (saved) Object.assign(row, applyServerTotals({ ...row, id: saved.id, synced: true }, saved.totals));
+        if (saved && !row.synced) Object.assign(row, applyServerTotals({
+          ...row, local_id: row.local_id ?? row.id, id: saved.id, synced: true, sync_issue: undefined,
+          status: saved.status ?? row.status, payment_status: saved.payment_status ?? row.payment_status,
+        }, saved.totals));
+        else if (review.has(row.id) && !row.synced && row.status !== "cancelled") row.sync_issue = "minimum_cart";
       }
     });
     return synced.size;

@@ -60,7 +60,7 @@ function OrderSuccessScreenContent() {
       try {
         const all = await getOrders();
         if (cancelled) return;
-        const found = all.find((o) => o.id === params.id) ?? await getOrderById(params.id);
+        const found = all.find((o) => o.id === params.id || o.local_id === params.id) ?? await getOrderById(params.id);
         if (cancelled) return;
         if (found) setOrder(found);
         else setLookupFailed(true);
@@ -75,6 +75,7 @@ function OrderSuccessScreenContent() {
   }, [params.id]);
 
   const cancelled = order?.status === "cancelled";
+  const needsReview = order?.sync_issue === "minimum_cart" && !order.synced && !cancelled;
   const serverSubtotal = Number(order?.subtotal_usd) || 0;
   const serverFee = Number(order?.service_fee_usd) || 0;
   /** The fee's share is read OFF the two server-stamped amounts shown next to it,
@@ -156,7 +157,7 @@ function OrderSuccessScreenContent() {
             ) : null}
             <View style={styles.detailRow}>
               <Text style={styles.detailLabel}>
-                {locale === "en" ? "Total" : "Wadarta"}
+                {needsReview ? (locale === "en" ? "Saved estimate" : "Qiyaastii kaydsanayd") : (locale === "en" ? "Total" : "Wadarta")}
               </Text>
               <Text style={[styles.detailValue, styles.total]}>
                 {/* For a stored order createOrder replaced this preview with
@@ -204,12 +205,14 @@ function OrderSuccessScreenContent() {
         {order && !order.synced && !cancelled ? (
           <View style={styles.queuedCard}>
             <Text style={styles.queuedTitle}>
-              {locale === "en" ? "Saved on this device" : "Waxaa lagu kaydiyay qalabkan"}
+              {needsReview ? (locale === "en" ? "Review cart" : "Hubi dambiisha") : (locale === "en" ? "Saved on this device" : "Waxaa lagu kaydiyay qalabkan")}
             </Text>
             <Text style={styles.queuedText}>
-              {locale === "en"
-                ? "Your order has not reached us yet. Stay signed in and open My Orders when you are online to send it. Signing out clears unsent orders."
-                : "Weli ma aanan helin dalabkaaga. Markaad internet hesho fur Dalabyadayda si aad u dirto. Haddii aad ka baxdo akoonka, dalabka aan la dirin wuu tirmayaa."}
+              {needsReview
+                ? (locale === "en" ? "Your saved cart is below the $150 merchandise minimum. It was not sent and will not retry automatically. Review your saved selections; no payment is due." : "Dambiisha kaydsan waxay ka yar tahay $150. Lama dirin, si toos ahna looma diri doono. Hubi alaabtii aad dooratay; lacag lagama rabo.")
+                : (locale === "en"
+                  ? "Your order has not reached us yet. Stay signed in and open My Orders when you are online to send it. Signing out clears unsent orders."
+                  : "Weli ma aanan helin dalabkaaga. Markaad internet hesho fur Dalabyadayda si aad u dirto. Haddii aad ka baxdo akoonka, dalabka aan la dirin wuu tirmayaa.")}
             </Text>
           </View>
         ) : null}
@@ -277,7 +280,7 @@ function OrderSuccessScreenContent() {
             }}
           >
             <Text style={styles.primaryText}>
-              {order ? (locale === "so" ? "Eeg dalabka" : "View order")
+              {needsReview ? (locale === "so" ? "Hubi dambiisha" : "Review cart") : order ? (locale === "so" ? "Eeg dalabka" : "View order")
                 : (locale === "so" ? "Dalabyadayda" : "My orders")}
             </Text>
             <ArrowRight size={18} color={COLORS.black} />
@@ -300,7 +303,7 @@ function OrderSuccessScreenContent() {
             onPress={() => {
               // openURL rejects when WhatsApp is absent — show the number so
               // the customer can still reach support instead of ignoring it.
-              Linking.openURL(whatsappOrderLink(`Order ${order?.reference || ""}`)).catch(() => {
+              Linking.openURL(whatsappOrderLink(`${order?.synced ? "Order" : "Unsent saved cart"} ${order?.reference || ""}`)).catch(() => {
                 Alert.alert(
                   locale === "en" ? "WhatsApp is not available." : "WhatsApp lama heli karo.",
                   locale === "en"

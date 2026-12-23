@@ -365,33 +365,21 @@ jobs:
         with:
           node-version: "22"
 
+      - name: Install lockfile-pinned TypeScript parser
+        run: npm ci --ignore-scripts
+
       - name: Parse every function source (hard gate)
-        # Nothing in CI used to look at apps/web/supabase/functions at all, so a
-        # syntax error introduced into an edge function shipped straight to the
-        # runtime. Node's type-stripping parser validates the whole tree with no
-        # install step and no network: exit 1 on broken syntax, 0 on clean.
-        run: |
-          fail=0
-          count=0
-          for f in apps/web/supabase/functions/*/*.ts apps/web/supabase/functions/*.ts; do
-            [ -f "$f" ] || continue
-            count=$((count + 1))
-            node --experimental-strip-types --check "$f" || { echo "PARSE FAIL: $f"; fail=1; }
-          done
-          [ "$count" -ge 10 ] || { echo "expected >=10 function sources, saw $count"; exit 1; }
-          [ "$fail" -eq 0 ] && echo "Edge functions parse OK ($count files)"
-          exit $fail
+        # Node 22 --check does not support the TS syntax gate required here.
+        # The pinned TS parser checks all entry points and shared files recursively.
+        run: node scripts/verify-edge-syntax.mjs
 
       - name: Deno typecheck (informational)
-        # Real type errors exist here already (~11 at 2026-10-14), all of them
-        # jsr supabase-js generic-inference noise from duck-typed helpers, plus
-        # one over-narrow literal in product-enrich. Pinned non-blocking so the
-        # job reports drift instead of red-lighting CI on pre-existing debt.
-        # Re-read the count before ever promoting this to a hard gate.
+        # Type-level dependency drift is reported separately, not called a syntax failure.
         continue-on-error: true
         run: |
-          curl -fsSL https://deno.land/install.sh | DENO_INSTALL=/tmp/deno sh -s -- -y >/dev/null 2>&1 || true
-          /tmp/deno/bin/deno check apps/web/supabase/functions/*/index.ts 2>&1 | tail -30 || true
+          set -o pipefail
+          curl -fsSL https://deno.land/install.sh | DENO_INSTALL=/tmp/deno sh -s -- -y
+          /tmp/deno/bin/deno check apps/web/supabase/functions/*/index.ts 2>&1 | tail -80
 
   guard:
     name: Repo hygiene guard

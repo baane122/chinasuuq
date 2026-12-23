@@ -96,6 +96,7 @@
     ],
     "auth_context": [],
     "can_manage_marketplace_accounts": [],
+    "can_manage_order_profit": [],
     "claim_device_session": [
       "p_device_id",
       "p_device_name",
@@ -230,6 +231,7 @@
     "moq_review_queue",
     "notifications",
     "order_items",
+    "order_profit_costs",
     "order_tracking_public",
     "orders",
     "payment_attempts",

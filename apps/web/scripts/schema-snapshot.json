@@ -545,6 +545,16 @@
     "variant",
     "variant_name"
   ],
+  "order_profit_costs": [
+    "credits_usd",
+    "logistics_usd",
+    "operations_usd",
+    "order_id",
+    "payment_usd",
+    "supplier_usd",
+    "updated_at",
+    "updated_by"
+  ],
   "order_tracking_public": [
     "created_at",
     "destination_city",

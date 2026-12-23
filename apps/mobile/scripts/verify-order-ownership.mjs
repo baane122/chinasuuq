@@ -13,6 +13,12 @@ let offline = true;
 let diskFull = false;
 const storage = new Map([["chinasuuq-local-orders", JSON.stringify([{ id: "unowned", synced: false }])]]);
 const writes = [];
+const accepted = new Map();
+const definiteMinimum = new Set();
+const uncertain = new Set();
+const failedLookup = new Set();
+const lookups = [];
+const minimumError = {code:"22023",message:"ChinaSuuq: minimum merchandise cart is $150 USD, excluding fees and shipping"};
 const phone = {
   getItem: async (key) => storage.get(key) ?? null,
   setItem: async (key, value) => {
@@ -26,11 +32,27 @@ const supabase = {
   auth: {
     getSession: async () => ({ data: { session: owner ? { user: { id: owner }, access_token: "test-" + owner } : null } }),
   },
+  from: (name) => {
+    assert.equal(name,"orders");
+    const filters={};
+    const chain={
+      select:()=>chain, eq:(k,v)=>{filters[k]=v;return chain;},limit:()=>chain,
+      setHeader:async (k,v)=>{
+        assert.equal(k,"Authorization"); assert.equal(v,"Bearer test-"+owner);
+        assert.equal(filters.user_id,owner);lookups.push(filters.reference);
+        return failedLookup.has(filters.reference) ? {data:null,error:{message:"timeout"}}
+          : {data:accepted.has(filters.reference)?[accepted.get(filters.reference)]:[],error:null};
+      },
+    };
+    return chain;
+  },
   rpc: (name, params) => ({
     setHeader: async (key, value) => {
       assert.equal(name, "submit_mobile_order");
       assert.equal(key, "Authorization");
       writes.push([value, params.p_reference]);
+      if(definiteMinimum.has(params.p_reference)) return {data:null,error:minimumError};
+      if(uncertain.has(params.p_reference)) throw new Error("Transport timeout");
       return { data: { id: "server-" + params.p_reference, total_usd: "19.30" }, error: null };
     },
   }),
@@ -107,6 +129,43 @@ assert.equal(row.id, "server-first");
 assert.equal(row.total_usd, 19.3);
 assert.equal(row.synced, true);
 console.log("  ok   storage failures preserve existing orders and concurrent sync sends once");
+
+// Reconnected old drafts: definite minimum rejects stop; unknown transport or
+// unknown read stays retryable; an accepted reference keeps ORIGINAL money.
+const mkDraft=(id,reference,price)=>({...draft,id,reference,status:"pending",synced:false,items:[{id:"item",product_name:"Saved goods",quantity:1,price_usd:price}],total_usd:price});
+const queuedRows=[mkDraft("local-min","minimum",149.99),mkDraft("local-fx","fxchanged",150),mkDraft("local-unknown","uncertain",200),mkDraft("local-old","accepted",91),mkDraft("local-look","lookupfailed",170)];
+definiteMinimum.add("minimum"); definiteMinimum.add("fxchanged");
+uncertain.add("uncertain");failedLookup.add("lookupfailed");
+accepted.set("accepted",{id:"server-original",reference:"accepted",status:"confirmed",payment_status:"confirmed",subtotal_usd:"91.00",service_fee_usd:"4.55",total_usd:"95.55"});
+storage.set(cacheKey,JSON.stringify(queuedRows));
+assert.equal(await db.syncPendingOrders("a"),1);
+let saved=await db.getOrders();
+assert.equal(saved.find(o=>o.reference==="minimum").sync_issue,"minimum_cart");
+assert.equal(saved.find(o=>o.reference==="minimum").items[0].price_usd,149.99);
+assert.equal(saved.find(o=>o.reference==="fxchanged").sync_issue,"minimum_cart");
+assert.equal(saved.find(o=>o.reference==="uncertain").sync_issue,undefined);
+assert.equal(saved.find(o=>o.reference==="lookupfailed").sync_issue,undefined);
+assert.equal(saved.find(o=>o.reference==="accepted").id,"server-original");
+assert.equal(saved.find(o=>o.reference==="accepted").total_usd,95.55);
+assert.equal(saved.find(o=>o.reference==="accepted").subtotal_usd,91);
+assert.equal(saved.find(o=>o.reference==="accepted").payment_status,"confirmed");
+assert.equal(saved.find(o=>o.reference==="accepted").local_id,"local-old");
+assert.equal(writes.some(([,ref])=>ref==="accepted"||ref==="lookupfailed"),false);
+const before=writes.length;
+assert.equal(await db.syncPendingOrders("a"),0);
+assert.deepEqual(writes.slice(before),[["Bearer test-a","uncertain"]]);
+uncertain.delete("uncertain");failedLookup.delete("lookupfailed");
+assert.equal(await db.syncPendingOrders("a"),2);
+saved=await db.getOrders();
+assert.equal(saved.find(o=>o.reference==="minimum").sync_issue,"minimum_cart");
+assert.equal(saved.find(o=>o.reference==="uncertain").synced,true);
+const progress = await import("../src/lib/orderProgress.ts");
+const blocked = saved.find(o=>o.reference==="minimum");
+assert.equal(progress.orderLabel(blocked,false),"Review cart");
+assert.equal(progress.orderLabel(blocked,true),"Hubi dambiisha");
+assert.deepEqual(progress.buildOrderProgress(blocked,false).events,[{status:"Review cart",done:false}]);
+assert.equal(progress.paidOrderTotal([blocked]),0);
+console.log("  ok   definite minimum failures retain selections, stop retries; exact prior references reconcile without repricing; uncertain responses retry");
 
 diskFull = true;
 const placed = await db.createOrder({ ...draft, reference: "third" }, "a");

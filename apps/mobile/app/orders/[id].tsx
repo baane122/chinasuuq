@@ -207,7 +207,7 @@ function OrderDetailScreenContent() {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     if (!order) return;
     const url = whatsappOrderLink(
-      `Question about order ${order.reference}`
+      order.synced ? `Question about order ${order.reference}` : `Question about an unsent saved cart ${order.reference}`
     );
     Linking.openURL(url).catch(() => {
       Alert.alert(tt("Error", "Khalad"), tt("Could not open WhatsApp.", "WhatsApp lama furi karo."));
@@ -332,6 +332,7 @@ function OrderDetailScreenContent() {
     );
   }
 
+  const needsReview = !order.synced && order.sync_issue === "minimum_cart" && order.status !== "cancelled";
   const itemCount = order.items.reduce((sum, i) => sum + i.quantity, 0);
   const { events: timeline, current: statusLabel } = buildOrderProgress(order, so);
 
@@ -347,6 +348,13 @@ function OrderDetailScreenContent() {
       </View>
 
       <ScrollView style={styles.content} showsVerticalScrollIndicator={false}>
+        {needsReview && <View style={styles.section}>
+          <Text style={styles.sectionTitle}>{tt("Review cart", "Hubi dambiisha")}</Text>
+          <Text style={styles.notFoundText}>{tt("This saved cart was not submitted because merchandise was below $150 after server pricing. Your selections are kept below. Reopen the products at current prices and add enough goods before placing a new order. No payment is requested.", "Dambiishan lama dirin sababtoo ah qiimaha alaabtu wuxuu ka hooseeyay $150. Alaabtii aad dooratay hoos ayay ku kaydsan tahay. Dib u fur alaabta qiimaha hadda jira oo ku dar alaab ku filan ka hor dalab cusub. Lacag laguma weydiin.")}</Text>
+          <Pressable style={styles.primaryButtonSM} onPress={() => router.push("/cart")}>
+            <Text style={styles.primaryButtonTextSmall}>{tt("Open current basket", "Fur dambiisha hadda")}</Text>
+          </Pressable>
+        </View>}
         {/* Status Timeline */}
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>{tt("Order Status", "Xaaladda dalabka")}</Text>
@@ -366,6 +374,9 @@ function OrderDetailScreenContent() {
                   {item.product_name}
                 </Text>
                 <Text style={styles.itemQty}>{tt("Qty", "Tirada")} {item.quantity}{item.variant ? " · " + item.variant : ""}</Text>
+                {needsReview && <Pressable accessibilityRole="button" onPress={() => router.push({ pathname:"/search", params:{q:item.product_name} })}>
+                  <Text style={{color:COLORS.primary,fontFamily:FONTS.semibold,marginTop:5}}>{tt("Find item again","Mar kale raadi")}</Text>
+                </Pressable>}
               </View>
               <Text style={styles.itemPrice}>${(item.price_usd * item.quantity).toFixed(2)}</Text>
             </View>
@@ -374,7 +385,7 @@ function OrderDetailScreenContent() {
 
         {/* Payment Summary */}
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>{tt("Payment Summary", "Soo koobidda lacagta")}</Text>
+          <Text style={styles.sectionTitle}>{needsReview ? tt("Saved estimate • not payable", "Qiyaastii kaydsanayd • lama bixinayo") : tt("Payment Summary", "Soo koobidda lacagta")}</Text>
           <View style={styles.summaryCard}>
             {order.items.map((item) => (
               <View key={item.id} style={styles.summaryRow}>
@@ -462,7 +473,7 @@ function OrderDetailScreenContent() {
 
         {/* Action Buttons */}
         <View style={styles.actions}>
-          <Pressable
+          {order.synced && <Pressable
             style={({ pressed }) => [
               styles.primaryButton,
               pressed && styles.primaryButtonPressed,
@@ -471,7 +482,7 @@ function OrderDetailScreenContent() {
           >
             <Truck size={18} color={COLORS.white} />
             <Text style={styles.primaryButtonText}>{tt("Track Shipment", "La soco rarka")}</Text>
-          </Pressable>
+          </Pressable>}
 
           {/* Owner-or-staff only: reaching this render already passed the
               ownership gate above, `!locked` keeps that explicit. */}
