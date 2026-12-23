@@ -5,7 +5,7 @@ import { MarketStrip } from "@/components/home/MarketStrip";
 import { useRouter } from "expo-router";
 import { useI18n } from "@/lib/i18n";
 
-const EMPTY_IMG = require("../../../assets/icons/cart.webp");
+const EMPTY_IMG = require("../../../assets/hargeisa/screens-empty_cart.webp");
 
 export default function EmptyCart() {
   const router = useRouter();

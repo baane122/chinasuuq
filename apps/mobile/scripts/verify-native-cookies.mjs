@@ -2,7 +2,7 @@
 /**
  * Regression guard for the Expo Go / iOS cookie crash.
  *
- * THE BUG: apps/mobile/app/marketplace/[marketplace].tsx did a dynamic
+ * THE BUG: apps/mobile/src/components/staff/StaffMarketplaceBrowser.tsx did a dynamic
  * `import("@react-native-cookies/cookies")`. That package throws inside its own
  * top-level code:
  *
@@ -114,7 +114,7 @@ if (/if\s*\(\s*Platform\.OS\s*!==\s*["']android["']\s*\)\s*\{?\s*(cached\s*=\s*n
 }
 
 // ---- 4. the screen must not offer a button it cannot honour -------------
-const screen = readFileSync(join(APP, "marketplace", "[marketplace].tsx"), "utf8");
+const screen = readFileSync(join(ROOT, "src/components/staff/StaffMarketplaceBrowser.tsx"), "utf8");
 if (screen.includes("nativeCookiesLikelyAvailable()")) {
   ok("sync button is only rendered where native cookies exist");
 } else {

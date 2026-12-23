@@ -1,0 +1,13 @@
+{
+  "name": "chinasuuq-private-search",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "engines": {"node": ">=24"},
+  "scripts": {
+    "start": "node marketplace-server.mjs",
+    "status": "node marketplace-config.mjs",
+    "test": "node --test *.test.mjs"
+  },
+  "dependencies": { "sharp": "0.35.6" }
+}

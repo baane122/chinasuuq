@@ -7,14 +7,20 @@ import {
   StyleSheet,
   Text,
   TouchableOpacity,
+  useWindowDimensions,
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { BrandSignature } from "@/components/ui/BrandSignature";
+import { Image } from "expo-image";
+import { LinearGradient } from "expo-linear-gradient";
 import { AlertCircle, ArrowLeft, ShieldCheck } from "lucide-react-native";
 import { COLORS, FONTS, RADIUS, SPACING } from "@/lib/theme";
 import { ErrorBoundary } from "@/components/ui/ErrorBoundary";
-import { SpringIn } from "@/components/auth/AuthMotion";
+import { SpringIn, SpringPop } from "@/components/auth/AuthMotion";
+
+import { BrandSignature } from "@/components/ui/BrandSignature";
+
+const SHOPPING_ART = require("../../../assets/hargeisa/orbit.webp");
 
 interface AuthScreenProps {
   children: ReactNode;
@@ -27,12 +33,7 @@ interface AuthScreenProps {
   footer?: ReactNode;
 }
 
-/**
- * Keyboard handling: the Android manifest declares `adjustResize`, so the
- * system already shrinks the window under the keyboard. Adding KeyboardAvoidingView
- * behaviour on Android ("height") subtracts the keyboard a second time and is
- * the squeeze this shell explicitly avoids — only iOS needs JS padding.
- */
+/** Android uses adjustResize. Only iOS needs keyboard padding here. */
 export function AuthScreen({
   children,
   tagline,
@@ -40,36 +41,76 @@ export function AuthScreen({
   headerLeft,
   footer,
 }: AuthScreenProps) {
+  const { width, fontScale } = useWindowDimensions();
+  const compact = width < 360;
+  const wide = showBrand && width >= 920 && fontScale < 1.4;
+  const stackBrand = wide || fontScale > 1.22;
+  const artSize = wide ? Math.min(width * 0.29, 330) : Math.min(width * 0.385, 176);
+
   return (
     <ErrorBoundary>
-      <SafeAreaView style={styles.outer} edges={["top", "bottom"]}>
-        <KeyboardAvoidingView
-          behavior={Platform.OS === "ios" ? "padding" : undefined}
-          style={styles.keyboardView}
-        >
-          <ScrollView
-            style={styles.scroll}
-            contentContainerStyle={styles.scrollContent}
-            keyboardShouldPersistTaps="handled"
-            showsVerticalScrollIndicator={false}
+      <LinearGradient
+        colors={["#FFE6CC", "#FFF4E9", COLORS.warmWhite]}
+        locations={[0, 0.38, 0.8]}
+        style={styles.outer}
+      >
+        <SafeAreaView style={styles.safeArea}>
+          <KeyboardAvoidingView
+            behavior={Platform.OS === "ios" ? "padding" : undefined}
+            style={styles.keyboardView}
           >
-            {headerLeft ? <View style={styles.headerRow}>{headerLeft}</View> : null}
+            <ScrollView
+              style={styles.scroll}
+              contentContainerStyle={[styles.scrollContent, compact && styles.compactContent]}
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+            >
+              {headerLeft ? (
+                <View style={[styles.headerRow, wide && styles.wide]}>{headerLeft}</View>
+              ) : null}
+              <View style={[styles.layout, wide && styles.wide]}>
+                {showBrand ? (
+                  <View style={[
+                    styles.brandSection,
+                    stackBrand && styles.brandStack,
+                    wide && styles.brandWide,
+                  ]}>
+                    <SpringIn fromY={10} style={stackBrand ? styles.centerCopy : styles.brandCopy}>
+                      <View style={[styles.badge, stackBrand && { alignSelf: "center" }]}><BrandSignature /></View>
+                      {tagline ? (
+                        <Text style={[
+                          styles.brandTagline,
+                          stackBrand && styles.centerTagline,
+                          wide && styles.wideTagline,
+                        ]}>{tagline}</Text>
+                      ) : null}
+                    </SpringIn>
+                    <SpringPop delay={40}>
+                      <Image
+                        source={SHOPPING_ART}
+                        accessible={false}
+                        contentFit="contain"
+                        style={{ width: artSize, height: artSize }}
+                      />
+                    </SpringPop>
+                  </View>
+                ) : null}
 
-            {showBrand ? (
-              <SpringIn delay={0} fromY={14} style={styles.brandSection}>
-                <BrandSignature />
-                {tagline ? <Text style={styles.brandTagline}>{tagline}</Text> : null}
-              </SpringIn>
-            ) : null}
-
-            <SpringIn delay={90} fromY={18} style={styles.cardWrap}>
-              <View style={styles.card}>{children}</View>
-            </SpringIn>
-
-            {footer ? <SpringIn delay={180} fromY={14} style={styles.footerWrap}>{footer}</SpringIn> : null}
-          </ScrollView>
-        </KeyboardAvoidingView>
-      </SafeAreaView>
+                <View style={[styles.formColumn, wide && styles.formWide]}>
+                  <SpringIn delay={showBrand ? 65 : 0} fromY={14} style={styles.cardWrap}>
+                    <View style={[styles.card, compact && styles.compactCard]}>{children}</View>
+                  </SpringIn>
+                  {footer ? (
+                    <SpringIn delay={130} fromY={8} style={styles.footerWrap}>
+                      {footer}
+                    </SpringIn>
+                  ) : null}
+                </View>
+              </View>
+            </ScrollView>
+          </KeyboardAvoidingView>
+        </SafeAreaView>
+      </LinearGradient>
     </ErrorBoundary>
   );
 }
@@ -92,7 +133,7 @@ export function AuthHeading({ title, subtitle }: AuthHeadingProps) {
 /** Screen-level error (failed request). Field-level errors live in AuthField. */
 export function AuthErrorBanner({ message }: { message: string }) {
   return (
-    <View style={styles.errorBanner} accessibilityRole="alert">
+    <View style={styles.errorBanner} accessibilityRole="alert" accessibilityLiveRegion="polite">
       <AlertCircle size={16} color={COLORS.error} style={styles.errorBannerIcon} />
       <Text style={styles.errorBannerText}>{message}</Text>
     </View>
@@ -103,7 +144,7 @@ export function AuthErrorBanner({ message }: { message: string }) {
 export function AuthTrustFooter({ text }: { text: string }) {
   return (
     <View style={styles.trustFooter}>
-      <ShieldCheck size={14} color={COLORS.textMuted} />
+      <ShieldCheck size={16} color="#76685C" />
       <Text style={styles.trustText}>{text}</Text>
     </View>
   );
@@ -114,7 +155,7 @@ interface AuthBackButtonProps {
   onPress: () => void;
 }
 
-/** Icon-only back button with a real 44px hit area and an a11y label. */
+/** Keep the icon and translated label in a single touch target. */
 export function AuthBackButton({ label, onPress }: AuthBackButtonProps) {
   return (
     <TouchableOpacity
@@ -168,6 +209,9 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: COLORS.warmWhite,
   },
+  safeArea: {
+    flex: 1,
+  },
   keyboardView: {
     flex: 1,
   },
@@ -176,9 +220,27 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     flexGrow: 1,
+    justifyContent: "center",
     paddingHorizontal: SPACING.lg,
-    paddingTop: SPACING.lg,
-    paddingBottom: SPACING.xxxl,
+    paddingTop: SPACING.md,
+    paddingBottom: SPACING.xxl,
+  },
+  compactContent: {
+    paddingHorizontal: SPACING.md,
+    paddingTop: SPACING.sm,
+    paddingBottom: SPACING.lg,
+  },
+  layout: {
+    width: "100%",
+    maxWidth: 460,
+    alignSelf: "center",
+  },
+  wide: {
+    maxWidth: 1020,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 40,
   },
   headerRow: {
     width: "100%",
@@ -213,60 +275,97 @@ const styles = StyleSheet.create({
   backLabel: {
     fontSize: 15,
     fontFamily: FONTS.medium,
-    color: COLORS.textSecondary,
+    color: "#6D655E",
   },
 
-  // Brand
   brandSection: {
+    flexDirection: "row",
     alignItems: "center",
-    marginBottom: SPACING.xl,
-    marginTop: SPACING.md,
+    justifyContent: "space-between",
+    paddingHorizontal: SPACING.xs,
+    marginBottom: SPACING.md,
   },
+  brandStack: {
+    flexDirection: "column-reverse",
+    justifyContent: "center",
+    gap: SPACING.sm,
+    marginBottom: SPACING.xl,
+  },
+  brandWide: {
+    flex: 1,
+    marginBottom: 0,
+    gap: SPACING.lg,
+  },
+  brandCopy: {
+    flex: 1,
+    paddingLeft: SPACING.sm,
+  },
+  centerCopy: {
+    alignItems: "center",
+  },
+  badge: { alignSelf: "flex-start", paddingHorizontal: 8, backgroundColor: COLORS.white, borderRadius: RADIUS.xl },
   brandTagline: {
     fontSize: 14,
-    fontFamily: FONTS.regular,
-    color: COLORS.textSecondary,
-    marginTop: SPACING.xs,
-    textAlign: "center",
+    fontFamily: FONTS.medium,
+    color: "#60584F",
+    marginTop: SPACING.sm,
     lineHeight: 20,
+    maxWidth: 220,
   },
-
+  centerTagline: {
+    textAlign: "center",
+    maxWidth: 380,
+  },
+  wideTagline: {
+    fontSize: 17,
+    lineHeight: 25,
+  },
+  formColumn: {
+    width: "100%",
+  },
+  formWide: {
+    width: "49%",
+    maxWidth: 460,
+  },
   cardWrap: {
     width: "100%",
-    alignSelf: "center",
   },
-
-  // Card — the only focus surface on every auth screen.
   card: {
     width: "100%",
-    maxWidth: 460,
-    alignSelf: "center",
     backgroundColor: COLORS.white,
-    borderRadius: RADIUS.xl,
-    padding: SPACING.lg,
+    borderRadius: 28,
+    paddingHorizontal: SPACING.xl,
+    paddingTop: SPACING.xxl,
+    paddingBottom: SPACING.lg,
     borderWidth: 1,
-    borderColor: COLORS.border,
-    shadowColor: COLORS.black,
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.035,
-    shadowRadius: 14,
-    elevation: 2,
+    borderColor: "#F5E8DC",
+    shadowColor: "#8C4E1D",
+    shadowOffset: { width: 0, height: 9 },
+    shadowOpacity: 0.08,
+    shadowRadius: 24,
+    elevation: 3,
+  },
+  compactCard: {
+    paddingHorizontal: SPACING.lg,
+    paddingTop: SPACING.xl,
+    paddingBottom: SPACING.md,
+    borderRadius: RADIUS.xxl,
   },
 
   headingWrap: {
     marginBottom: SPACING.xl,
   },
   headingTitle: {
-    fontSize: 24,
+    fontSize: 26,
     fontFamily: FONTS.bold,
     color: COLORS.black,
     marginBottom: SPACING.xs,
-    letterSpacing: -0.4,
+    letterSpacing: -1.05,
   },
   headingSubtitle: {
     fontSize: 14,
     fontFamily: FONTS.regular,
-    color: COLORS.textSecondary,
+    color: "#6D655E",
     lineHeight: 20,
   },
 
@@ -302,14 +401,17 @@ const styles = StyleSheet.create({
     gap: SPACING.xs,
   },
   trustText: {
+    flexShrink: 1,
+    textAlign: "center",
     fontSize: 12,
+    lineHeight: 18,
     fontFamily: FONTS.medium,
-    color: COLORS.textSecondary,
+    color: "#70665D",
   },
 
   linkRow: {
-    flexWrap: "wrap",
     flexDirection: "row",
+    flexWrap: "wrap",
     justifyContent: "center",
     alignItems: "center",
     minHeight: 44,
@@ -323,7 +425,7 @@ const styles = StyleSheet.create({
   linkRowAction: {
     fontSize: 14,
     fontFamily: FONTS.semibold,
-    color: "#A03604",
+    color: COLORS.primary,
     marginLeft: SPACING.xs,
   },
 });

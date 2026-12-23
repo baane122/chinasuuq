@@ -3,7 +3,7 @@
  * 
  * Enhanced marketplace card showing session status and a jump into the
  * marketplace webview. The real cookie sync lives in the webview header
- * (app/marketplace/[marketplace].tsx syncSession) — this card only navigates
+ * (src/components/staff/StaffMarketplaceBrowser.tsx syncSession) — this card only navigates
  * there; duplicating the native cookie-jar logic here would drift.
  */
 import React, { useState, useEffect } from "react";
@@ -45,7 +45,7 @@ export function StaffMarketplaceCard({ marketplace }: Props) {
    * cookie-jar read + marketplace-session-sync upload.
    */
   function handleOpen() {
-    router.push(`/marketplace/${marketplace.id}`);
+    router.push({ pathname: "/marketplace/[marketplace]", params: { marketplace: marketplace.id, staff: "1" } });
   }
 
   const session = result?.session ?? null;

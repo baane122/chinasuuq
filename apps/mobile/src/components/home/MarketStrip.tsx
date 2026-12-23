@@ -1,8 +1,7 @@
 import { useRouter } from "expo-router";
-import { Image } from "expo-image";
 import { Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import * as Haptics from "expo-haptics";
-import { MARKETPLACES } from "@/lib/marketplaces";
+import { markets, MarketLogo, names } from "./SearchMarkets";
 import { COLORS, FONTS } from "@/lib/theme";
 import { usePrefersReduceMotion } from "@/lib/useReduceMotion";
 import { FadeIn } from "@/components/animations/FadeIn";
@@ -13,16 +12,16 @@ export function MarketStrip() {
   const reduced = usePrefersReduceMotion();
   return (
     <View style={styles.row}>
-      {MARKETPLACES.map((store, i) => (
-        <FadeIn key={store.id} style={styles.cell} delay={40 + 32 * i} fromY={7}>
-          <Pressable accessibilityRole="button" accessibilityLabel={store.name}
+      {markets.map((market, i) => (
+        <FadeIn key={market} style={styles.cell} delay={40 + 32 * i} fromY={7}>
+          <Pressable accessibilityRole="button" accessibilityLabel={names[market]}
             style={({ pressed }) => [styles.button, pressed && { opacity: 0.74 }, pressed && !reduced && styles.pressed]}
             onPress={() => {
               void Haptics.selectionAsync();
-              router.push({ pathname: "/marketplace/[marketplace]", params: { marketplace: store.id } });
+              router.push({ pathname: "/marketplace/[marketplace]", params: { marketplace: market } });
             }}>
-            <Image source={store.icon} style={styles.logo} contentFit="contain" />
-            <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={[styles.name, store.id === "chinagoods" && width < 370 && { fontSize: 10, letterSpacing: -0.45 }]}>{store.name}</Text>
+            <MarketLogo market={market} size={Math.min(54, Math.round(width * .134))} />
+            <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={[styles.name, market === "chinagoods" && width < 370 && { fontSize: 10, letterSpacing: -0.45 }]}>{names[market]}</Text>
           </Pressable>
         </FadeIn>
       ))}
@@ -35,6 +34,5 @@ const styles = StyleSheet.create({
   cell: { flex: 1, minWidth: 0 },
   button: { alignItems: "center", gap: 8, paddingVertical: 4 },
   pressed: { transform: [{ scale: 0.95 }] },
-  logo: { width: "69%", maxWidth: 54, aspectRatio: 1, borderRadius: 13, backgroundColor: COLORS.white },
   name: { color: COLORS.black, fontSize: 11, letterSpacing: -0.3, fontFamily: FONTS.semibold },
 });

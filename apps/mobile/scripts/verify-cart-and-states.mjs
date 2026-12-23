@@ -375,11 +375,12 @@ await check("the cart WhatsApp handoff carries the real basket", async () => {
   assert.match(msg, /Steel pot x2 — \$20\.00/);
   assert.match(msg, /Glass set x1 — \$7\.00/);
   assert.match(msg, /Total: \$27\.00/);
-  assert.match(
-    cartScreenText,
-    /whatsappOrderLink\(whatsappMessage\)/,
-    "the cart screen must pass the composed message, not the blank template"
-  );
+  assert.match(cartScreenText, /reviewBasket\(items, cnyPerUsd, city, mode, locale, serviceFeeRate\)/);
+  assert.match(cartScreenText, /<BasketReviewSheet review=\{review\}/);
+  const sheet = read("src/components/cart/BasketReview.tsx");
+  assert.match(sheet, /basketLink\(review, reference\)/);
+  assert.match(sheet, /Linking\.openURL\(link.url\)/);
+  assert.match(sheet, /shareBasketPdf\(review, reference\)/);
 });
 
 await check("a failed order lookup is not drawn as a missing order", async () => {

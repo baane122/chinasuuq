@@ -11,7 +11,6 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter, useFocusEffect } from "expo-router";
 import { Search } from "lucide-react-native";
-import { CartScreenContent } from "../cart/index";
 import { orderLabel, paidOrderTotal } from "@/lib/orderProgress";
 import * as Haptics from "expo-haptics";
 import { COLORS, SPACING, RADIUS, FONTS } from "@/lib/theme";
@@ -22,14 +21,13 @@ import { useAuthStore } from "@/store/auth";
 import { OrderCardSkeleton } from "@/components/ui/SkeletonLoader";
 import { ErrorState } from "@/components/ui/ErrorState";
 import { ErrorBoundary } from "@/components/ui/ErrorBoundary";
-import { useCartStore } from "@/store/cart";
 import { formatUSD } from "@/lib/utils";
 import { SignInPrompt } from "@/components/ui/SignInPrompt";
 import { EmptyState } from "@/components/EmptyState";
 import { FadeIn } from "@/components/animations/FadeIn";
 import { ActiveOrderCard } from "@/components/orders/ActiveOrderCard";
 
-type TabId = "cart" | "orders" | "tracking";
+type TabId = "orders" | "tracking";
 
 const ACTIVE_STATUSES = [
   "pending", "confirmed", "purchasing", "purchased",
@@ -78,7 +76,6 @@ function OrdersScreenContent() {
   // A failed read must not look like "you have no orders" — see ErrorState.
   const [loadError, setLoadError] = useState<any>(null);
 
-  const cartItems = useCartStore((s) => s.items);
   const authUser = useAuthStore((s) => s.user);
 
   const loadOrders = useCallback(async () => {
@@ -118,7 +115,6 @@ function OrdersScreenContent() {
   const l = (en: string, so: string) => (locale === "en" ? en : so);
 
   const tabs: { id: TabId; label: string; count?: number }[] = [
-    { id: "cart", label: l("Cart", "Dambiisha"), count: cartItems.reduce((sum, item) => sum + item.quantity, 0) || undefined },
     { id: "orders", label: l("Orders", "Dalabka"), count: orders.length || undefined },
     { id: "tracking", label: l("Tracking", "Raadinta"), count: activeOrders.length || undefined },
   ];
@@ -168,7 +164,6 @@ function OrdersScreenContent() {
         </View>
 
         <FadeIn key={activeTab} duration={210} fromY={6} style={{ flex: 1 }}>
-        {activeTab === "cart" && <CartScreenContent embedded />}
 
         {activeTab === "orders" && (
           <ScrollView
@@ -194,9 +189,9 @@ function OrdersScreenContent() {
                 onRetry={loadOrders}
               />
             ) : !authUser ? (
-              <SignInPrompt image={require("../../assets/icons/orders.webp")} title={t("orders.signInTitle")} detail={t("orders.signInSub")} />
+              <SignInPrompt image={require("../../assets/hargeisa/screens-empty_orders.webp")} title={t("orders.signInTitle")} detail={t("orders.signInSub")} />
             ) : orders.length === 0 ? (
-              <EmptyState compact image={require("../../assets/icons/orders.webp")} title={l("No orders yet", "Weli dalab ma jiro")}
+              <EmptyState compact image={require("../../assets/hargeisa/screens-empty_orders.webp")} title={l("No orders yet", "Weli dalab ma jiro")}
                 subtitle={l("Your first order will appear here.", "Dalabkaaga koowaad halkan ayuu ka muuqan doonaa.")}
                 actionLabel={t("cart.startShopping")} onAction={() => router.push("/(tabs)/markets")} />
             ) : (
@@ -321,10 +316,10 @@ function OrdersScreenContent() {
                 onRetry={loadOrders}
               />
             ) : !authUser ? (
-              <SignInPrompt image={require("../../assets/icons/tracking.webp")} title={l("Sign in to track deliveries", "Soo gal si aad ula socoto rarka")}
+              <SignInPrompt image={require("../../assets/hargeisa/screens-tracking.webp")} title={l("Sign in to track deliveries", "Soo gal si aad ula socoto rarka")}
                 detail={l("Follow your shipments from purchase to delivery.", "La soco halka uu marayo dalabkaagu.")} />
             ) : activeOrders.length === 0 ? (
-              <EmptyState compact image={require("../../assets/icons/tracking.webp")} title={l("Nothing in transit", "Wax socda ma jiro")}
+              <EmptyState compact image={require("../../assets/hargeisa/screens-tracking.webp")} title={l("Nothing in transit", "Wax socda ma jiro")}
                 subtitle={l("Track active orders here as they ship.", "Dalabyada socda halkan kala soco.")}
                 actionLabel={l("View orders", "Eeg dalabyada")} onAction={() => setActiveTab("orders")} />
             ) : (

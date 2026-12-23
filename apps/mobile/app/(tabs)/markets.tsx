@@ -1,123 +1,225 @@
-import { useCallback, useState } from "react";
-import { View, Text, StyleSheet, ScrollView, Pressable } from "react-native";
+import React from "react";
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Pressable } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useFocusEffect, useRouter } from "expo-router";
+import { useRouter } from "expo-router";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
-import { ShoppingCart, Languages, ArrowUpRight, ArrowRight, Search } from "lucide-react-native";
+import { MapPin, ShoppingBag, Globe, Search, ScanLine, Truck } from "lucide-react-native";
 import * as Haptics from "expo-haptics";
-import { COLORS, FONTS } from "@/lib/theme";
+import { COLORS, SPACING, RADIUS, FONTS } from "@/lib/theme";
 import { useI18n } from "@/lib/i18n";
 import { ErrorBoundary } from "@/components/ui/ErrorBoundary";
-import { FadeIn } from "@/components/animations/FadeIn";
-import { MARKETPLACES, getRecentlyVisited, type MarketplaceId } from "@/lib/marketplaces";
-import { ShopByCategory } from "@/components/home/ShopByCategory";
+import { FloatingCartButton } from "@/components/cart/FloatingCartButton";
+import { MarketLogo, markets, names } from "@/components/home/SearchMarkets";
+import { apiConfigured, type MarketId } from "@/lib/marketApi";
 import { useCartStore } from "@/store/cart";
+import { useAuthStore } from "@/store/auth";
 
-const specialties: Record<MarketplaceId, [string, string]> = {
-  "1688": ["Factory prices for bulk orders", "Qiimo warshadeed oo jumlo ah"],
-  taobao: ["Fashion, beauty and electronics", "Dharka, quruxda iyo elektaroonigga"],
-  yiwugo: ["Small goods from Yiwu stalls", "Alaab yaryar oo laga helo Yiwu"],
-  chinagoods: ["Homeware and shop supplies", "Agabka guriga iyo dukaanka"],
-  dollarstore: ["Everyday items for resale", "Alaabta maalinlaha ah ee iibka"],
+const bag = require("../../assets/hargeisa/orbit.webp");
+const hints: Record<MarketId, [string, string]> = {
+  "1688": ["Wholesale goods and factory suppliers", "Alaab jumlo iyo warshado"],
+  alibaba: ["International wholesale suppliers", "Alaab-qeybiyeyaasha caalamka"],
+  yiwugo: ["Small goods from Yiwu Trade City", "Alaab yaryar oo laga helo Yiwu"],
+  chinagoods: ["Yiwu shops and everyday essentials", "Dukaamada Yiwu iyo alaabta maalinlaha ah"],
 };
 
 export default function MarketsTab() {
-  const { locale, setLocale, t } = useI18n();
-  const so = locale === "so";
+  const { locale, setLocale } = useI18n();
   const router = useRouter();
-  const count = useCartStore((s) => s.items.reduce((sum, item) => sum + item.quantity, 0));
-  const [last, setLast] = useState<MarketplaceId>();
-  useFocusEffect(useCallback(() => {
-    let active = true;
-    void getRecentlyVisited().then(([store]) => { if (active) setLast(store?.id); });
-    return () => { active = false; };
-  }, []));
+  const cartCount = useCartStore((s) => s.items.length);
+  const city = useAuthStore((s) => s.user?.city);
+
+  const openMarket = (id: MarketId) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    router.push({ pathname: "/search", params: { marketplace: id } });
+  };
+
+  const toggleLanguage = () => {
+    Haptics.selectionAsync();
+    setLocale(locale === "en" ? "so" : "en");
+  };
+
+  const l = (en: string, so: string) => (locale === "en" ? en : so);
 
   return (
     <ErrorBoundary>
-      <SafeAreaView style={styles.page} edges={["top"]}>
+      <SafeAreaView style={styles.container} edges={["top"]}>
+        <LinearGradient colors={["#FFF0DF", "#FFFBF6", COLORS.white]} style={styles.wash} />
         <View style={styles.header}>
-          <Text accessibilityRole="header" style={styles.heading}>{t("nav.markets")}</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel={so ? "U beddel Ingiriisi" : "Switch to Somali"}
-            style={styles.tool} onPress={() => { void Haptics.selectionAsync(); void setLocale(so ? "en" : "so"); }}>
-            <Languages size={18} color={COLORS.black} /><Text style={styles.code}>{so ? "SO" : "EN"}</Text>
-          </Pressable>
-          <Pressable accessibilityRole="button" accessibilityLabel={t("nav.cart") + " " + count} style={styles.tool} onPress={() => router.push("/cart")}>
-            <ShoppingCart size={19} color={COLORS.black} />
-            {count > 0 && <Text style={styles.count}>{count > 99 ? "99+" : count}</Text>}
-          </Pressable>
-        </View>
-        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scroll}>
-          <FadeIn>
-            <Pressable accessibilityRole="button" style={styles.feature} onPress={() => router.push("/search")}>
-              <Image source={require("../../assets/hero/boutique.webp")} style={StyleSheet.absoluteFill} contentFit="cover" />
-              <LinearGradient colors={["rgba(17,17,17,0.88)", "rgba(17,17,17,0.12)"]} start={{x: 0,y: 0.7}} end={{x: 1,y: 0.15}} style={StyleSheet.absoluteFill} />
-              <Text style={styles.featureTitle}>{so ? "Maxaad raadinaysaa?" : "What are you looking for?"}</Text>
-              <View style={styles.search}><Search color={COLORS.black} size={16} />
-                <Text style={styles.searchText}>{so ? "Raadi alaab" : "Search products"}</Text>
-              </View>
-            </Pressable>
-          </FadeIn>
-          <Text accessibilityRole="header" style={styles.section}>{so ? "Dooro suuqa" : "Shop by marketplace"}</Text>
-          {MARKETPLACES.map((store, index) => (
-            <FadeIn key={store.id} delay={50 + index * 35}>
-              <Pressable accessibilityRole="button" style={({pressed}) => [styles.row, pressed && styles.pressed]}
-                onPress={() => {
-                  void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                  router.push({pathname: "/marketplace/[marketplace]", params: {marketplace: store.id}});
-                }}>
-                <Image source={store.icon} style={styles.logo} contentFit="contain" />
-                <View style={styles.info}>
-                  <View style={styles.nameRow}>
-                    <Text style={styles.name}>{store.name}</Text>
-                    {last === store.id && <Text style={styles.recent}>{so ? "Ugu dambeeyay" : "Last visited"}</Text>}
-                  </View>
-                  <Text style={styles.desc}>{specialties[store.id][so ? 1 : 0]}</Text>
-                </View>
-                <ArrowUpRight size={19} strokeWidth={1.8} color={COLORS.gray600} />
-              </Pressable>
-            </FadeIn>
-          ))}
-          <View style={styles.categories}>
-            <Text accessibilityRole="header" style={[styles.section, styles.categoryTitle]}>
-              {so ? "Qaybaha 1688" : "Shop 1688 by category"}
-            </Text>
-            <ShopByCategory />
+          <View style={styles.info}>
+            <Text accessibilityRole="header" style={styles.headerTitle}>{l("Markets", "Suuqyada")}</Text>
+            <View style={styles.location}>
+              <MapPin size={14} color={COLORS.primary} />
+              <Text style={styles.city} numberOfLines={1}>
+                {city || l("Somalia", "Soomaaliya")}
+              </Text>
+            </View>
           </View>
-          <Pressable style={styles.delivery} accessibilityRole="button" onPress={() => router.push("/profile/shipping-info")}>
-            <Image source={require("../../assets/icons/delivery.webp")} style={{ width: 38, height: 38 }} contentFit="contain" />
-            <Text style={[styles.searchText, styles.info]}>{so ? "Rarista iyo gaarsiinta" : "Shipping & delivery"}</Text>
-            <ArrowRight size={17} color={COLORS.black} />
-          </Pressable>
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel={l("Switch to Somali", "U beddel Ingiriisi")}
+            style={[styles.tool, styles.language]}
+            onPress={toggleLanguage}
+            activeOpacity={0.7}
+          >
+            <Globe size={16} color={COLORS.black} />
+            <Text style={styles.languageText}>{l("SO", "EN")}</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel={l("Basket", "Dambiisha") + ", " + cartCount}
+            style={styles.tool}
+            onPress={() => router.push("/cart")}
+            activeOpacity={0.7}
+          >
+            <ShoppingBag size={20} color={COLORS.black} />
+            {cartCount > 0 && (
+              <View style={styles.badge}>
+                <Text style={styles.badgeText}>{cartCount > 99 ? "99+" : cartCount}</Text>
+              </View>
+            )}
+          </TouchableOpacity>
+        </View>
+
+        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
+          <LinearGradient
+            colors={["#FFE0BE", "#FFF0DA", "#FFCC95"]}
+            start={{ x: 0, y: 0.8 }}
+            end={{ x: 1, y: 0 }}
+            style={styles.invite}
+          >
+            <View style={styles.halo} />
+            <Image source={bag} contentFit="contain" style={styles.bag} accessible={false} />
+            <View style={styles.inviteCopy}>
+              <Text style={styles.inviteTitle}>{l("Find a product", "Raadi badeeco")}</Text>
+              <Text style={styles.inviteHint}>{l("Enter a name or paste a link.", "Geli magac ama link.")}</Text>
+              <View style={styles.actions}>
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  style={styles.search}
+                  onPress={() => router.push("/search")}
+                  activeOpacity={0.8}
+                >
+                  <Search size={16} color={COLORS.black} />
+                  <Text style={styles.searchText}>{l("Search", "Raadi")}</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                    accessibilityRole="button"
+                    accessibilityLabel={l("Find by photo", "Sawir ku raadi")}
+                    style={styles.photo}
+                    onPress={() => router.push("/search?photo=1")}
+                    activeOpacity={0.8}
+                  >
+                    <ScanLine size={20} color={COLORS.white} />
+                </TouchableOpacity>
+              </View>
+            </View>
+          </LinearGradient>
+
+          <Text accessibilityRole="header" style={styles.sectionTitle}>
+            {l("Browse by market", "Dooro suuq")}
+          </Text>
+          <View style={styles.list}>
+            {markets.map((id) => (
+              <Pressable
+                key={id}
+                accessibilityRole="button"
+                accessibilityLabel={l("Search ", "Ka raadi ") + names[id]}
+                style={({ pressed }) => [styles.card, pressed && styles.cardPressed]}
+                onPress={() => openMarket(id)}
+              >
+                <MarketLogo market={id} size={46} />
+                <View style={styles.info}>
+                  <Text style={styles.name}>{names[id]}</Text>
+                  <Text style={styles.desc}>{l(...hints[id])}</Text>
+                </View>
+                <View style={styles.arrow}>
+                  <Search size={17} color="#B14A0A" strokeWidth={2.1} />
+                </View>
+              </Pressable>
+            ))}
+          </View>
+          {!apiConfigured && (
+            <Text style={styles.offline}>
+              {l("Marketplace search is offline. You can still browse the ChinaSuuq catalogue.",
+                "Raadinta suuqyadu way xiran tahay. Weli waad ka raadin kartaa liiska ChinaSuuq.")}
+            </Text>
+          )}
+
+          <View style={styles.note}>
+            <Truck size={19} color="#B14A0A" />
+            <Text style={styles.noteText}>
+              {l("Air 7–14 days · Sea 25–35 days to Somalia", "Hawada 7–14 maalmood · Badda 25–35 maalmood ilaa Soomaaliya")}
+            </Text>
+          </View>
         </ScrollView>
+        <FloatingCartButton />
       </SafeAreaView>
     </ErrorBoundary>
   );
 }
 
 const styles = StyleSheet.create({
-  page: { flex: 1, backgroundColor: COLORS.warmWhite },
-  header: { width: "100%", maxWidth: 720, alignSelf: "center", flexDirection: "row", alignItems: "center", gap: 8, padding: 16, paddingTop: 12 },
-  heading: { flex: 1, fontSize: 30, fontFamily: FONTS.bold, color: COLORS.black, letterSpacing: -1.2 },
-  tool: { minWidth: 44, height: 44, paddingHorizontal: 10, borderRadius: 22, borderWidth: 1, borderColor: COLORS.border, backgroundColor: COLORS.white, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 5 },
-  code: { fontFamily: FONTS.semibold, fontSize: 12, color: COLORS.gray700 },
-  count: { position: "absolute", right: -4, top: -4, borderRadius: 10, paddingVertical: 2, paddingHorizontal: 5, color: COLORS.black, backgroundColor: COLORS.primary, fontFamily: FONTS.bold, fontSize: 11 },
-  scroll: { width: "100%", maxWidth: 720, alignSelf: "center", paddingHorizontal: 16, paddingBottom: 32 },
-  feature: { minHeight: 154, justifyContent: "center", padding: 20, gap: 14, overflow: "hidden", borderRadius: 20, backgroundColor: COLORS.darkSurface },
-  featureTitle: { maxWidth: 205, fontFamily: FONTS.bold, fontSize: 25, lineHeight: 29, color: COLORS.white, letterSpacing: -0.9 },
-  search: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 42, alignSelf: "flex-start", backgroundColor: COLORS.white, borderRadius: 23, paddingHorizontal: 16 },
-  searchText: { fontSize: 13, fontFamily: FONTS.semibold, color: COLORS.black },
-  section: { marginTop: 22, marginBottom: 5, fontSize: 18, letterSpacing: -0.55, fontFamily: FONTS.bold, color: COLORS.black },
-  row: { flexDirection: "row", alignItems: "center", gap: 14, minHeight: 76, paddingVertical: 13, paddingHorizontal: 3, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: COLORS.border },
-  pressed: { backgroundColor: COLORS.softOrange },
-  logo: { width: 46, height: 46, borderRadius: 12, backgroundColor: COLORS.white },
-  info: { flex: 1, gap: 3 },
-  nameRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 7 },
+  container: { flex: 1, backgroundColor: COLORS.white },
+  wash: { position: "absolute", top: 0, left: 0, right: 0, height: 430 },
+  header: {
+    flexDirection: "row", alignItems: "center", gap: SPACING.sm,
+    paddingHorizontal: SPACING.lg, paddingTop: SPACING.md, paddingBottom: SPACING.lg,
+  },
+  headerTitle: { fontSize: 29, fontFamily: FONTS.bold, color: COLORS.black, letterSpacing: -1.2 },
+  location: { flexDirection: "row", alignItems: "center", gap: 4, marginTop: 4 },
+  city: { flexShrink: 1, fontSize: 12, fontFamily: FONTS.semibold, color: "#6B5040" },
+  tool: {
+    width: 44, height: 44, borderRadius: 22, borderWidth: 1, borderColor: "#F2E1D2",
+    backgroundColor: COLORS.white, alignItems: "center", justifyContent: "center",
+  },
+  language: { width: "auto", flexDirection: "row", paddingHorizontal: SPACING.md, gap: 5 },
+  languageText: { fontFamily: FONTS.bold, fontSize: 12, color: COLORS.black },
+  badge: {
+    position: "absolute", top: -3, right: -3, minWidth: 18, height: 18, borderRadius: 9,
+    backgroundColor: COLORS.primary, alignItems: "center", justifyContent: "center", paddingHorizontal: 4,
+  },
+  badgeText: { fontSize: 10, fontFamily: FONTS.bold, color: COLORS.white },
+  scrollContent: { paddingHorizontal: SPACING.lg, paddingBottom: 130 },
+  invite: { borderRadius: RADIUS.xxl, overflow: "hidden", justifyContent: "center", minHeight: 174 },
+  halo: {
+    position: "absolute", right: "-11%", top: "6%", width: "60%", aspectRatio: 1,
+    borderRadius: 500, backgroundColor: "#FFF9E975", borderWidth: 1, borderColor: "#FFFFFFB0",
+  },
+  bag: { position: "absolute", right: "-1%", width: "46%", height: "98%", top: "1%" },
+  inviteCopy: { width: "59%", paddingLeft: SPACING.lg, paddingVertical: SPACING.xl },
+  inviteTitle: { fontFamily: FONTS.bold, fontSize: 23, letterSpacing: -0.9, color: COLORS.black },
+  inviteHint: { color: "#674B36", fontSize: 13, lineHeight: 18, fontFamily: FONTS.medium, marginTop: 5 },
+  actions: { flexDirection: "row", flexWrap: "wrap", gap: SPACING.sm, marginTop: SPACING.md },
+  search: {
+    minHeight: 44, gap: 6, paddingHorizontal: 13, backgroundColor: COLORS.white,
+    borderRadius: RADIUS.pill, flexDirection: "row", alignItems: "center", justifyContent: "center",
+  },
+  searchText: { color: COLORS.black, fontFamily: FONTS.bold, fontSize: 13 },
+  photo: {
+    width: 44, height: 44, backgroundColor: "#FF670A", borderRadius: 22, alignItems: "center", justifyContent: "center",
+  },
+  sectionTitle: {
+    marginTop: SPACING.xxl, marginBottom: SPACING.md, fontSize: 21,
+    fontFamily: FONTS.bold, letterSpacing: -0.75, color: COLORS.black,
+  },
+  list: { gap: 10 },
+  card: {
+    flexDirection: "row", alignItems: "center", backgroundColor: COLORS.white, borderRadius: RADIUS.xl,
+    padding: SPACING.lg, gap: SPACING.md, borderWidth: 1, borderColor: "#F0E6DD",
+    shadowColor: "#753503", shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.04, shadowRadius: 8,
+  },
+  cardPressed: { backgroundColor: "#FFF7EE", transform: [{ scale: 0.985 }] },
+  info: { flex: 1, minWidth: 0 },
   name: { fontSize: 16, fontFamily: FONTS.bold, letterSpacing: -0.4, color: COLORS.black },
-  recent: { fontSize: 10, fontFamily: FONTS.semibold, color: COLORS.gray700, backgroundColor: COLORS.softOrange, paddingHorizontal: 7, paddingVertical: 3, borderRadius: 7 },
-  desc: { fontSize: 13, lineHeight: 18, color: COLORS.gray600, fontFamily: FONTS.regular },
-  categories: { marginHorizontal: -16, marginBottom: 8 },
-  categoryTitle: { marginHorizontal: 16, marginBottom: 16 },
-  delivery: { marginTop: 16, padding: 16, flexDirection: "row", gap: 8, alignItems: "center", backgroundColor: COLORS.softOrange, borderRadius: 15 },
+  desc: { fontSize: 12.5, lineHeight: 18, color: "#605950", fontFamily: FONTS.medium, marginTop: 4 },
+  offline: { fontSize: 12, color: "#685545", fontFamily: FONTS.medium, lineHeight: 18, marginTop: 16 },
+  arrow: {
+    width: 31, height: 31, borderRadius: 16, backgroundColor: "#FFF7EE", alignItems: "center", justifyContent: "center",
+  },
+  note: {
+    marginTop: SPACING.xl, flexDirection: "row", gap: SPACING.md, alignItems: "center", padding: SPACING.lg,
+    backgroundColor: "#FFF5E9", borderRadius: RADIUS.lg,
+  },
+  noteText: { flex: 1, fontSize: 12.5, color: "#70523D", lineHeight: 19, fontFamily: FONTS.medium },
 });

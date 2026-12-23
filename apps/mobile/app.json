@@ -2,7 +2,7 @@
   "expo": {
     "name": "ChinaSuuq",
     "slug": "chinasuuq-mobile",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "userInterfaceStyle": "light",
@@ -15,6 +15,14 @@
           "resizeMode": "contain",
           "backgroundColor": "#FFFCF8"
         }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Choose a product photo to search for similar items in ChinaSuuq.",
+          "cameraPermission": "Take a product photo to search for similar items in ChinaSuuq.",
+          "microphonePermission": false
+        }
       ]
     ],
     "assetBundlePatterns": [
@@ -22,6 +30,10 @@
     ],
     "ios": {
       "supportsTablet": true,
+      "infoPlist": {
+        "NSCameraUsageDescription": "Take a product photo to search for similar items in ChinaSuuq.",
+        "NSPhotoLibraryUsageDescription": "Choose a product photo to search for similar items in ChinaSuuq."
+      },
       "bundleIdentifier": "com.chinasuuq.app"
     },
     "android": {

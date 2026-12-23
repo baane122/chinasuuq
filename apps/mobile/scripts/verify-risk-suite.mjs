@@ -2,7 +2,7 @@
 /**
  * verify-risk-suite.mjs — regression guard for the risk-wall injection path.
  *
- * THE BUG THIS GUARDS: runPerPageScripts() in app/marketplace/[marketplace].tsx
+ * THE BUG THIS GUARDS: runPerPageScripts() in src/components/staff/StaffMarketplaceBrowser.tsx
  * used to early-return from its risk-wall branch with only
  * [CS_RUNTIME, NAV_WATCH, RISK_WATCH] — no price overlay, no translation. The
  * practical effect: Taobao and the other login-walled marketplaces sit behind a
@@ -25,7 +25,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const ROOT = new URL("..", import.meta.url).pathname;
-const SCREEN = join(ROOT, "app", "marketplace", "[marketplace].tsx");
+const SCREEN = join(ROOT, "src/components/staff/StaffMarketplaceBrowser.tsx");
 const src = readFileSync(SCREEN, "utf8");
 
 let pass = 0;

@@ -93,8 +93,8 @@ export function AuthField({
   const borderColor = error
     ? COLORS.error
     : focused
-      ? COLORS.primary
-      : COLORS.border;
+      ? "#FF690F"
+      : "#E6DED6";
 
   return (
     <View style={[styles.group, style]}>
@@ -107,12 +107,19 @@ export function AuthField({
         style={[
           styles.wrapper,
           multiline && styles.wrapperMultiline,
-          { borderColor, backgroundColor: focused ? COLORS.white : COLORS.gray50 },
+          { borderColor },
+          focused && styles.wrapperFocused,
           !editable && styles.wrapperDisabled,
         ]}
       >
         {icon ? (
-          <View style={[styles.iconBox, multiline && styles.iconBoxMultiline]}>{icon}</View>
+          <View
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+            style={[styles.iconBox, multiline && styles.iconBoxMultiline]}
+          >
+            {icon}
+          </View>
         ) : null}
         <TextInput
           ref={inputRef}
@@ -120,7 +127,9 @@ export function AuthField({
           value={value}
           onChangeText={onChangeText}
           placeholder={placeholder}
-          placeholderTextColor={COLORS.textMuted}
+          placeholderTextColor="#817870"
+          selectionColor="#FF9858"
+          cursorColor="#FF690F"
           secureTextEntry={!!secure && !revealed}
           editable={editable}
           autoFocus={autoFocus}
@@ -134,6 +143,8 @@ export function AuthField({
           multiline={multiline}
           numberOfLines={numberOfLines}
           accessibilityLabel={label}
+          accessibilityHint={error || helper || undefined}
+          accessibilityState={{ disabled: !editable }}
           onFocus={() => setFocused(true)}
           onBlur={() => {
             setFocused(false);
@@ -161,7 +172,7 @@ export function AuthField({
       </View>
 
       {error ? (
-        <View style={styles.errorRow}>
+        <View style={styles.errorRow} accessibilityRole="alert" accessibilityLiveRegion="polite">
           <AlertCircle size={12} color={COLORS.error} />
           <Text style={styles.errorText}>{error}</Text>
         </View>
@@ -178,6 +189,8 @@ const styles = StyleSheet.create({
   },
   labelRow: {
     flexDirection: "row",
+    flexWrap: "wrap",
+    columnGap: SPACING.sm,
     justifyContent: "space-between",
     alignItems: "center",
     marginBottom: SPACING.sm,
@@ -185,16 +198,24 @@ const styles = StyleSheet.create({
   label: {
     fontSize: 13,
     fontFamily: FONTS.semibold,
-    color: COLORS.gray700,
+    color: "#312C27",
     flexShrink: 1,
   },
   wrapper: {
     flexDirection: "row",
     alignItems: "center",
-    borderWidth: 1.5,
-    borderRadius: RADIUS.md,
+    borderWidth: 1.25,
+    borderRadius: RADIUS.lg,
+    backgroundColor: "#FFFCF9",
     paddingHorizontal: SPACING.md,
     minHeight: 54,
+  },
+  wrapperFocused: {
+    backgroundColor: COLORS.white,
+    shadowColor: "#FF690F",
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.14,
+    shadowRadius: 6,
   },
   wrapperMultiline: {
     minHeight: 88,
@@ -211,15 +232,18 @@ const styles = StyleSheet.create({
     marginTop: 14,
   },
   input: {
-    minWidth: 0,
     flex: 1,
-    fontSize: 15,
+    minWidth: 0,
+    minHeight: 48,
+    fontSize: 16,
     fontFamily: FONTS.regular,
     color: COLORS.black,
     paddingVertical: 0,
   },
   inputMultiline: {
     paddingTop: 14,
+    paddingBottom: SPACING.md,
+    textAlignVertical: "top",
   },
   // Password reveal toggle: 44x44 minimum, per accessibility guidance.
   revealHit: {
@@ -227,7 +251,7 @@ const styles = StyleSheet.create({
     height: 44,
     alignItems: "center",
     justifyContent: "center",
-    marginLeft: SPACING.xs,
+    marginRight: -SPACING.sm,
     flexShrink: 0,
   },
   errorRow: {

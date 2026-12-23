@@ -65,6 +65,16 @@ EXPO_PUBLIC_DEV_BUILD=1
 
 > **Note**: The app uses `app.config.js` to merge environment variables. For EAS builds, set these in the EAS dashboard or `eas.json`.
 
+## Unified market configuration
+
+The five customer tabs are Home, Categories, Basket, Orders and Account.
+Photo and link requests stay on the device until the customer chooses a handoff.
+The app searches the ChinaSuuq catalogue locally when the provider service is unavailable.
+
+- Set `EXPO_PUBLIC_MARKETPLACE_ORIGIN` only to the HTTPS origin of the deployed marketplace service. Omit it for catalogue and draft mode. Provider credentials stay on the service.
+- Release 1.1 uses the existing server-configured fee and `submit_mobile_order`. The proposed tiered pricing and v2 database migration remain on the experimental branch.
+- Image picking, printing and sharing use native modules. Ship a new signed native build before distributing updates that use them. The repository APK manifest identifies the previous signed release until the next build is signed and stamped.
+
 ## Available Scripts
 
 | Script | Description |
@@ -101,11 +111,11 @@ apps/mobile/
 ├── app/                    # Expo Router file-based routing
 │   ├── (auth)/            # Authentication screens
 │   ├── (tabs)/            # Main tab navigation
-│   │   ├── index.tsx      # Home screen
-│   │   ├── market.tsx     # Marketplace
-│   │   ├── orders.tsx     # Orders list
-│   │   ├── profile.tsx    # User profile
-│   │   └── tracking.tsx   # Shipment tracking
+│   │   ├── home.tsx       # Home screen
+│   │   ├── categories.tsx # Markets and categories
+│   │   ├── basket.tsx     # Shared basket
+│   │   ├── orders.tsx     # Orders and tracking
+│   │   └── account.tsx    # User profile
 │   └── +not-found.tsx     # 404 fallback
 ├── src/
 │   ├── api/               # API client and service layer

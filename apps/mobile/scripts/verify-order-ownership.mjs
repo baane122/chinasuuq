@@ -42,6 +42,7 @@ const modules = {
   "@/lib/supabase-adapter": {},
   "@/lib/in-batches": {},
   "@/lib/moqIngest": {},
+  "@/lib/basketPricing": await import("../src/lib/basketPricing.ts"),
 };
 const db = {};
 const fetchMock = async () => { if (offline) throw new Error("Network request failed"); };

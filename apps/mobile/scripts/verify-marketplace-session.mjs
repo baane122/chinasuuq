@@ -29,7 +29,7 @@ import assert from "node:assert/strict";
 
 const ROOT = process.cwd();
 const SRC = join(ROOT, "src", "lib", "supabase.ts");
-const SCREEN = join(ROOT, "app", "marketplace", "[marketplace].tsx");
+const SCREEN = join(ROOT, "src/components/staff/StaffMarketplaceBrowser.tsx");
 const FORM = join(ROOT, "src", "components", "marketplace", "SmartProductForm.tsx");
 const CARD = join(ROOT, "src", "components", "staff", "StaffMarketplaceCard.tsx");
 

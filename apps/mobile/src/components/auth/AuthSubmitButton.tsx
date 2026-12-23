@@ -8,7 +8,11 @@ import {
   type StyleProp,
   type ViewStyle,
 } from "react-native";
-import { COLORS, FONTS, RADIUS, SPACING } from "@/lib/theme";
+import Animated from "react-native-reanimated";
+import { LinearGradient } from "expo-linear-gradient";
+import { ArrowRight } from "lucide-react-native";
+import { useSpringPress } from "@/components/auth/AuthMotion";
+import { FONTS, RADIUS, SPACING } from "@/lib/theme";
 
 interface AuthSubmitButtonProps {
   label: string;
@@ -33,48 +37,67 @@ export function AuthSubmitButton({
   style,
 }: AuthSubmitButtonProps) {
   const busy = !!loading || !!disabled;
+  const press = useSpringPress();
   return (
-    <TouchableOpacity
-      style={[styles.button, busy && styles.buttonDim, style]}
-      onPress={() => {
-        if (busy) return;
-        onPress();
-      }}
-      disabled={busy}
-      activeOpacity={0.85}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      accessibilityState={{ disabled: busy, busy: !!loading }}
-    >
-      {loading ? (
-        <ActivityIndicator color={COLORS.black} />
-      ) : (
-        <View style={styles.content}>
-          {icon}
-          <Text style={styles.text}>{label}</Text>
-        </View>
-      )}
-    </TouchableOpacity>
+    <Animated.View style={press.style}>
+      <TouchableOpacity
+        style={[styles.button, busy && styles.buttonDim, style]}
+        onPressIn={press.onIn}
+        onPressOut={press.onOut}
+        onPress={() => {
+          if (busy) return;
+          onPress();
+        }}
+        disabled={busy}
+        activeOpacity={0.85}
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        accessibilityState={{ disabled: busy, busy: !!loading }}
+      >
+        <LinearGradient
+          colors={["#FF8B32", "#FF690F"]}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 0.65 }}
+          style={styles.face}
+        >
+          {loading ? (
+            <ActivityIndicator color="#191816" />
+          ) : (
+            <View style={styles.content}>
+              {icon}
+              <Text style={styles.text}>{label}</Text>
+              {!icon ? <ArrowRight size={19} color="#191816" strokeWidth={2.3} /> : null}
+            </View>
+          )}
+        </LinearGradient>
+      </TouchableOpacity>
+    </Animated.View>
   );
 }
 
 const styles = StyleSheet.create({
   button: {
-    minHeight: 54,
-    paddingVertical: 12, paddingHorizontal: 16,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: COLORS.primary,
+    backgroundColor: "#FF690F",
     borderRadius: RADIUS.lg,
     marginTop: SPACING.sm,
-    shadowColor: COLORS.primary,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.12,
-    shadowRadius: 8,
+    shadowColor: "#FF690F",
+    shadowOffset: { width: 0, height: 5 },
+    shadowOpacity: 0.18,
+    shadowRadius: 10,
     elevation: 3,
   },
+  face: {
+    minHeight: 54,
+    paddingVertical: SPACING.md,
+    paddingHorizontal: SPACING.lg,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: RADIUS.lg,
+  },
   buttonDim: {
-    opacity: 0.6,
+    opacity: 0.64,
+    shadowOpacity: 0,
+    elevation: 0,
   },
   content: {
     flexDirection: "row",
@@ -83,9 +106,12 @@ const styles = StyleSheet.create({
     gap: SPACING.sm,
   },
   text: {
-    textAlign: "center", flexShrink: 1,
+    flexShrink: 1,
     fontSize: 16,
+    lineHeight: 22,
     fontFamily: FONTS.bold,
-    color: COLORS.black,
+    letterSpacing: -0.25,
+    textAlign: "center",
+    color: "#191816",
   },
 });

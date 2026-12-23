@@ -1,5 +1,4 @@
-import React, { useState, useRef } from "react";
-import { type ComponentRef } from "react";
+import { type ComponentRef, useEffect, useRef, useState } from "react";
 import {
   View,
   Text,
@@ -8,65 +7,83 @@ import {
   useWindowDimensions,
   TouchableOpacity,
 } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { Image } from "expo-image";
-import { usePrefersReduceMotion } from "@/lib/useReduceMotion";
-import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
+import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
+import Animated, { useAnimatedStyle, withTiming } from "react-native-reanimated";
+import { AuthSubmitButton } from "@/components/auth/AuthSubmitButton";
+import { usePrefersReduceMotion } from "@/lib/useReduceMotion";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { COLORS, RADIUS, FONTS } from "@/lib/theme";
+import { COLORS, SPACING, RADIUS, FONTS } from "@/lib/theme";
 import { useI18n } from "@/lib/i18n";
 
-import { BrandSignature } from "@/components/ui/BrandSignature";
-
 const ONBOARDING_KEY = "chinasuuq-onboarding-seen";
+
+const DOT_STEP = 44;
 
 const SLIDES = [
   {
     id: "1",
     title_en: "Shop China with one tap",
-    title_so: "Si fudud uga dalbo Shiinaha",
+    title_so: "Hal taabasho kaga dalbo Shiinaha",
     subtitle_en: "Order from 1688, Taobao and YiwuGo, delivered to Somalia",
-    subtitle_so: "Ka dalbo 1688, Taobao iyo YiwuGo. Waxaan kuugu keenaynaa Soomaaliya.",
-    image: require("../assets/onboarding/slide1.webp"),
+    subtitle_so: "Ka dalbo 1688, Taobao iyo YiwuGo, laguugu keeno Soomaaliya",
+    image: require("../assets/hargeisa/orbit.webp"),
   },
   {
     id: "2",
     title_en: "We source, inspect & ship",
-    title_so: "Waan raadinnaa, hubinnaa oo soo dirnaa",
+    title_so: "Waxaan raadinaa, hubinnaa oo dirnaa",
     subtitle_en: "We find suppliers, check quality, and handle all logistics from China",
-    subtitle_so: "Waxaan kuu helnaa alaab-qeybiyeyaal, hubinnaa tayada, una diyaarinnaa alaabta safarka.",
-    image: require("../assets/onboarding/slide2.webp"),
+    subtitle_so: "Waxaan helaynaa iibiyeyaal, hubinnaa tayada, oo maamulnaa dhammaan logistics-ka Shiinaha",
+    image: require("../assets/hargeisa/shutter.webp"),
   },
   {
     id: "3",
     title_en: "Delivered to your door",
-    title_so: "Ilaa albaabkaaga",
+    title_so: "Waxaa laguu geeyaa albaabkaaga",
     subtitle_en: "Fast delivery across Somalia — Hargeisa, Mogadishu, Bosaso & more",
-    subtitle_so: "Gaarsiin degdeg ah oo gaarta Hargeysa, Muqdisho, Boosaaso iyo magaalooyin kale.",
-    image: require("../assets/onboarding/slide3.webp"),
+    subtitle_so: "Waxaan alaabta kuugu keennaa Hargeysa, Muqdisho, Boosaaso iyo magaalooyin kale.",
+    image: require("../assets/hargeisa/airlift.webp"),
   },
 ];
 
 export default function OnboardingScreen() {
   const router = useRouter();
   const { locale } = useI18n();
+  const reduceMotion = usePrefersReduceMotion();
+  const { width, height, fontScale } = useWindowDimensions();
   const [index, setIndex] = useState(0);
-  const { width, height } = useWindowDimensions();
-  const insets = useSafeAreaInsets();
-  const pageWidth = Math.max(1, width - insets.left - insets.right);
-  const artSize = Math.min(280, pageWidth * 0.7, height * 0.32);
-  const reducedMotion = usePrefersReduceMotion();
+  const [pageWidth, setPageWidth] = useState(width);
+  const previousWidth = useRef(pageWidth);
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  const compact = height < 700 || fontScale > 1.25;
+  const artSize = Math.round(Math.min(pageWidth * 0.82, height * (compact ? 0.35 : 0.41), 410));
+  const english = locale === "en";
+  const skip = english ? "Skip" : "Ka bood";
+  const action = index === SLIDES.length - 1
+    ? english ? "Get Started" : "Bilow"
+    : english ? "Continue" : "Sii wad";
 
-  const handleNext = () => {
-    if (index < SLIDES.length - 1) {
-      const next = index + 1;
-      setIndex(next);
-      scrollRef.current?.scrollTo({ x: next * pageWidth, animated: !reducedMotion });
-    } else {
-      AsyncStorage.setItem(ONBOARDING_KEY, "1").catch(() => {});
-      router.replace("/(tabs)/home");
-    }
+  // A resize can change the page width without changing the selected slide.
+  useEffect(() => {
+    if (previousWidth.current === pageWidth) return;
+    previousWidth.current = pageWidth;
+    scrollRef.current?.scrollTo({ x: index * pageWidth, animated: false });
+  }, [index, pageWidth]);
+
+  const progress = useAnimatedStyle(() => ({
+    transform: [{
+      translateX: reduceMotion
+        ? index * DOT_STEP
+        : withTiming(index * DOT_STEP, { duration: 240 }),
+    }],
+  }), [index, reduceMotion]);
+
+  const moveTo = (next: number) => {
+    setIndex(next);
+    scrollRef.current?.scrollTo({ x: next * pageWidth, animated: !reduceMotion });
   };
 
   const handleSkip = () => {
@@ -74,113 +91,243 @@ export default function OnboardingScreen() {
     router.replace("/(tabs)/home");
   };
 
+  const handleNext = () => {
+    if (index < SLIDES.length - 1) {
+      moveTo(index + 1);
+    } else {
+      handleSkip();
+    }
+  };
 
   return (
-    <SafeAreaView style={styles.container}>
-      {/* Top bar with logo and skip */}
-      <View style={styles.topBar}>
-        <BrandSignature compact />
-        <TouchableOpacity accessibilityRole="button" onPress={handleSkip} style={styles.skipBtn}>
-          <Text style={styles.skipText}>
-            {locale === "en" ? "Skip" : "Ka bood"}
+    <LinearGradient
+      colors={["#FFE9D2", COLORS.warmWhite, COLORS.white]}
+      locations={[0, 0.62, 1]}
+      style={styles.container}
+    >
+      <SafeAreaView style={styles.safeArea}>
+        <View style={styles.topBar}>
+          <Text
+            style={styles.wordmark}
+            accessibilityLabel="ChinaSuuq"
+            allowFontScaling={false}
+          >
+            China<Text style={styles.accent}>Suuq</Text>
           </Text>
-        </TouchableOpacity>
-      </View>
+          <TouchableOpacity
+            onPress={handleSkip}
+            style={styles.skipBtn}
+            accessibilityRole="button"
+            accessibilityLabel={skip}
+          >
+            <Text style={styles.skipText}>{skip}</Text>
+          </TouchableOpacity>
+        </View>
 
-      {/* Slides */}
-      <ScrollView
-        ref={scrollRef}
-        horizontal
-        onLayout={() => scrollRef.current?.scrollTo({ x: index * pageWidth, animated: false })}
-        pagingEnabled
-        showsHorizontalScrollIndicator={false}
-        onMomentumScrollEnd={(e) => {
-          const i = Math.round(e.nativeEvent.contentOffset.x / pageWidth);
-          setIndex(Math.max(0, Math.min(SLIDES.length - 1, i)));
-        }}
-      >
-        {SLIDES.map((s) => (
-          <ScrollView key={s.id} style={{ width: pageWidth, flexGrow: 0 }} contentContainerStyle={styles.slide}
-            showsVerticalScrollIndicator={false}>
-            {/* Illustration */}
-            <View style={styles.illustrationWrap}>
-              <Image source={s.image} style={{ width: artSize, height: artSize }} contentFit="contain" />
-            </View>
+        <ScrollView
+          ref={scrollRef}
+          style={styles.pager}
+          horizontal
+          pagingEnabled
+          showsHorizontalScrollIndicator={false}
+          onLayout={({ nativeEvent }) => {
+            if (nativeEvent.layout.width > 0) setPageWidth(nativeEvent.layout.width);
+          }}
+          onMomentumScrollEnd={({ nativeEvent }) => {
+            const position = Math.round(nativeEvent.contentOffset.x / pageWidth);
+            setIndex(Math.max(0, Math.min(SLIDES.length - 1, position)));
+          }}
+        >
+          {SLIDES.map((slide, i) => (
+            <ScrollView
+              key={slide.id}
+              style={[styles.page, { width: pageWidth }]}
+              contentContainerStyle={styles.slide}
+              showsVerticalScrollIndicator={false}
+              accessibilityElementsHidden={i !== index}
+              importantForAccessibility={i === index ? "auto" : "no-hide-descendants"}
+            >
+              <View style={{ width: artSize, height: artSize }}>
+                <LinearGradient
+                  colors={["#FFF7ED", "#FFE2BE"]}
+                  start={{ x: 0.25, y: 0 }}
+                  end={{ x: 0.8, y: 1 }}
+                  style={styles.halo}
+                />
+                <Image
+                  source={slide.image}
+                  style={styles.illustration}
+                  contentFit="contain"
+                  accessible={false}
+                />
+              </View>
+              <Text
+                accessibilityRole="header"
+                style={[styles.title, compact && styles.titleCompact]}
+              >
+                {english ? slide.title_en : slide.title_so}
+              </Text>
+              <Text style={styles.subtitle}>
+                {english ? slide.subtitle_en : slide.subtitle_so}
+              </Text>
+            </ScrollView>
+          ))}
+        </ScrollView>
 
-            {/* Text */}
-            <Text accessibilityRole="header" style={styles.title}>
-              {locale === "en" ? s.title_en : s.title_so}
-            </Text>
-            <Text style={styles.subtitle}>
-              {locale === "en" ? s.subtitle_en : s.subtitle_so}
-            </Text>
-          </ScrollView>
-        ))}
-      </ScrollView>
-
-      {/* Dots */}
-      <View accessible accessibilityRole="progressbar" accessibilityValue={{ now: index + 1, min: 1, max: SLIDES.length }} style={styles.dots}>
-        {SLIDES.map((_, i) => (
-          <View
-            key={i}
-            style={[styles.dot, i === index && styles.dotActive]}
-          />
-        ))}
-      </View>
-
-      {/* CTA Button */}
-      <View style={styles.actions}>
-        <TouchableOpacity accessibilityRole="button" style={styles.primaryBtn} onPress={handleNext} activeOpacity={0.85}>
-          <Text style={styles.primaryBtnText}>
-            {index === SLIDES.length - 1
-              ? locale === "en" ? "Get Started" : "Bilow"
-              : locale === "en" ? "Continue" : "Sii wad"}
-          </Text>
-        </TouchableOpacity>
-      </View>
-    </SafeAreaView>
+        <View style={[styles.actions, compact && styles.actionsCompact]}>
+          <View style={styles.dots}>
+            {SLIDES.map((slide, i) => (
+              <TouchableOpacity
+                key={slide.id}
+                style={styles.dotTarget}
+                onPress={() => moveTo(i)}
+                accessibilityRole="button"
+                accessibilityLabel={english ? slide.title_en : slide.title_so}
+                accessibilityState={{ selected: i === index }}
+              >
+                <View style={styles.dot} />
+              </TouchableOpacity>
+            ))}
+            <Animated.View pointerEvents="none" style={[styles.activeDot, progress]} />
+          </View>
+          <AuthSubmitButton label={action} onPress={handleNext} />
+        </View>
+      </SafeAreaView>
+    </LinearGradient>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: COLORS.warmWhite },
+  container: {
+    flex: 1,
+    backgroundColor: COLORS.warmWhite,
+  },
+  safeArea: {
+    flex: 1,
+  },
   topBar: {
-    flexDirection: "row", justifyContent: "space-between", alignItems: "center",
-    paddingHorizontal: 20, paddingVertical: 12,
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    alignSelf: "center",
+    width: "100%",
+    maxWidth: 880,
+    paddingHorizontal: SPACING.xl,
+    paddingVertical: SPACING.sm,
+    gap: SPACING.md,
   },
-  skipBtn: { padding: 10, minHeight: 44, justifyContent: "center" },
-  skipText: { fontSize: 15, fontFamily: FONTS.semibold, color: COLORS.textSecondary },
-
+  wordmark: {
+    fontSize: 26,
+    fontFamily: FONTS.bold,
+    letterSpacing: -1.65,
+    color: "#191816",
+  },
+  accent: {
+    color: "#FF690F",
+  },
+  skipBtn: {
+    flexShrink: 1,
+    minWidth: 54,
+    minHeight: 44,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.sm,
+    borderRadius: RADIUS.pill,
+    backgroundColor: "#FFFFFFC9",
+  },
+  skipText: {
+    fontSize: 14,
+    fontFamily: FONTS.semibold,
+    color: "#51483E",
+  },
+  pager: {
+    flex: 1,
+  },
+  page: {
+    flexGrow: 0,
+    flexShrink: 0,
+  },
   slide: {
-    flexGrow: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 24, paddingVertical: 16,
+    flexGrow: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: SPACING.xl,
+    paddingVertical: SPACING.lg,
   },
-  illustrationWrap: { marginBottom: 24, borderRadius: 30, overflow: "hidden" },
-
+  halo: {
+    position: "absolute",
+    left: "5%",
+    top: "5%",
+    height: "90%",
+    width: "90%",
+    borderRadius: RADIUS.pill,
+    borderWidth: 1,
+    borderColor: COLORS.white,
+  },
+  illustration: {
+    width: "100%",
+    height: "100%",
+  },
   title: {
-    fontSize: 28, fontFamily: FONTS.bold, color: COLORS.black, textAlign: "center",
-    letterSpacing: -0.6, marginBottom: 12,
+    maxWidth: 460,
+    fontSize: 34,
+    lineHeight: 40,
+    fontFamily: FONTS.bold,
+    color: "#191816",
+    textAlign: "center",
+    letterSpacing: -1.3,
+    marginTop: SPACING.xxxl,
+  },
+  titleCompact: {
+    fontSize: 28,
+    lineHeight: 34,
+    letterSpacing: -1,
+    marginTop: SPACING.lg,
   },
   subtitle: {
-    fontSize: 15, color: COLORS.textSecondary, textAlign: "center", lineHeight: 22, maxWidth: 320,
+    fontSize: 16,
+    fontFamily: FONTS.regular,
+    color: "#695F55",
+    textAlign: "center",
+    lineHeight: 24,
+    maxWidth: 390,
+    marginTop: SPACING.md,
   },
-
   dots: {
-    flexDirection: "row", justifyContent: "center", gap: 8, marginBottom: 24,
+    alignSelf: "center",
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  dotTarget: {
+    width: DOT_STEP,
+    height: DOT_STEP,
+    justifyContent: "center",
+    alignItems: "center",
   },
   dot: {
-    width: 8, height: 8, borderRadius: 4, backgroundColor: COLORS.gray300,
+    width: 8,
+    height: 8,
+    borderRadius: RADIUS.pill,
+    backgroundColor: "#D9CFC4",
   },
-  dotActive: {
-    width: 24, backgroundColor: COLORS.primary,
+  activeDot: {
+    position: "absolute",
+    left: (DOT_STEP - 26) / 2,
+    top: (DOT_STEP - 8) / 2,
+    width: 26,
+    height: 8,
+    borderRadius: RADIUS.pill,
+    backgroundColor: "#FF690F",
   },
-
-  actions: { paddingHorizontal: 24, paddingBottom: 16 },
-  primaryBtn: {
-    backgroundColor: COLORS.primary, paddingVertical: 16, borderRadius: RADIUS.lg,
-    alignItems: "center", shadowColor: COLORS.primary, shadowOpacity: 0.35,
-    shadowRadius: 16, shadowOffset: { width: 0, height: 8 }, elevation: 8,
+  actions: {
+    alignSelf: "center",
+    width: "100%",
+    maxWidth: 500,
+    paddingHorizontal: SPACING.xl,
+    paddingBottom: SPACING.xxl,
   },
-  primaryBtnText: {
-    color: COLORS.black, fontSize: 17, fontFamily: FONTS.semibold, letterSpacing: 0.3,
+  actionsCompact: {
+    paddingBottom: SPACING.md,
   },
 });

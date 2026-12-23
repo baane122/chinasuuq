@@ -42,6 +42,8 @@ export function usePrefersReduceMotion(): boolean {
   useEffect(() => {
     const l = (v: boolean) => setReduce(v);
     listeners.add(l);
+    // The initial async read can finish between render and effect registration.
+    if (cached !== null) setReduce(cached);
     return () => {
       listeners.delete(l);
     };

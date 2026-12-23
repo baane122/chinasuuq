@@ -21,7 +21,7 @@ import assert from "node:assert/strict";
 const ROOT = process.cwd();
 const read = (p) => readFileSync(join(ROOT, p), "utf8");
 
-const SCREEN = read("app/marketplace/[marketplace].tsx");
+const SCREEN = read("src/components/staff/StaffMarketplaceBrowser.tsx");
 const AI = read("src/lib/webviewScripts.ai.ts");
 const CAPTURE = read("src/lib/webviewScripts.ts");
 const USD = read("src/lib/webviewUsd.ts");
