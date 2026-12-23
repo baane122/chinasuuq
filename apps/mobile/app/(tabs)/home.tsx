@@ -16,6 +16,7 @@ import { Bell, Globe, Camera, Search as SearchIcon } from "lucide-react-native";
 import { useRouter } from "expo-router";
 import * as Haptics from "expo-haptics";
 import { LinearGradient } from "expo-linear-gradient";
+import { useMobileHome } from "@/components/home/useMobileHome";
 import { OrangeCampaigns } from "@/components/home/OrangeCampaigns";
 import { COLORS, SPACING, RADIUS, FONTS } from "@/lib/theme";
 import { useAuthStore } from "@/store/auth";
@@ -61,6 +62,7 @@ export default function HomeTab() {
   }, [user?.role, initFromProfile]);
   const { t, locale, setLocale } = useI18n();
   const { height: viewportHeight, width: viewportWidth } = useWindowDimensions();
+  const { campaigns, refreshCampaigns } = useMobileHome();
   const [campaignVisible, setCampaignVisible] = useState(true);
   // Chip selection is a REAL category id now (uuid from `categories`, or
   // `text:<key>` for the fallback vocabulary), no longer one of ten hardcoded
@@ -141,9 +143,9 @@ export default function HomeTab() {
     setRefreshing(true);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     // skip cache, pull fresh from Supabase
-    await Promise.all([loadProducts(true), loadTrending(true)]);
+    await Promise.all([loadProducts(true), loadTrending(true), refreshCampaigns()]);
     setRefreshing(false);
-  }, [loadProducts, loadTrending]);
+  }, [loadProducts, loadTrending, refreshCampaigns]);
 
   /**
    * Marks the trending section as seen so the cards may report real views.
@@ -413,7 +415,7 @@ export default function HomeTab() {
               <Camera size={19} color="white" />
             </TouchableOpacity>
           </View>
-          <OrangeCampaigns so={locale === "so"} city={user?.city} visible={campaignVisible} />
+          <OrangeCampaigns campaigns={campaigns} so={locale === "so"} city={user?.city} visible={campaignVisible} />
         </LinearGradient>
         <View style={styles.marketRow}>
           {markets.map((market) => (
@@ -522,6 +524,7 @@ export default function HomeTab() {
     [
       locale,
       setLocale,
+      campaigns,
       campaignVisible,
       viewportWidth,
       user?.city,

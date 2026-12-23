@@ -20,29 +20,22 @@ import { ArrowRight, Pause, Plane, Play, ScanLine } from "lucide-react-native";
 import { COLORS, FONTS } from "@/lib/theme";
 import { usePrefersReduceMotion } from "@/lib/useReduceMotion";
 
-const photos = [
-  require("../../../assets/hargeisa/shopper.webp"),
-  require("../../../assets/hargeisa/recipient.webp"),
-  require("../../../assets/hargeisa/friends.webp"),
-];
-const duration = 6000;
+import { bannerText, type Banner, type MobileHome } from "@/api/mobileHome";
+
+const photos = {
+  shopper: require("../../../assets/hargeisa/shopper.webp"),
+  recipient: require("../../../assets/hargeisa/recipient.webp"),
+  friends: require("../../../assets/hargeisa/friends.webp"),
+};
+const tones = {
+  orange: ["#ff6804", "#ff7504", "#ffac37"],
+  peach: ["#ffdfc2", "#ffe6d2", "#ffbc88"],
+  ink: ["#181513", "#2b2421", "#614136"],
+} as const;
 const ease = Easing.inOut(Easing.sin);
 
-function copy(i: number, so: boolean, city: string) {
-  if (i === 0)
-    return so
-      ? ["Shiinaha", "ilaa " + city + ".", "Soo iibso"]
-      : ["From China", "to " + city + ".", "Shop now"];
-  if (i === 1)
-    return so ? ["Suuqyo badan.", "Hal rar.", "Suuqyada"] : ["Many stores.", "Ship once.", "All markets"];
-  return so
-      ? ["Ma aragtay?", "Sawir ka qaad.", "Sawir ku raadi"]
-      : ["See it?", "Snap it.", "Find by photo"];
-
-}
-
 function Slide({
-  index,
+  slide,
   width,
   height,
   active,
@@ -50,7 +43,7 @@ function Slide({
   city,
   so,
 }: {
-  index: number;
+  slide: Banner;
   width: number;
   height: number;
   active: boolean;
@@ -61,29 +54,15 @@ function Slide({
   const router = useRouter();
   const pulse = useRef(new Animated.Value(0)).current;
   const enter = useRef(new Animated.Value(1)).current;
-  const [one, two, button] = copy(index, so, city);
-  const friends = index === 2;
-  const searchPhoto = friends;
-  // Leave the illustration unobstructed, including on narrow phones with
-  // the wider Somali copy. Device text fitting covers longer profile cities.
-  const titleWidth =
-    index === 0
-      ? city === "Hargeisa"
-        ? so
-          ? 6.08
-          : 5.58
-        : Math.max(6.2, two.length * 0.53)
-      : index === 1
-        ? so
-          ? 6.87
-          : 5.91
-        : so
-          ? searchPhoto
-            ? 6.65
-            : 7.5
-          : searchPhoto
-            ? 4.55
-            : 5.96;
+  const [one, two, button] = bannerText(slide, so, city);
+  const [failedImage, setFailedImage] = useState<string | null>(null);
+  const custom = slide.image !== failedImage ? slide.image : null;
+  const friends = slide.art === "friends";
+  const searchPhoto = slide.action === "photo";
+  const colors = tones[slide.tone];
+  const titleColor = slide.tone === "peach" ? "#231d19" : "#fff";
+  // Both headlines share one size. Native fitting handles wide glyphs and profile cities.
+  const titleWidth = Math.max(4.55, Math.max(one.length, two.length) * 0.51);
   const size = Math.min(height * 0.151, (width * (friends ? 0.407 : 0.42)) / titleWidth);
   const move = (start: number, end: number) =>
     pulse.interpolate({ inputRange: [0, 1], outputRange: [start, end] });
@@ -123,9 +102,14 @@ function Slide({
   }, [active, animate, pulse, enter]);
 
   const open = () => {
-    if (index === 1) router.push("/(tabs)/markets");
-    else if (searchPhoto) router.push({ pathname: "/search", params: { photo: "1" } });
-    else router.push("/search");
+    switch (slide.action) {
+      case "markets": return router.push("/(tabs)/markets");
+      case "categories": return router.push("/(tabs)/categories");
+      case "basket": return router.push("/(tabs)/basket");
+      case "photo": return router.push({ pathname: "/search", params: { photo: "1" } });
+      case "search": return router.push("/search");
+      default: return router.push({ pathname: "/search", params: { marketplace: slide.action } });
+    }
   };
   return (
     <TouchableOpacity
@@ -139,7 +123,7 @@ function Slide({
       onPress={open}
     >
       <LinearGradient
-        colors={["#ff6804", "#ff7504", "#ffac37"]}
+        colors={colors}
         locations={[0, 0.5, 1]}
         style={StyleSheet.absoluteFill}
         start={{ x: 0, y: 0 }}
@@ -191,20 +175,32 @@ function Slide({
         style={[
           styles.subject,
           {
-            width: friends ? width * 0.53 : height * 1.01,
-            height: height * 0.962,
-            right: friends ? 0 : width * 0.24 - height * 0.505,
+            width: custom ? width / 2 : friends ? width * 0.53 : height * 1.01,
+            height: custom ? height : height * 0.962,
+            bottom: custom ? 0 : -1,
+            right: custom || friends ? 0 : width * 0.24 - height * 0.505,
             transform: [{ translateX: enter.interpolate({ inputRange: [0, 1], outputRange: [12, 0] }) }],
           },
         ]}
       >
         <Image
           style={StyleSheet.absoluteFill}
-          source={photos[index]}
-          contentFit={friends ? "cover" : "contain"}
-          contentPosition={friends ? "top center" : "bottom center"}
+          key={custom ?? slide.art}
+          source={custom ? { uri: custom } : photos[slide.art]}
+          contentFit={custom || friends ? "cover" : "contain"}
+          contentPosition={custom ? "center" : friends ? "top center" : "bottom center"}
+          cachePolicy="memory-disk"
+          onError={custom ? () => setFailedImage(custom) : undefined}
           transition={0}
         />
+        {custom && (
+          <LinearGradient
+            colors={[colors[1], colors[1] + "00"]}
+            start={{ x: 0, y: 0.5 }}
+            end={{ x: 0.27, y: 0.5 }}
+            style={StyleSheet.absoluteFill}
+          />
+        )}
       </Animated.View>
       <Animated.View
         style={{
@@ -222,7 +218,7 @@ function Slide({
           />
         </Svg>
       </Animated.View>
-      {friends ? (
+      {custom ? null : friends ? (
         <Animated.View
           style={[
             styles.tryBag,
@@ -277,7 +273,7 @@ function Slide({
             maxFontSizeMultiplier={1.1}
             style={[
               styles.title,
-              { fontSize: size, lineHeight: Math.round(size * 1.11), letterSpacing: -size * 0.049 },
+              { color: titleColor, fontSize: size, lineHeight: Math.round(size * 1.11), letterSpacing: -size * 0.049 },
             ]}
           >
             {line}
@@ -313,14 +309,17 @@ function Slide({
 }
 
 export const OrangeCampaigns = memo(function OrangeCampaigns({
+  campaigns,
   so,
   city,
   visible,
 }: {
+  campaigns: MobileHome;
   so: boolean;
   city?: string | null;
   visible: boolean;
 }) {
+  const { slides, autoplay, rotationSeconds } = campaigns;
   const { width: screen } = useWindowDimensions();
   const width = Math.min(878, Math.max(1, screen - 32));
   const height = Math.round(Math.min(width / 1.98, 310));
@@ -333,14 +332,16 @@ export const OrangeCampaigns = memo(function OrangeCampaigns({
         ? "Soomaaliya"
         : "Somalia";
   const pager = useRef<ComponentRef<typeof ScrollView>>(null);
-  const [current, setCurrent] = useState(0);
+  const [selected, setSelected] = useState(0);
+  const current = selected < slides.length ? selected : 0;
+  const order = slides.map((slide) => slide.id).join("|");
   const [paused, setPaused] = useState(false);
   const [focused, setFocused] = useState(false);
   const [foreground, setForeground] = useState(AppState.currentState !== "background");
   const [reader, setReader] = useState(false);
   const [dragging, setDragging] = useState(false);
   const reduce = usePrefersReduceMotion();
-  const play = !paused && !reduce && !reader && visible && focused && foreground && !dragging;
+  const play = autoplay && !paused && !reduce && !reader && visible && focused && foreground && !dragging;
   useFocusEffect(
     useCallback(() => {
       setFocused(true);
@@ -365,18 +366,23 @@ export const OrangeCampaigns = memo(function OrangeCampaigns({
       voice.remove();
     };
   }, []);
+  useEffect(() => {
+    setSelected(0);
+    setDragging(false);
+    pager.current?.scrollTo({ x: 0, animated: false });
+  }, [order]);
   const go = useCallback(
     (next: number) => {
       pager.current?.scrollTo({ x: next * width, animated: !reduce && !reader });
-      setCurrent(next);
+      setSelected(next);
     },
     [width, reduce, reader],
   );
   useEffect(() => {
-    if (!play) return;
-    const timer = setTimeout(() => go((current + 1) % photos.length), duration);
+    if (!play || slides.length < 2) return;
+    const timer = setTimeout(() => go((current + 1) % slides.length), rotationSeconds * 1000);
     return () => clearTimeout(timer);
-  }, [play, current, go]);
+  }, [play, current, go, slides.length, rotationSeconds]);
   return (
     <View style={[styles.frame, { width, height }]}>
       <ScrollView
@@ -389,17 +395,17 @@ export const OrangeCampaigns = memo(function OrangeCampaigns({
         onScrollEndDrag={() => setDragging(false)}
         onMomentumScrollEnd={(e) => {
           setDragging(false);
-          setCurrent(
-            Math.min(photos.length - 1, Math.max(0, Math.round(e.nativeEvent.contentOffset.x / width))),
+          setSelected(
+            Math.min(slides.length - 1, Math.max(0, Math.round(e.nativeEvent.contentOffset.x / width))),
           );
         }}
       >
-        {photos.map((_, i) => (
+        {slides.map((slide, i) => (
           <Slide
-            key={i}
+            key={slide.id}
             width={width}
             height={height}
-            index={i}
+            slide={slide}
             active={current === i}
             animate={play}
             city={destination}
@@ -407,21 +413,25 @@ export const OrangeCampaigns = memo(function OrangeCampaigns({
           />
         ))}
       </ScrollView>
-      <View style={styles.dots}>
-        {photos.map((_, i) => (
+      {slides.length > 1 && <View style={styles.dots}>
+        {slides.map((slide, i) => (
           <TouchableOpacity
-            key={i}
+            key={slide.id}
             accessibilityRole="button"
             accessibilityLabel={(so ? "Bogga " : "Banner ") + (i + 1)}
             accessibilityState={{ selected: i === current }}
             onPress={() => go(i)}
             style={styles.dotButton}
           >
-            <View style={[styles.dot, i === current && styles.chosen]} />
+            <View style={[
+              styles.dot,
+              i === current && styles.chosen,
+              slides[current]?.tone === "peach" && { backgroundColor: i === current ? "#231d19" : "#231d1970" },
+            ]} />
           </TouchableOpacity>
         ))}
-      </View>
-      {!reader && !reduce && (
+      </View>}
+      {autoplay && !reader && !reduce && (
         <TouchableOpacity
           onPress={() => setPaused((v) => !v)}
           style={styles.toggle}
@@ -442,7 +452,7 @@ export const OrangeCampaigns = memo(function OrangeCampaigns({
 const styles = StyleSheet.create({
   frame: { alignSelf: "center", overflow: "hidden", borderRadius: 22, backgroundColor: "#ff7005" },
   sun: { position: "absolute", backgroundColor: "#ffce6855", borderColor: "#ffe0a04d" },
-  subject: { position: "absolute", bottom: -1 },
+  subject: { position: "absolute" },
   copy: {
     position: "absolute",
     left: "5.7%",

@@ -42,7 +42,7 @@
         "backgroundColor": "#FFFCF8"
       },
       "package": "com.chinasuuq.app",
-      "versionCode": 6
+      "versionCode": 7
     },
     "web": {
       "favicon": "./assets/images/favicon.png"
