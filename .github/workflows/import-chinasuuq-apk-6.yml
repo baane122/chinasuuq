@@ -1,0 +1,32 @@
+name: Verify Expo APK 6 for ChinaSuuq
+on:
+  push:
+    branches: ['publish/unified-android-6']
+    paths: ['.github/workflows/import-chinasuuq-apk-6.yml']
+permissions:
+  contents: write
+jobs:
+  import:
+    if: github.repository == 'baane122/chinasuuq' && github.ref == 'refs/heads/publish/unified-android-6'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Download and verify the signed Expo artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location --retry 3 --max-time 200 --proto '=https' --proto-redir '=https' 'https://expo.dev/artifacts/eas/B4IMr73Y672xhGAfjlkba24AfETLbfLLRtR8s5cPh6g.apk' -o ChinaSuuq.apk
+          echo '76a1c1e56f2821ce62767dd7e8fc7c1e10d296b80ba8482d8c6ae0c25d0deba7  ChinaSuuq.apk' | sha256sum -c -
+          test "$(stat -c %s ChinaSuuq.apk)" = '62564541'
+          test "$(git hash-object ChinaSuuq.apk)" = '0b2223da946949c8507ebbd90b8a1134dae40e63'
+          unzip -tq ChinaSuuq.apk
+      - name: Store only the verified Git blob
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 -c 'import json,base64; print(json.dumps({"encoding":"base64","content":base64.b64encode(open("ChinaSuuq.apk","rb").read()).decode()}))' > request.json
+          sha="$(gh api --method POST repos/baane122/chinasuuq/git/blobs --input request.json --jq .sha)"
+          test "$sha" = '0b2223da946949c8507ebbd90b8a1134dae40e63'
+          echo "Verified APK blob $sha"
