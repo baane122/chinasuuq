@@ -483,6 +483,11 @@
     "name",
     "slug"
   ],
+  "mobile_home": [
+    "key",
+    "updated_at",
+    "value"
+  ],
   "moq_review_queue": [
     "id",
     "last_synced_at",
@@ -1018,5 +1023,10 @@
     "notes",
     "order_id",
     "user_id"
+  ],
+  "whatsapp_templates": [
+    "key",
+    "updated_at",
+    "value"
   ]
 }

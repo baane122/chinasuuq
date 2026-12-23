@@ -20,6 +20,8 @@ import { useI18n } from "@/lib/i18n";
 import { pickTitle, recordProductEvent, type CatalogProduct } from "@/lib/catalog";
 import { formatUsd, usdFromCny, useFx, type FxRates } from "@/lib/fx";
 import { getMarketplace } from "@/lib/marketplaces";
+import { defaults, fillMessage } from "@/lib/whatsappTemplates";
+import { useWhatsAppTemplates } from "@/lib/whatsappPublished";
 import { waLink } from "@/lib/whatsapp";
 
 /**
@@ -29,9 +31,9 @@ import { waLink } from "@/lib/whatsapp";
  * point at, and must not pretend it does — the whole card opens a WhatsApp
  * enquiry that already names the product.
  */
-export function enquiryLink(product: CatalogProduct, title: string): string {
+export function enquiryLink(product: CatalogProduct, title: string, template = defaults.product.en): string {
   const lines = [
-    `Hello ChinaSuuq, I am interested in: ${title}`,
+    fillMessage(template, { product: title }),
     product.priceCnyMin !== null ? `Listing price: ¥${product.priceCnyMin}${product.priceCnyMax && product.priceCnyMax !== product.priceCnyMin ? `–${product.priceCnyMax}` : ""} CNY` : null,
     product.marketplace ? `Source: ${product.marketplace}` : null,
     product.source_url ? product.source_url : null,
@@ -138,6 +140,7 @@ export default function ProductCard({
   compact = false,
 }: ProductCardProps) {
   const { t, locale } = useI18n();
+  const template = useWhatsAppTemplates().product[locale];
   // Cards mount 12–24 at a time, so fx must stay the single cached read
   // `fx.ts` already dedupes rather than become a per-card query.
   const fx = useFx();
@@ -259,7 +262,7 @@ export default function ProductCard({
               it opens a WhatsApp enquiry that already names the product — the
               website has no product page, the app does. */}
           <a
-            href={enquiryLink(product, displayTitle)}
+            href={enquiryLink(product, displayTitle, template)}
             target="_blank"
             rel="noopener noreferrer"
             onClick={handleClick}

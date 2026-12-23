@@ -4,7 +4,8 @@ import Link from "next/link";
 import { useState } from "react";
 import { ArrowUpRight, Minus, Plus } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
-import { waLink, WHATSAPP_NUMBER } from "@/lib/whatsapp";
+import { WHATSAPP_NUMBER } from "@/lib/whatsapp";
+import { useSupportLink } from "@/lib/whatsappPublished";
 
 const questions = [
   {
@@ -39,6 +40,7 @@ const questions = [
 
 export default function Help({ standalone = false }: { standalone?: boolean }) {
   const { locale } = useI18n();
+  const supportLink = useSupportLink();
   const so = locale === "so";
   const [open, setOpen] = useState<number | null>(null);
   const Heading = standalone ? "h1" : "h2";
@@ -48,7 +50,7 @@ export default function Help({ standalone = false }: { standalone?: boolean }) {
       <div>
         <Heading className="sf-title">{so ? "Su’aalaha guud" : "Common questions"}<em>.</em></Heading>
         <p className="sf-body">{so ? "Waad nagula hadli kartaa Soomaali ama Ingiriisi." : "Talk to our team in Somali or English."}</p>
-        <a href={waLink()} target="_blank" rel="noopener noreferrer" className="sf-text-link">
+        <a href={supportLink} target="_blank" rel="noopener noreferrer" className="sf-text-link">
           {so ? "Nagala hadal WhatsApp" : "Chat on WhatsApp"} <ArrowUpRight />
         </a>
         {!standalone && (

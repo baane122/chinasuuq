@@ -126,7 +126,7 @@ const HOME_LIMIT = 12;
 
 const TABS: { value: Tab; label: string; icon: typeof Pin; hint: string }[] = [
   { value: "shelf", label: "Shelf", icon: Pin, hint: "The ordered staff-picked list customers see first" },
-  { value: "mobile", label: "Mobile screens", icon: Smartphone, hint: "Preview and manage the Home row in the app" },
+  { value: "mobile", label: "Pinned products", icon: Smartphone, hint: "Preview and manage the Home row in the app" },
   { value: "behaviour", label: "Behaviour", icon: Flame, hint: "The live ranking over product_events" },
   { value: "insights", label: "Insights", icon: TrendingUp, hint: "Fill, demand mix and momentum, from the same rows" },
   { value: "ledger", label: "Event ledger", icon: ListChecks, hint: "Raw recorded customer actions" },

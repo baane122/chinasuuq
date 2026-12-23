@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { MarketIcon } from "@/components/admin/UnifiedMarkets";
-import { useAdminPermissions } from "@/lib/admin/permissions";
 import { useLoaderEffect } from "@/lib/useLoaderEffect";
 import { useState, useCallback } from "react";
 import {
@@ -126,8 +125,6 @@ const emptyForm = {
 
 export default function AdminMarketplacesPage() {
   const toast = useToast();
-  const permissions = useAdminPermissions();
-  const canManage = permissions.isSuperAdmin || (!permissions.checksFailed && permissions.grants.has("manage_roles"));
   const [accounts, setAccounts] = useState<MarketplaceAccount[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [panelOpen, setPanelOpen] = useState(false);
@@ -273,9 +270,9 @@ export default function AdminMarketplacesPage() {
         subtitle="Connected seller accounts and platform status"
         actions={
           <>
-            {canManage && <Link href="/admin/settings/?tab=marketplaces" className="admin-btn-outline">
-              <Globe className="h-4 w-4"/> Search controls
-            </Link>}
+            <Link href="/admin/market-search/" className="admin-btn-outline">
+              <Globe className="h-4 w-4"/> Unified search
+            </Link>
             <button onClick={fetchAccounts} className="admin-btn-outline">
               <RefreshCw className="h-4 w-4" /> Refresh
             </button>

@@ -6,7 +6,7 @@ import { useI18n } from "@/lib/i18n";
 import AppTour from "./AppTour";
 import { heroSources, defaultLanding, type LandingContent } from "@/lib/landingContent";
 import { androidDownload } from "@/lib/androidDownload";
-import { waLink } from "@/lib/whatsapp";
+import { useSupportLink } from "@/lib/whatsappPublished";
 import { useState } from "react";
 
 function RouteLabel({ so }: { so: boolean }) {
@@ -34,6 +34,7 @@ function RouteLabel({ so }: { so: boolean }) {
 
 export default function Hero({ campaign = defaultLanding }: { campaign?: LandingContent }) {
   const { locale, t } = useI18n();
+  const supportLink = useSupportLink();
   const so = locale === "so";
   const [paused, setPaused] = useState(false);
   const copy = campaign[locale];
@@ -51,7 +52,7 @@ export default function Hero({ campaign = defaultLanding }: { campaign?: Landing
           </h1>
           <p>{copy.body}</p>
           <div className="market-actions">
-            <a href={download ? androidDownload.href : chat ? waLink() : "/quote/"} download={download}
+            <a href={download ? androidDownload.href : chat ? supportLink : "/quote/"} download={download}
               className="sf-btn market-primary">
               {copy.cta}{download ? <Download /> : chat ? <MessageCircle /> : <ArrowRight />}
             </a>

@@ -234,9 +234,9 @@ test("all staff sections fit phone and desktop screens without route errors", as
   test.setTimeout(100_000);
   const errors: string[] = [];
   page.on("pageerror", error => errors.push(error.message));
-  const sections = ["", "activity", "ai", "customers", "marketplaces", "notifications",
+  const sections = ["", "activity", "ai", "customers", "landing", "market-search", "marketplaces", "mobile", "notifications",
     "orders", "payments", "products", "queue", "quotes", "rates", "settings", "shipments",
-    "sourcing", "staff", "trending", "warehouse"];
+    "sourcing", "staff", "trending", "warehouse", "whatsapp"];
   for (const width of [320, 1366]) {
     await page.setViewportSize({ width, height: 810 });
     for (const section of sections) {

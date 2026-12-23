@@ -1,5 +1,6 @@
 import localFont from "next/font/local";
 import { siteIcons } from "@/lib/siteIcons";
+import { WhatsAppProvider } from "@/lib/whatsappPublished";
 import Header from "@/components/landing/Header";
 import Footer from "@/components/landing/Footer";
 import "./storefront.css";
@@ -13,9 +14,11 @@ export const metadata = siteIcons;
 export default function PublicLayout({ children }: { children: React.ReactNode }) {
   return (
     <div className={`storefront ${display.variable}`}>
-      <Header />
-      <main id="main">{children}</main>
-      <Footer />
+      <WhatsAppProvider>
+        <Header />
+        <main id="main">{children}</main>
+        <Footer />
+      </WhatsAppProvider>
     </div>
   );
 }

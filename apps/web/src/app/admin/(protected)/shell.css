@@ -1,20 +1,20 @@
 /* A fixed frame around the workspace. The rail and page scroll separately. */
 .admin-shell { --toolbar-height: 68px; }
 #admin-rail {
-  --rail-quiet: #a3afbe;
-  --rail-rule: #ffffff16;
-  --rail-hover: #ffffff0f;
+  --rail-quiet: var(--admin-text-faint);
+  --rail-rule: var(--admin-border);
+  --rail-hover: var(--admin-surface-2);
   z-index: 50;
   flex: none;
   display: flex;
   flex-direction: column;
   width: clamp(224px, 17vw, 250px);
-  color: #f7f9fc;
-  background: linear-gradient(165deg, #181f2a, #10151e 62%);
+  color: var(--admin-text);
+  background: var(--admin-surface);
   border-inline-end: 1px solid var(--rail-rule);
 }
 #admin-rail[data-compact=true] { width: 76px; }
-#admin-rail :is(a, button):focus-visible { outline: 2px solid white; outline-offset: 1px; }
+#admin-rail :is(a, button):focus-visible { outline: 2px solid var(--action); outline-offset: 1px; }
 .rail-head, .rail-user {
   display: flex;
   align-items: center;
@@ -36,6 +36,7 @@
   letter-spacing: -.052em;
 }
 .rail-brand b { color: var(--color-brand-500); font-weight: inherit; }
+.rail-brand small { display: block; font-size: 10.5px; font-weight: 570; line-height: 1.1; letter-spacing: .015em; color: var(--rail-quiet); }
 .rail-brand img { width: 40px; height: 40px; border-radius: 11px; }
 .rail-close { display: none; }
 
@@ -72,7 +73,7 @@
   top: -8px;
   z-index: 1;
   padding-block: 8px;
-  background: #181f2a;
+  background: var(--admin-surface);
   border-bottom: 1px solid var(--rail-rule);
 }
 .rail-edit button, .rail-user button, .rail-close {
@@ -80,7 +81,7 @@
   justify-content: center;
   gap: 5px;
   border-radius: 7px;
-  color: #c7d0dc;
+  color: var(--admin-text-muted);
 }
 .rail-edit button {
   display: flex;
@@ -91,7 +92,7 @@
   letter-spacing: normal;
   text-transform: none;
 }
-.rail-edit[data-editing=true] button { color: var(--color-brand-300); background: #ff5a0a16; }
+.rail-edit[data-editing=true] button { color: var(--action); background: #ff5a0a16; }
 .rail-link {
   display: flex;
   align-items: center;
@@ -101,15 +102,15 @@
   width: 100%;
   padding-inline: 10px;
   border-radius: 9px;
-  color: #d9dfe8;
+  color: var(--admin-text-muted);
   font-size: 13px;
-  font-weight: 500;
+  font-weight: 550;
   letter-spacing: -.008em;
   white-space: nowrap;
 }
 .rail-link + .rail-link { margin-top: 1px; }
-.rail-link > svg { color: #acb8c9; flex-shrink: 0; stroke-width: 1.8; }
-#admin-rail :is(.rail-link, button):hover { background: var(--rail-hover); color: white; }
+.rail-link > svg { color: var(--rail-quiet); flex-shrink: 0; stroke-width: 1.8; }
+#admin-rail :is(.rail-link, button):hover { background: var(--rail-hover); color: var(--admin-text); }
 .rail-link:hover > svg { color: inherit; }
 #admin-rail .rail-link[aria-current] {
   background: var(--desk-accent);
@@ -128,7 +129,7 @@
 }
 .rail-check {
   width: 17px; height: 17px;
-  border: 1px solid #ffffff4d;
+  border: 1px solid var(--admin-border-strong);
   border-radius: 5px;
 }
 .rail-link[aria-pressed=true] .rail-check {
@@ -141,7 +142,7 @@
   height: 20px;
   border-radius: 6px;
   padding-inline: 5px;
-  color: #ffb286;
+  color: var(--action);
   background: #ff7a291c;
 }
 .rail-link[aria-current] .rail-count { color: #fff; background: #171b24; }
@@ -154,14 +155,14 @@
   width: 36px; height: 36px;
   border: 1px solid #ff985441;
   border-radius: 50%;
-  color: #ffbc94;
+  color: var(--action);
   background: #ff86391f;
   font-size: 13px;
   font-weight: 670;
 }
 .rail-user a:hover .rail-avatar { border-color: var(--desk-accent); }
 .rail-identity { display: grid; min-width: 0; color: var(--rail-quiet); font-size: 11.5px; text-transform: capitalize; }
-.rail-identity strong { font-weight: 590; font-size: 13px; color: #fff; text-transform: none; }
+.rail-identity strong { font-weight: 590; font-size: 13px; color: var(--admin-text); text-transform: none; }
 .rail-identity > * { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .rail-user button { display: flex; flex: none; width: 36px; height: 36px; }
 #admin-rail[data-compact=true] :is(.rail-head, .rail-user, .rail-link) { padding-inline: 0; justify-content: center; }
@@ -212,7 +213,7 @@
   width: min(34vw, 390px);
   padding-inline: 12px 8px;
   color: var(--admin-text-faint);
-  background: var(--admin-surface-2);
+  background: var(--admin-canvas);
   border: 1px solid var(--admin-border);
   gap: 10px;
 }
@@ -279,8 +280,23 @@
   .toolbar-search { width: auto; padding-inline: 10px; }
   .toolbar-search span { display: none; }
 }
+.mobile-dock { display: none; }
 @media (max-width: 47.999rem) {
-  .admin-shell { --toolbar-height: 60px; }
+  .admin-shell { --toolbar-height: 60px; flex-direction: column; }
+  .admin-shell .admin-main { min-height: 0; }
+  .mobile-dock {
+    display: grid; grid-template-columns: repeat(5, minmax(0,1fr)); flex: none;
+    padding: 4px 2px calc(4px + env(safe-area-inset-bottom)); border-top: 1px solid var(--admin-border);
+    background: var(--admin-surface); color: var(--admin-text-muted);
+  }
+  .mobile-dock a {
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 5px; border-radius: 10px; min-height: 51px; font-size: clamp(9px,2.6vw,11px);
+    font-weight: 570; letter-spacing: -.02em; line-height: 1.15; text-align: center;
+  }
+  .mobile-dock a[aria-current] { background: #ff71041a; color: var(--action); font-weight: 680; }
+  .mobile-dock a:focus-visible { outline-offset: -2px; }
+
   #admin-rail { position: fixed; inset: 0 auto 0 0; width: min(86vw, 312px); }
   #admin-rail[data-open=false] { visibility: hidden; transform: translateX(-100%); }
   /* The focus trap runs on mount. Reveal controls before the slide starts. */
@@ -290,6 +306,7 @@
   .rail-user button { width: 44px; }
   .desk-toolbar { gap: 2px; padding-inline: 8px; }
   .desk-toolbar .rail-brand { display: inline-flex; margin-right: auto; font-size: 18px; gap: 7px; min-height: 44px; }
+  .desk-toolbar .rail-brand small { display: none; }
   .desk-toolbar .rail-brand img { width: 35px; height: 35px; }
   .toolbar-actions { margin-left: 0; gap: 0; }
   .toolbar-search, .toolbar-store, .toolbar-actions button, .desk-toolbar .admin-icon-btn {

@@ -226,6 +226,7 @@
     "marketplace_accounts",
     "marketplace_connectors",
     "marketplaces",
+    "mobile_home",
     "moq_review_queue",
     "notifications",
     "order_items",
@@ -265,6 +266,7 @@
     "translations_view",
     "user_devices",
     "warehouse_packages",
-    "whatsapp_checkouts"
+    "whatsapp_checkouts",
+    "whatsapp_templates"
   ]
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useRef } from "react";
+import Link from "next/link";
 import { ArrowUpRight, Check, ChevronDown, CircleAlert, ExternalLink, Globe2, History, Loader2, Monitor, RefreshCw, RotateCcw, Smartphone, Upload } from "lucide-react";
 import ConfirmDialog from "@/components/admin/ConfirmDialog";
 import { PageHeader } from "@/components/admin/ui";
@@ -208,7 +209,7 @@ export default function LandingStudio() {
   }
 
   if (busy || permissions.loading) return (
-    <div><PageHeader title="Landing studio"/><p className="ls-message" role="status">
+    <div><PageHeader title="Website studio"/><p className="ls-message" role="status">
       <Loader2 className="animate-spin" size={18}/> Checking the current version…
     </p></div>
   );
@@ -217,10 +218,11 @@ export default function LandingStudio() {
   const validation = !valid.success ? valid.error.issues[0]?.path : null;
   return (
     <div className="ls-root space-y-5">
-      <PageHeader title="Landing studio" subtitle={stamp}
+      <PageHeader title="Website studio" subtitle={"Landing page · " + stamp}
         meta={validation ? <small className="ls-warning" role="alert">Complete {String(validation[0]).toUpperCase()} · {fields[validation[1] as CopyKey] || "required fields"}</small>
           : dirty && <small className="ls-draft">{local ? "Draft saved on this device" : "Draft only in this tab"}</small>}
         actions={<>
+          <Link className="admin-btn-outline" href="/admin/mobile/"><Smartphone size={16}/>Mobile home banners</Link>
           <button type="button" className="admin-btn-outline" onClick={preview} disabled={!valid.success}><ExternalLink size={16}/>Full preview</button>
           {canEdit && <button type="button" className="admin-btn-primary" disabled={!canPublish} onClick={() => setConfirm(true)}>
             <Upload size={16}/>Publish changes
