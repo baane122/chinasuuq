@@ -4,13 +4,11 @@ import Image from "next/image";
 import Link from "next/link";
 import { ArrowRight, PackageSearch, Plane, Ship } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
-import { HomeProducts } from "./TopPicks";
-
-const flightPath = "M48 280C-23 182 88 86 154 128S102 214 125 130C154 14 367 76 424 130S529 183 570 128";
+import AppTour from "./AppTour";
 
 function RouteLabel({ so }: { so: boolean }) {
   return (
-    <div className="sf-route">
+    <div className="cs-route">
       <svg viewBox="0 0 28 28" aria-hidden="true">
         <circle cx="14" cy="14" r="14" fill="#e92319" />
         <g fill="#ffde30">
@@ -20,13 +18,13 @@ function RouteLabel({ so }: { so: boolean }) {
               d="M0-1.8l.44 1.3h1.4L.7.3 1.1 1.6 0 .8-1.1 1.6-.7.3-1.84-.5h1.4z" />)}
         </g>
       </svg>
-      {so ? "Shiinaha" : "China"}
+      Yiwu
       <span><Plane aria-hidden="true" /></span>
       <svg viewBox="0 0 28 28" aria-hidden="true">
         <circle cx="14" cy="14" r="14" fill="#428cd8" />
         <path fill="white" d="M14 6l1.8 5.5h5.7l-4.6 3.4 1.7 5.5-4.6-3.3-4.6 3.3 1.7-5.5-4.6-3.4h5.7z" />
       </svg>
-      {so ? "Soomaaliya" : "Somalia"}
+      {so ? "Hargeysa" : "Hargeisa"}
     </div>
   );
 }
@@ -35,52 +33,53 @@ export default function Hero() {
   const { locale, t } = useI18n();
   const so = locale === "so";
   return (
-    <section className="sf-hero" id="home">
-      <div className="sf-wrap sf-hero-inner">
-        <div className="sf-intro">
+    <section id="home" className="cs-hero" aria-labelledby="cs-headline">
+      <div className="sf-wrap cs-stage">
+        <div className="cs-copy">
           <RouteLabel so={so} />
-          <h1>
+          <h1 id="cs-headline">
             {so ? "Ka iibso Shiinaha." : "Shop China."}{" "}
-            <span>{so ? "Ku hel Soomaaliya." : "Ship to Somalia."}
-              <svg viewBox="0 0 300 24" preserveAspectRatio="none" aria-hidden="true">
-                <path d="M1 20Q108 -6 278 6Q312 10 293 14Q136 6 11 23Z" fill="currentColor" />
-              </svg>
-            </span>
+            <span>{so ? "Ku hel Soomaaliya." : "Ship to Somalia."}</span>
           </h1>
           <p>{so
-            ? "Ka dooro alaabta aad rabto suuqyada waaweyn ee Shiinaha. Annagaa kuu iibinayna, hubinayna oo kuu keenayna."
-            : "Choose from China’s biggest marketplaces. We buy your items, check the quality and deliver to your door."}</p>
+            ? "Noo sheeg alaabta aad rabto. Qiime doolar ah ayaan kuu soo diraynaa, alaabtana waan kuu hubinaynaa ka hor inta aan la soo rarin."
+            : "Tell us what you need. We’ll send a quote in US dollars, buy from the supplier and check your items before shipping."}</p>
           <div className="sf-actions">
-            <Link href="/quote" className="sf-btn sf-orange">
-              {so ? "Codso qiime" : "Get a free quote"} <ArrowRight />
+            <Link href="/quote" className="sf-btn cs-quote">
+              {so ? "Codso qiime" : "Get a free quote"} <ArrowRight aria-hidden="true" />
             </Link>
-            <Link href="/track" className="sf-btn sf-outline">
-              <PackageSearch />{so ? "Raac dalabka" : "Track order"}
+            <Link href="/track" className="sf-btn cs-track">
+              <PackageSearch aria-hidden="true" /> {so ? "Raac dalabka" : "Track order"}
             </Link>
           </div>
-          <HomeProducts />
+          <div className="cs-times">
+            {(["air", "sea"] as const).map(mode => (
+              <a href="#shipping" key={mode}>
+                {mode === "air" ? <Plane aria-hidden="true" /> : <Ship aria-hidden="true" />}
+                <span>{t(`shipping.${mode}`)} <strong>{t(`shipping.${mode}Time`)}</strong></span>
+              </a>
+            ))}
+          </div>
         </div>
-        <div className="sf-scene">
-          <div className="sf-sun" />
-          <svg className="sf-orbit" viewBox="0 0 640 600" fill="none" aria-hidden="true">
-            <mask id="sf-trail">
-              <path d={flightPath} className="sf-trace" pathLength="1" stroke="white" strokeWidth="6" strokeDasharray="1" />
-            </mask>
-            <path d={flightPath} mask="url(#sf-trail)"
-              stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeDasharray="6 9" />
-            <path d={flightPath} className="sf-beacon" pathLength="1" stroke="currentColor"
-              strokeWidth="9" strokeLinecap="round" strokeDasharray=".001 1" />
-            <circle cx="48" cy="280" r="9" fill="currentColor" stroke="white" strokeWidth="4"/>
+        <div className="cs-visual">
+          <svg className="cs-ribbon" viewBox="0 0 700 620" fill="none" aria-hidden="true">
+            <defs>
+              <linearGradient id="cs-light" x1="0%" y1="0%" x2="100%" y2="35%">
+                <stop stopColor="#fff8c2" stopOpacity="0" />
+                <stop offset=".45" stopColor="#ffedb7" stopOpacity=".55" />
+                <stop offset="1" stopColor="#ffe19c" stopOpacity=".06" />
+              </linearGradient>
+            </defs>
+            <path d="M-65 546C108 163 813 -55 803 195C796 365 289 641 -46 752C306 574 788 327 780 182C769 15 125 278 -65 546Z" fill="url(#cs-light)" />
+            <path d="M-68 503C123 170 829 -90 835 162C840 311 400 607 -90 757" stroke="#fff4cf" strokeOpacity=".65" strokeWidth="1.6" />
+            <path className="cs-trail" pathLength="1" d="M-68 503C123 170 829 -90 835 162C840 311 400 607 -90 757" stroke="white" strokeLinecap="round" strokeWidth="4" strokeDasharray=".09 1" />
+            {[[161,182,7],[576,394,10],[150,108,13],[614,179,5],[77,279,5]].map(([x,y,r]) =>
+              <path key={x} transform={`translate(${x} ${y}) scale(${r})`} d="M0-1Q.09-.1 1 0Q.09.1 0 1Q-.09.1-1 0Q-.09-.1 0-1" fill="white" />)}
           </svg>
-          <Image className="sf-plane" src="/images/storefront/plane.webp" alt="" width={680} height={453} loading="eager" />
-          <Image className="sf-shopper" src="/images/storefront/shopper.webp" alt=""
-            width={1200} height={1200} fetchPriority="high" loading="eager" />
-          {(["air","sea"] as const).map(mode => (
-            <a href="#shipping" key={mode} className={`sf-freight sf-${mode}`}>
-              <span>{mode === "air" ? <Plane /> : <Ship />}</span>
-              <div>{t(`shipping.${mode}`)}<strong>{t(`shipping.${mode}Time`)}</strong></div>
-            </a>
-          ))}
+          <Image className="cs-jet" src="/images/storefront/plane.webp" alt="" width={680} height={453} loading="eager" />
+          <Image className="cs-portrait" src="/images/unified/shopper.webp" alt=""
+            width={1120} height={1120} fetchPriority="high" loading="eager" />
+          <AppTour />
         </div>
       </div>
     </section>

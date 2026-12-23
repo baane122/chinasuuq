@@ -1,0 +1,276 @@
+/* Landing page styles. Keep other routes on their own storefront layout. */
+.cs-wordmark {
+  display: inline-flex;
+  align-items: center;
+  font-size: clamp(21px, 1.8vw, 27px);
+  font-weight: 800;
+  letter-spacing: -.065em;
+  gap: 5px;
+}
+.cs-wordmark b { font-weight: inherit; color: #ee5300; }
+.cs-wordmark img { width: 42px; height: auto; }
+.sf-head-inner:has(.cs-wordmark) .sf-nav { margin-left: 0; gap: clamp(22px, 2.4vw, 40px); }
+.cs-hero {
+  overflow: clip;
+  color: white;
+  background:
+    radial-gradient(ellipse 53% 118% at 87% 43%, #ffb343, transparent 84%),
+    linear-gradient(100deg, #c63a00 0%, #d43e00 35%, #ff6305 61%);
+}
+.cs-stage {
+  min-height: clamp(518px, 44.6vw, 672px);
+  position: relative;
+  display: flex;
+  align-items: center;
+  isolation: isolate;
+}
+.cs-copy { width: 53%; padding-block: clamp(50px, 4.4vw, 76px); }
+.cs-route, .cs-route span, .cs-times, .cs-times a { display: flex; align-items: center; }
+.cs-route { gap: 8px; font-weight: 630; font-size: 15px; letter-spacing: -.015em; }
+.cs-route > svg { width: 23px; border-radius: 50%; outline: 1.5px solid #fff8; }
+.cs-route span { gap: 5px; padding: 0 7px; }
+.cs-route span::before, .cs-route span::after { content: ""; width: 2.2em; border-top: 1.5px dashed #fffc; }
+.cs-route span svg { width: 1.15em; height: auto; transform: rotate(45deg); fill: white; stroke-width: 1.5; }
+.cs-hero #cs-headline {
+  font-size: min(5.65vw, 81px);
+  font-weight: 770;
+  letter-spacing: -.056em;
+  line-height: 1.02;
+  margin: .34em 0 .29em -.045em;
+}
+.cs-hero #cs-headline:lang(so) { font-size: min(4.85vw, 70px); }
+.cs-hero #cs-headline span { display: block; }
+.cs-hero .cs-copy > p {
+  color: #fff;
+  font-size: clamp(16px, 1.38vw, 20px);
+  font-weight: 480;
+  line-height: 1.56;
+  letter-spacing: -.016em;
+  max-width: min(94%, 26em);
+  text-wrap: pretty;
+}
+.cs-copy .sf-actions { margin-top: clamp(22px, 2.2vw, 34px); gap: 12px; }
+.cs-quote { color: var(--type); background: white; box-shadow: 0 7px 16px -6px #7b210046; }
+.cs-quote:hover { background: #fff5e9; box-shadow: 0 12px 22px -6px #7b210046; }
+.cs-quote svg { color: #da4500; }
+.cs-track { color: white; border: 1.5px solid #fffb; }
+.cs-track:hover { background: #932c0030; border-color: white; }
+.cs-times { gap: clamp(16px, 1.8vw, 27px); margin-top: clamp(21px, 2.3vw, 36px); }
+.cs-times a {
+  gap: 12px; min-height: 44px;
+  font-weight: 500; font-size: 13px; letter-spacing: -.01em; line-height: 1.45;
+}
+.cs-times a + a { padding-left: clamp(16px, 1.8vw, 27px); border-left: 1px solid #fff6; }
+.cs-times strong { display: block; font-size: 16px; letter-spacing: -.025em; font-weight: 700; white-space: nowrap; }
+.cs-times svg { width: 24px; height: 24px; stroke-width: 1.75; }
+.cs-times a:hover strong { text-decoration: underline; text-underline-offset: 4px; }
+.cs-hero :focus-visible { outline: 3px solid #171513; outline-offset: 4px; }
+.cs-visual {
+  width: 57%; aspect-ratio: 700 / 620;
+  position: absolute; bottom: 0; right: -5%;
+  isolation: isolate;
+}
+.cs-portrait, .cs-jet, .cs-ribbon, .cs-preview { position: absolute; }
+.cs-portrait {
+  width: 83%; bottom: -3%; right: -3%;
+  filter: drop-shadow(12px 6px 18px #a23c001e);
+}
+.cs-ribbon { inset: 0; width: 100%; overflow: visible; pointer-events: none; }
+.cs-jet {
+  width: 25%;
+  left: 10%; top: 2%;
+  filter: drop-shadow(0 9px 8px #842c0038);
+}
+.cs-preview {
+  width: 32%; left: 7%; bottom: 6%;
+  cursor: zoom-in;
+  border-radius: 15% / 8%;
+  transition: translate .45s var(--ease);
+}
+.cs-phone {
+  display: block;
+  padding: 2.65%;
+  border-radius: 15% / 7.4%;
+  background: #17130f;
+  box-shadow: 0 0 0 1px #ffa964, inset 0 0 0 2px #534a41, 1px 3px 0 1px #481f0f,
+    0 25px 46px -14px #762400a1;
+  transform: rotate(-8deg);
+  transition: transform .5s var(--ease);
+}
+.cs-phone img { width: 100%; border-radius: 13% / 6.2%; }
+.cs-preview-label {
+  display: flex; align-items: center; gap: 8px;
+  position: absolute; left: 50%; bottom: 0;
+  transform: translate(-40%, 31%);
+  white-space: nowrap;
+  background: #201915; color: white;
+  box-shadow: 0 6px 16px #431b0026;
+  border: 1px solid #fff5;
+  padding: 10px 16px; border-radius: 99px;
+  font-size: 13px; font-weight: 630; letter-spacing: -.015em;
+}
+.cs-preview:hover .cs-phone, .cs-preview:focus-visible .cs-phone { transform: rotate(-4deg) translateY(-2.5%); }
+.cs-preview:hover .cs-preview-label { background: #080605; }
+body:has(.cs-tour[open]) { overflow: hidden; }
+.cs-tour {
+  position: fixed; margin: auto; inset: 0;
+  border: none; border-radius: 30px; padding: 0;
+  background: white; color: var(--type);
+  width: min(800px, 94vw); max-width: none; max-height: 95dvh;
+  overscroll-behavior: contain;
+}
+.cs-tour::backdrop { background: #241300bd; }
+.cs-tour-content { display: grid; grid-template-columns: 46% 54%; position: relative; }
+.cs-tour-image {
+  display: grid; place-items: center;
+  padding: 32px; background: #ff7717 radial-gradient(circle at 77% 20%, #ffb548, transparent 75%);
+}
+.cs-tour-image img {
+  width: min(100%, 34dvh); height: auto;
+  border: 5px solid #191511; border-radius: 13% / 6.2%;
+  box-shadow: 0 20px 34px -12px #73321580;
+}
+.cs-tour-info { padding: clamp(24px, 4vw, 48px); align-self: center; }
+.cs-tour-info small { color: #b93c00; font-size: 14px; font-weight: 660; }
+.cs-tour-info h2 { margin-block: 14px; font-size: clamp(32px, 3.2vw, 46px); font-weight: 740; line-height: 1.05; letter-spacing: -.055em; }
+.cs-tour-info p { color: var(--copy); line-height: 1.5; }
+.cs-tour-info .cs-note { font-size: 13px; }
+.cs-tour-controls { display: flex; align-items: center; gap: 2px; margin-block: 22px; }
+.cs-tour button {
+  flex-shrink: 0; display: grid; place-items: center; border-radius: 50%;
+  width: 44px; height: 44px; color: #191511; background: white; border: 1px solid var(--line);
+}
+.cs-tour button:focus-visible { outline: 2px solid #121212; outline-offset: 2px; }
+.cs-tour button[aria-pressed] { width: 34px; border-radius: 9px; background: none; border: none; }
+.cs-tour-controls span { width: 9px; height: 9px; border-radius: 20px; background: #cdc5bf; transition: width .25s; }
+.cs-tour [aria-pressed="true"] span { background: #ee5200; width: 25px; }
+.cs-tour button:hover { color: #ae3900; background: #fff2e5; }
+.cs-tour .cs-close { position: absolute; top: 9px; right: 9px; z-index: 1; }
+.cs-hero + .sf-markets { border-top: none; }
+.cs-hero + .sf-markets .sf-wrap { min-height: clamp(88px, 7.8vw, 116px); }
+.cs-hero ~ .sf-products { padding-top: clamp(42px, 4.6vw, 70px); }
+.cs-hero ~ .sf-products .sf-product-image { background-color: #fff7ef; border-radius: 24px; }
+.cs-hero ~ .sf-products .sf-product-image svg { box-shadow: 0 3px 14px #67220016; }
+.cs-hero ~ .sf-guide .sf-front-products { margin-top: 18px; gap: 7px; }
+.cs-hero ~ .sf-guide .sf-front-products button { flex-basis: clamp(44px, 4.25vw, 60px); }
+.cs-hero ~ .sf-guide .sf-front-products a { font-size: 14px; }
+.cs-hero ~ .sf-guide .sf-front-products a:lang(so) { max-width: 100px; }
+.cs-hero ~ .sf-shipping { background: linear-gradient(108deg, #fff8f1, #ffead7); }
+.cs-hero ~ .sf-shipping .sf-methods dt svg {
+  width: 54px; height: 54px; padding: 12px; background: #fff; border-radius: 50%;
+  color: #e04700;
+}
+.cs-hero ~ .sf-download { background: #22170f; }
+.cs-hero ~ .sf-download .sf-download-photo { max-width: 460px; justify-self: center; margin-bottom: -3%; }
+.cs-hero ~ .sf-download .sf-download-photo::before { inset: 14% 0 auto; background: linear-gradient(145deg,#ffac26,#ff5100 62%); }
+.cs-hero ~ .sf-download .sf-download-photo img { width: 100%; }
+.cs-hero ~ .sf-download .sf-btn { background: white; color: #201915; }
+.cs-hero ~ .sf-download .sf-btn svg { color: #dd4600; }
+
+@media (max-width: 68rem) {
+  .sf-head-inner:has(.cs-wordmark) .sf-nav { gap: 17px; }
+  .sf-head-inner:has(.cs-wordmark) .sf-nav a { font-size: 14px; }
+  .sf-head-inner:has(.cs-wordmark) .sf-tools { gap: 14px; }
+  .cs-stage { min-height: 460px; }
+  .cs-visual { right: -3%; width: 55%; }
+  .cs-copy { padding-block: 42px; }
+  .cs-copy .sf-btn { min-height: 48px; padding: 10px 18px; gap: 7px; font-size: 14px; }
+  .cs-hero .cs-copy > p { font-size: 16px; max-width: 85%; }
+}
+@media (width < 60rem) {
+  .cs-stage { min-height: 408px; }
+  .cs-copy { padding-block: 34px; }
+  .cs-copy .sf-actions { gap: 8px; }
+  .cs-copy .sf-btn { font-size: 14px; padding-inline: 14px; }
+  .cs-hero .cs-copy > p { font-size: 15px; }
+  .cs-times a { gap: 8px; font-size: 12px; }
+  .cs-times strong { font-size: 14px; }
+  .cs-preview-label { font-size: 12px; padding: 8px 12px; }
+  .cs-hero ~ .sf-guide .sf-front-products a { font-size: 12px; }
+}
+@media (max-width: 48rem) {
+  .cs-stage { display: flex; flex-direction: column; }
+  .cs-hero {
+    background:
+      radial-gradient(ellipse 84% 53% at 80% 88%, #ffb842, transparent 91%),
+      linear-gradient(155deg, #c63900, #cf3e00 43%, #ff6900 78%);
+  }
+  .cs-copy { width: 100%; text-align: center; padding-block: clamp(28px, 6vw, 42px) 0; }
+  .cs-route, .cs-copy .sf-actions, .cs-times { justify-content: center; }
+  .cs-route { font-size: 13px; }
+  .cs-route > svg { width: 19px; }
+  .cs-hero #cs-headline { font-size: min(11.55vw, 67px); line-height: 1.015; margin: .4em 0 .32em; }
+  .cs-hero #cs-headline:lang(so) { font-size: min(9.8vw, 58px); }
+  .cs-hero .cs-copy > p { margin-inline: auto; max-width: min(100%, 29em); font-size: clamp(14px, 3.85vw, 16px); line-height: 1.48; text-wrap: pretty; }
+  .cs-copy .sf-actions { margin-top: 20px; gap: 10px; }
+  .cs-copy .sf-btn { padding-inline: clamp(13px, 4vw, 22px); font-size: clamp(13px, 3.6vw, 15px); }
+  .cs-copy .sf-btn svg { width: 17px; }
+  .cs-visual { position: relative; width: min(105%, 478px); right: auto; margin-top: 10px; }
+  .cs-preview { left: 6%; bottom: 7%; width: 32%; }
+  .cs-portrait { right: 0; width: 82%; }
+  .cs-jet { left: 9%; width: 23%; }
+  .cs-times { margin-top: 16px; gap: 18px; }
+  .cs-times a { min-height: 44px; text-align: left; }
+  .cs-times a + a { padding-left: 18px; }
+  .cs-times svg { width: 21px; }
+  .cs-hero ~ .sf-download .sf-download-photo { width: 89%; max-width: 330px; }
+}
+@media (max-width: 43rem) {
+  .cs-tour { width: min(94vw, 430px); border-radius: 23px; }
+  .cs-tour-content { grid-template-columns: 1fr; }
+  .cs-tour-image { padding: 14px 0; }
+  .cs-tour-image img { width: min(26dvh, 55vw); border-width: 4px; }
+  .cs-tour-info { padding: 14px 18px 18px; text-align: center; }
+  .cs-tour-info small, .cs-tour-info .cs-note { font-size: 12px; }
+  .cs-tour-info h2 { margin-block: 4px; font-size: 25px; }
+  .cs-tour-info p { font-size: 14px; }
+  .cs-tour-controls { justify-content: center; margin-block: 10px; }
+}
+@media (max-width: 31rem) {
+  .cs-wordmark { font-size: clamp(18px, 5.4vw, 22px); gap: 3px; }
+  .cs-wordmark img { width: 35px; }
+  .sf-head-inner:has(.cs-wordmark) .sf-tools { gap: 8px; }
+  .sf-head-inner:has(.cs-wordmark) .sf-btn { width: 44px; height: 44px; padding: 0; font-size: 0; gap: 0; }
+  .sf-head-inner:has(.cs-wordmark) .sf-btn svg { width: 19px; height: 19px; }
+  .cs-preview-label { padding: 7px 10px; font-size: 11px; gap: 6px; }
+}
+@media (max-width: 23rem) {
+  .cs-copy .sf-actions { gap: 7px; }
+  .cs-copy .sf-btn { padding-inline: 10px; gap: 5px; font-size: 12.5px; min-height: 44px; }
+  .cs-times { gap: 12px; }
+  .cs-times a + a { padding-left: 12px; }
+  .cs-times a { font-size: 11px; gap: 6px; }
+  .cs-times strong { font-size: 13px; }
+  .cs-hero ~ .sf-guide .sf-front-products button { flex-basis: 44px; }
+}
+@keyframes cs-sweep { from { stroke-dashoffset: .1; opacity: 0; } 25%, 63% { opacity: 1; } to { stroke-dashoffset: -1; opacity: 0; } }
+@keyframes cs-takeoff { from { opacity: 0; transform: translate(-55%, 54%) rotate(12deg) scale(.64); } }
+@keyframes cs-focus { from { opacity: 0; transform: translateY(18px) scale(.98); } }
+@keyframes cs-scan { from { opacity: .5; transform: translateX(7px); } }
+.cs-trail { opacity: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .cs-trail { animation: cs-sweep 2s .25s ease-in-out 2; }
+  .cs-jet { animation: cs-takeoff 1.22s .12s var(--ease) backwards; }
+  .cs-copy > *, .cs-portrait, .cs-preview { animation: cs-focus .74s var(--ease) backwards; }
+  .cs-copy h1 { animation-delay: .05s; }
+  .cs-copy > p { animation-delay: .09s; }
+  .cs-copy .sf-actions { animation-delay: .14s; }
+  .cs-copy .cs-times { animation-delay: .18s; }
+  .cs-preview { animation-delay: .22s; }
+  .cs-tour[open] { animation: cs-focus .32s var(--ease); }
+  .cs-tour-image img { animation: cs-scan .24s var(--ease); }
+  @supports (animation-timeline: scroll()) {
+    .cs-jet {
+      animation: cs-takeoff 1.22s .12s var(--ease) backwards, cs-depart linear both;
+      animation-timeline: auto, scroll(root block);
+      animation-range: normal, 0 600px;
+    }
+    .cs-preview {
+      animation: cs-focus .74s .22s var(--ease) backwards, cs-drift linear both;
+      animation-timeline: auto, scroll(root block);
+      animation-range: normal, 0 620px;
+    }
+  }
+}
+@keyframes cs-depart { to { translate: 75% -42%; } }
+@keyframes cs-drift { to { translate: 0 -7%; } }

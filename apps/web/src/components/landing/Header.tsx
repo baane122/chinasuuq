@@ -77,8 +77,15 @@ export default function Header() {
       <a href="#main" className="sf-skip">{so ? "U gudub bogga" : "Skip to content"}</a>
       <div className="sf-wrap sf-head-inner">
         <Link className="sf-brand" href="/" onClick={close} aria-label="ChinaSuuq">
-          <Image src="/images/logo/chinasuuq-logo.jpg" alt="ChinaSuuq" width={60} height={54}
-            className="sf-logo" loading="eager" />
+          {path ? (
+            <Image src="/images/logo/chinasuuq-logo.jpg" alt="ChinaSuuq" width={60} height={54}
+              className="sf-logo" loading="eager" />
+          ) : (
+            <span className="cs-wordmark" aria-hidden="true">
+              <Image src="/icons/chinasuuq-96.png" alt="" width={44} height={44} loading="eager" />
+              <span>China<b>Suuq</b></span>
+            </span>
+          )}
         </Link>
         <nav className="sf-nav" aria-label={so ? "Liiska guud" : "Main"}>{links}</nav>
         <div className="sf-tools">
@@ -87,7 +94,8 @@ export default function Header() {
             title={so ? "English" : "Soomaali"}>
             <Globe2 size={18} />{locale.toUpperCase()}
           </button>
-          <a href={androidDownload.href} download onClick={close} className="sf-btn sf-ink">
+          <a href={androidDownload.href} download onClick={close} className="sf-btn sf-ink"
+            aria-label={so ? "Degso abka Android" : "Download Android app"}>
             <Download size={17} />{so ? "Abka Android" : "Android app"}
           </a>
           <button ref={toggle} onClick={() => setOpen(!open)} aria-label={so ? "Fur ama xir liiska" : "Toggle menu"}

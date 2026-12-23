@@ -1,3 +1,4 @@
+import "./unified.css";
 import Hero from "@/components/landing/Hero";
 import Marketplaces from "@/components/landing/Marketplaces";
 import TopPicks from "@/components/landing/TopPicks";
@@ -10,12 +11,12 @@ export default function LandingPage() {
   return (
     <>
       <Hero />
-      <TopPicks />
       <Marketplaces />
+      <TopPicks />
       <HowItWorks />
       <Shipping />
       <Help />
-      <AppDownload />
+      <AppDownload unified />
     </>
   );
 }

@@ -5,7 +5,7 @@ import { Download } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
 import { androidDownload } from "@/lib/androidDownload";
 
-export default function AppDownload() {
+export default function AppDownload({ unified = false }: { unified?: boolean }) {
   const { locale } = useI18n();
   const so = locale === "so";
   return (
@@ -23,7 +23,11 @@ export default function AppDownload() {
           </small>
         </div>
         <div className="sf-download-photo">
-          <Image src="/images/storefront/app.webp" alt="" width={1152} height={768} />
+          {unified ? (
+            <Image src="/images/unified/friends.webp" alt="" width={1120} height={1120} />
+          ) : (
+            <Image src="/images/storefront/app.webp" alt="" width={1152} height={768} />
+          )}
         </div>
       </div>
     </section>
