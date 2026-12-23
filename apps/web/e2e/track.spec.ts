@@ -107,7 +107,7 @@ test.describe("/track", () => {
   test("the APK download is offered from the public site", async ({ page }) => {
     await page.goto("/");
     const url = "/app/chinasuuq.apk?build=" + apk.androidVersionCode;
-    for (const section of ["header", "#download"]) {
+    for (const section of ["header .sf-tools", "#download"]) {
       const link = page.locator(section + " a[download]");
       await link.scrollIntoViewIfNeeded();
       await expect(link).toBeVisible();

@@ -4,6 +4,7 @@
   "installCommand": "npm ci",
   "outputDirectory": "apps/web/out",
   "redirects": [
+    { "source": "/products/:path*", "destination": "/", "statusCode": 308 },
     {
       "source": "/:path*",
       "has": [

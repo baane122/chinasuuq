@@ -1,5 +1,5 @@
 const domains: Record<string, string> = {
-  "1688.com": "1688", "taobao.com": "taobao", "tmall.com": "taobao",
+  "alibaba.com": "alibaba", "1688.com": "1688", "taobao.com": "taobao", "tmall.com": "taobao",
   "yiwugo.com": "yiwugo", "chinagoods.com": "chinagoods", "huolangjun666.com": "dollarstore",
 };
 

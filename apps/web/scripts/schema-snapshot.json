@@ -433,6 +433,11 @@
     "retry_count",
     "source"
   ],
+  "landing_page": [
+    "key",
+    "updated_at",
+    "value"
+  ],
   "marketplace_accounts": [
     "account_label",
     "cookies",

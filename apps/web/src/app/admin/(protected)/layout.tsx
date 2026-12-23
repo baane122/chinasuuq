@@ -17,6 +17,7 @@ import Link from "next/link";
 import {
   Loader2,
   LayoutDashboard,
+  PanelsTopLeft,
   Users,
   Package,
   ShoppingBag,
@@ -64,6 +65,7 @@ interface NavItem {
 
 const NAV_ITEMS_BASE: Omit<NavItem, "badge">[] = [
   { href: "/admin", label: "Dashboard", icon: LayoutDashboard, match: ["/admin"] },
+  { href: "/admin/landing", label: "Landing studio", icon: PanelsTopLeft },
   { href: "/admin/customers", label: "Customers", icon: Users },
   { href: "/admin/products", label: "Products", icon: Package },
   { href: "/admin/trending", label: "Trending", icon: Flame },
@@ -84,7 +86,7 @@ const NAV_ITEMS_BASE: Omit<NavItem, "badge">[] = [
 ];
 
 /* ─── Sidebar sections (grouped by href mapping into NAV_ITEMS_BASE) ── */
-const FIXED_LINKS = ["/admin", "/admin/queue"];
+const FIXED_LINKS = ["/admin", "/admin/queue", "/admin/landing"];
 const NAV_SECTIONS: { title: string; hrefs: string[] }[] = [
   { title: "Commerce", hrefs: ["/admin/orders", "/admin/customers", "/admin/payments", "/admin/quotes"] },
   {
@@ -786,8 +788,8 @@ export default function ProtectedLayout({
             <div className="toolbar-actions">
               <LivePill connected={liveConnected && online} className="toolbar-status" />
               <a href="/" target="_blank" rel="noopener noreferrer" className="toolbar-store"
-                aria-label="View store in a new tab" title="View store in a new tab">
-                <Store size={17} /><span>View store</span><ArrowUpRight size={14} />
+                aria-label="View website in a new tab" title="View website in a new tab">
+                <Store size={17} /><span>View website</span><ArrowUpRight size={14} />
               </a>
               <ThemeToggle />
               <Link href="/admin/notifications" className="admin-icon-btn relative"

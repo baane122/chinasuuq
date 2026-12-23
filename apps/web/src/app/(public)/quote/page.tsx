@@ -35,8 +35,8 @@ export default function QuotePage() {
           <a href={waLink()} className="sf-text-link" target="_blank" rel="noopener noreferrer">
             {locale === "so" ? "Nagala hadal WhatsApp" : "Chat on WhatsApp"} <ArrowUpRight />
           </a>
-          <Link className="sf-quote-browse" href="/#products">
-            {locale === "so" ? "Fiiri alaabta la xulay" : "Browse top picks"}
+          <Link className="sf-quote-browse" href="/#markets">
+            {locale === "so" ? "Fiiri suuqyada" : "Explore the markets"}
           </Link>
           <Image className="mt-9 hidden rounded-3xl md:block" width={1000} height={667}
             src="/images/storefront/boutique.webp" alt="" />

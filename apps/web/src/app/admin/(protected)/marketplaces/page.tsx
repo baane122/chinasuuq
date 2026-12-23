@@ -1,5 +1,8 @@
 "use client";
 
+import Link from "next/link";
+import { MarketIcon } from "@/components/admin/UnifiedMarkets";
+import { useAdminPermissions } from "@/lib/admin/permissions";
 import { useLoaderEffect } from "@/lib/useLoaderEffect";
 import { useState, useCallback } from "react";
 import {
@@ -40,11 +43,12 @@ import { useToast } from "@/components/admin/Toast";
 import ConfirmDialog from "@/components/admin/ConfirmDialog";
 
 const MARKETPLACES = [
-  { id: "1688", name: "1688", home: "https://www.1688.com", color: "#FF5000", stat: "50M+ items" },
-  { id: "taobao", name: "Taobao", home: "https://www.taobao.com", color: "#FF6A00", stat: "100M+ items" },
-  { id: "yiwugo", name: "YiwuGo", home: "https://www.yiwugo.com", color: "#1A8CFF", stat: "5M+ items" },
-  { id: "chinagoods", name: "ChinaGoods", home: "https://www.chinagoods.com", color: "#E60012", stat: "2M+ items" },
-  { id: "dollarstore", name: "1$ Dollar Store", home: "https://www.huolangjun666.com", color: "#FF5A0A", stat: "10K+ items" },
+  { id: "1688", name: "1688", home: "https://www.1688.com", color: "#FF5000" },
+  { id: "alibaba", name: "Alibaba.com", home: "https://www.alibaba.com", color: "#FF6600" },
+  { id: "yiwugo", name: "YiwuGo", home: "https://www.yiwugo.com", color: "#1A8CFF" },
+  { id: "chinagoods", name: "ChinaGoods", home: "https://www.chinagoods.com", color: "#E60012" },
+  { id: "taobao", name: "Taobao", home: "https://www.taobao.com", color: "#FF6A00" },
+  { id: "dollarstore", name: "1$ Dollar Store", home: "https://www.huolangjun666.com", color: "#FF5A0A" },
 ];
 
 interface MarketplaceAccount {
@@ -122,6 +126,8 @@ const emptyForm = {
 
 export default function AdminMarketplacesPage() {
   const toast = useToast();
+  const permissions = useAdminPermissions();
+  const canManage = permissions.isSuperAdmin || (!permissions.checksFailed && permissions.grants.has("manage_roles"));
   const [accounts, setAccounts] = useState<MarketplaceAccount[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [panelOpen, setPanelOpen] = useState(false);
@@ -254,7 +260,7 @@ export default function AdminMarketplacesPage() {
   };
 
   const marketplaceMeta = (id: string) =>
-    MARKETPLACES.find((m) => m.id === id) || { id, name: id, home: "", color: "#667085", stat: "" };
+    MARKETPLACES.find((m) => m.id === id) || { id, name: id, home: "", color: "#667085" };
 
   const activeCount = accounts.filter((a) => a.is_active).length;
   const sharedCount = accounts.filter((a) => a.is_shared).length;
@@ -267,6 +273,9 @@ export default function AdminMarketplacesPage() {
         subtitle="Connected seller accounts and platform status"
         actions={
           <>
+            {canManage && <Link href="/admin/settings/?tab=marketplaces" className="admin-btn-outline">
+              <Globe className="h-4 w-4"/> Search controls
+            </Link>}
             <button onClick={fetchAccounts} className="admin-btn-outline">
               <RefreshCw className="h-4 w-4" /> Refresh
             </button>
@@ -297,31 +306,27 @@ export default function AdminMarketplacesPage() {
       {/* Platform coverage strip */}
       <SectionCard
         title="Platform coverage"
-        subtitle="Seller accounts grouped by marketplace"
+        subtitle="Seller accounts for the four unified markets and your other sources"
         className="mb-6"
         bodyClassName="p-4"
       >
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-3 xl:grid-cols-6">
           {MARKETPLACES.map((m) => {
-            const count = accounts.filter((a) => a.marketplace_type === m.id).length;
+            const linked = accounts.filter((a) => a.marketplace_type === m.id);
+            const count = linked.length;
             return (
               <div
                 key={m.id}
                 className="rounded-xl border border-dark-900/[0.06] bg-warm-50 p-3.5 transition-colors hover:border-brand-500/30"
               >
                 <div className="flex items-center justify-between">
-                  <div
-                    className="flex h-8 w-8 items-center justify-center rounded-lg text-[11px] font-bold text-white"
-                    style={{ backgroundColor: m.color }}
-                  >
-                    {m.name.slice(0, 2)}
-                  </div>
+                  <MarketIcon market={m.id} />
                   <span className="text-[10px] font-semibold uppercase tracking-wide text-dark-900/40">
-                    {count} acct{count === 1 ? "" : "s"}
+                    {isLoading || error ? "—" : count + (count === 1 ? " acct" : " accts")}
                   </span>
                 </div>
                 <p className="mt-2 text-sm font-bold text-dark-900">{m.name}</p>
-                <p className="text-[11px] text-dark-900/40">{m.stat}</p>
+                <p className="text-[11px] text-dark-900/40">{isLoading || error ? "Unverified" : linked.filter(a => a.is_active).length + " active"}</p>
               </div>
             );
           })}
@@ -398,7 +403,7 @@ export default function AdminMarketplacesPage() {
                           </span>
                         )}
                       </p>
-                      <p className="truncate text-xs text-dark-900/45">{meta.name} · {meta.stat}</p>
+                      <p className="truncate text-xs text-dark-900/45">{meta.name}</p>
                     </div>
                   </div>
                   <div className="flex shrink-0 items-center gap-2">

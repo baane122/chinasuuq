@@ -10,6 +10,8 @@ import { z } from "zod";
 import { androidDownload } from "@/lib/androidDownload";
 import { checkoutFreight, estimateLine } from "./checkoutFreight";
 import { AiSettingsTab } from "@/components/admin/AiSettingsTab";
+import { MarketSettingsTab } from "@/components/admin/MarketSettingsTab";
+import { allowed, useAdminPermissions } from "@/lib/admin/permissions";
 import { PageHeader, SectionCard, Field } from "@/components/admin/ui";
 import { adminErrorMessage, saveExchangeRate } from "@/lib/admin/supabase-data";
 import {
@@ -21,7 +23,7 @@ import {
   normalizeCnyPerUsd,
 } from "@/lib/fx";
 
-const tabs = ["General", "Currency", "Shipping", "Staff", "System Health", "AI Provider"] as const;
+const tabs = ["General", "Currency", "Shipping", "Staff", "System Health", "AI Provider", "Marketplaces"] as const;
 
 // ONE number to manage: how many yuan make one dollar. The shilling rate is not
 // an owner setting — the checkout display keeps using the fixed 530 SOS per $1
@@ -44,7 +46,12 @@ const shippingMethods = [
 ];
 
 export default function SettingsPage() {
-  const [activeTab, setActiveTab] = useState<string>("General");
+  const perms = useAdminPermissions();
+  const canManageMarkets = !perms.loading &&
+    (perms.isSuperAdmin || (perms.configured && !perms.checksFailed && allowed(perms, "aiKeys")));
+  const [requestedTab, setActiveTab] = useState<string>("General");
+  // Honour a direct settings link only after permissions resolve.
+  const activeTab = requestedTab === "Marketplaces" && !canManageMarkets ? "General" : requestedTab;
   const [isSaving, setIsSaving] = useState(false);
   const feedback = useRef<HTMLDivElement>(null);
   const [saveMessage, setSaveMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
@@ -475,7 +482,7 @@ export default function SettingsPage() {
 
       {/* Tabs */}
       <div className="admin-segment flex-wrap" role="group" aria-label="Settings sections">
-        {tabs.map((tab) => (
+        {tabs.filter((tab) => tab !== "Marketplaces" || canManageMarkets).map((tab) => (
           <button
             key={tab}
             aria-pressed={activeTab === tab}
@@ -970,6 +977,7 @@ export default function SettingsPage() {
 
       {/* AI Provider Settings */}
       {activeTab === "AI Provider" && <AiSettingsTab />}
+      {canManageMarkets && activeTab === "Marketplaces" && <MarketSettingsTab />}
     </div>
   );
 }

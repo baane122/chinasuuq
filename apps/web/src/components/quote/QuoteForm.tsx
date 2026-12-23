@@ -9,7 +9,7 @@ import { detectMarketplace, quoteInput } from "@/lib/quoteInput";
 import { supabase } from "@/lib/supabase";
 import AiQuoteAssistant from "@/components/ai/AiQuoteAssistant";
 import { waLink } from "@/lib/whatsapp";
-import { MARKETPLACE_CATALOG } from "@/lib/marketplaces";
+import { MARKETPLACE_CATALOG as legacyMarkets } from "@/lib/marketplaces";
 import { shouldShowQuoteAssistant } from "@/lib/quoteAssistantVisibility";
 import {
   PackageSearch, Loader2, CheckCircle2, MessageCircle,
@@ -36,6 +36,7 @@ const SOMALI_CITIES = [
 ];
 
 /** Marketplace enum values accepted by `sourcing_requests.marketplace`. */
+const MARKETPLACE_CATALOG = [legacyMarkets[0], { id: "alibaba", displayName: "Alibaba.com" }, ...legacyMarkets.slice(1)];
 const ENUM_MARKETPLACES = ["1688", "taobao", "yiwugo", "chinagoods"];
 
 interface Props {

@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { HomeProducts } from "./TopPicks";
 import Image from "next/image";
 import Link from "next/link";
 import { ArrowLeft, ArrowRight, Minus, Plus } from "lucide-react";
@@ -83,7 +82,6 @@ export default function HowItWorks({ standalone = false }: { standalone?: boolea
             );
           })}
         </div>
-        {!standalone && current === 0 && expanded && <HomeProducts />}
         <Link href={current === 2 ? "/track" : "/quote"} className="sf-text-link">
           {current === 2 ? t("nav.trackOrder") : t("nav.getQuote")} <ArrowRight />
         </Link>

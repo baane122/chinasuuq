@@ -62,6 +62,7 @@ import {
 /** A marketplace's chip colour. Unknown keys fall back to neutral, never guessed. */
 const MARKET_TONE: Record<string, string> = {
   "1688": "bg-orange-500",
+  alibaba: "bg-orange-500",
   taobao: "bg-rose-500",
   yiwugo: "bg-sky-500",
   chinagoods: "bg-violet-500",

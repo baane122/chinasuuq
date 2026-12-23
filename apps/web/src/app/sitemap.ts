@@ -13,7 +13,6 @@ const LASTMOD = new Date().toISOString().slice(0, 10);
 export default function sitemap(): MetadataRoute.Sitemap {
   const entries: MetadataRoute.Sitemap = [
     { url: `${BASE_URL}/`, changeFrequency: "daily", priority: 1.0 },
-    { url: `${BASE_URL}/products/`, changeFrequency: "daily", priority: 0.9 },
     { url: `${BASE_URL}/how-it-works/`, changeFrequency: "monthly", priority: 0.7 },
     { url: `${BASE_URL}/shipping/`, changeFrequency: "monthly", priority: 0.7 },
     { url: `${BASE_URL}/business/`, changeFrequency: "monthly", priority: 0.7 },

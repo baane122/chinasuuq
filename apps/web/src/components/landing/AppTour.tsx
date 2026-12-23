@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react";
 import Image from "next/image";
-import { ArrowLeft, ArrowRight, Maximize2, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Play, X } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
 
 const screens = [
@@ -44,12 +44,7 @@ export default function AppTour() {
     <>
       <button type="button" className="cs-preview" aria-haspopup="dialog"
         onClick={() => { setIndex(0); dialog.current?.showModal(); }}>
-        <span className="cs-phone">
-          <Image src={`/images/unified/home-${locale}.webp`} width={780} height={1640}
-            alt="" loading="eager" />
-        </span>
-        <span className="cs-preview-label"><Maximize2 size={15} aria-hidden="true" />
-          {so ? "Daawo abka" : "Preview app"}</span>
+        <span><Play size={15} fill="currentColor" aria-hidden="true" /></span>{so ? "Daawo abka" : "Preview app"}
       </button>
       <dialog ref={dialog} className="cs-tour" aria-labelledby="cs-tour-title"
         onClick={event => { if (event.target === event.currentTarget) dialog.current?.close(); }}

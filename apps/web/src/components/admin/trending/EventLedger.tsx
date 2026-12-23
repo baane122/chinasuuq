@@ -180,9 +180,7 @@ export default function EventLedger({
               No events recorded {windowCaption(days)}
             </p>
             <p className="max-w-md text-[13px] leading-relaxed text-dark-900/55 dark:text-neutral-400">
-              The read succeeded — there is simply nothing in this window yet. The website and app now write
-              product views and add-to-cart events, so this ledger fills up as real browsing happens. Widen the
-              window or check again later.
+              Try a longer date range to see product views and basket activity from the app.
             </p>
           </div>
         </div>

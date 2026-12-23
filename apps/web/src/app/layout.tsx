@@ -56,7 +56,7 @@ const JSON_LD = {
       url: "https://chinasuuq.com",
       logo: "https://chinasuuq.com/images/logo/chinasuuq-logo.jpg",
       description:
-        "China-to-Somalia sourcing marketplace: buy from 1688, Taobao, Yiwugo and ChinaGoods with USD quotes, quality inspection and tracked delivery.",
+        "China-to-Somalia sourcing marketplace: buy from 1688, Alibaba.com, Yiwugo and ChinaGoods with USD quotes, quality inspection and tracked delivery.",
     },
     {
       "@type": "WebSite",
@@ -72,11 +72,11 @@ const JSON_LD = {
 export const metadata: Metadata = {
   metadataBase: new URL("https://chinasuuq.com"),
   title: {
-    default: "ChinaSuuq - China to Somalia Marketplace",
+    default: "ChinaSuuq | Four markets. One app.",
     template: "%s | ChinaSuuq",
   },
-  description: "Browse millions of products from 1688, Taobao, Yiwugo and ChinaGoods. Shop Chinese products with Somali prices and local delivery.",
-  keywords: ["China", "Somalia", "Somaliland", "Hargeisa", "Mogadishu", "marketplace", "1688", "Taobao", "Yiwugo", "ChinaGoods", "sourcing", "import", "delivery", "East Africa"],
+  description: "Source from 1688, Alibaba.com, YiwuGo and ChinaGoods with help in Somali and English. Get a quote in dollars and track your shipment to Somalia.",
+  keywords: ["China", "Somalia", "Somaliland", "Hargeisa", "Mogadishu", "marketplace", "1688", "Alibaba.com", "Yiwugo", "ChinaGoods", "sourcing", "import", "delivery", "East Africa"],
   authors: [{ name: "ChinaSuuq" }],
   creator: "ChinaSuuq",
   publisher: "ChinaSuuq",
@@ -89,15 +89,15 @@ export const metadata: Metadata = {
     canonical: "/",
   },
   openGraph: {
-    title: "ChinaSuuq - China to Somalia Marketplace",
-    description: "Browse millions of products from 1688, Taobao, Yiwugo and ChinaGoods. Shop Chinese products with Somali prices and local delivery.",
+    title: "ChinaSuuq | Four markets. One app.",
+    description: "Source from 1688, Alibaba.com, YiwuGo and ChinaGoods with help in Somali and English. Get a quote in dollars and track your shipment to Somalia.",
     siteName: "ChinaSuuq",
     locale: "en_US",
     type: "website",
     url: "https://chinasuuq.com",
     images: [
       {
-        url: "/images/og-image.png",
+        url: "/images/market/share.jpg",
         width: 1200,
         height: 630,
         alt: "ChinaSuuq — shop every major Chinese marketplace, shipped to Somalia",
@@ -106,9 +106,9 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: "summary_large_image",
-    title: "ChinaSuuq - China to Somalia Marketplace",
-    description: "Browse millions of products from 1688, Taobao, Yiwugo and ChinaGoods. Shop Chinese products with Somali prices and local delivery.",
-    images: ["/images/og-image.png"],
+    title: "ChinaSuuq | Four markets. One app.",
+    description: "Source from 1688, Alibaba.com, YiwuGo and ChinaGoods with help in Somali and English. Get a quote in dollars and track your shipment to Somalia.",
+    images: ["/images/market/share.jpg"],
   },
   // No global robots meta here — let the route (e.g. /admin) set its own.
   // Public pages default to index/follow, which is what we want.

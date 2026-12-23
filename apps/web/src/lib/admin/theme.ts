@@ -45,6 +45,7 @@ export const STATUS_COLORS: Record<string, string> = {
 /** Per-marketplace chart styling (icon stays a glyph, colour maps to a token). */
 export const MARKETPLACE_STYLE: Record<string, { color: string; icon: string }> = {
   "1688": { color: chartPalette.brand, icon: "🏪" },
+  alibaba: { color: chartPalette.orange, icon: "🏪" },
   taobao: { color: chartPalette.orange, icon: "🛒" },
   yiwugo: { color: chartPalette.info, icon: "📦" },
   chinagoods: { color: chartPalette.brand, icon: "🏪" },

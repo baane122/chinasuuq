@@ -4,19 +4,19 @@ test("brand and marketplace logos stay compact with full-size tap targets", asyn
   await page.goto("/");
   for (const width of [1280, 820, 390, 320]) {
     await page.setViewportSize({ width, height: 800 });
-    const logos = page.locator(".sf-brand img, .sf-markets img");
-    await expect(logos).toHaveCount(7);
+    const logos = page.locator(".sf-brand img, .market-strip img");
+    await expect(logos).toHaveCount(5);
     for (const logo of await logos.all()) {
       const { rendered, tapWidth, tapHeight, marketplace } = await logo.evaluate(img => {
         const link = img.closest("a")!.getBoundingClientRect();
         return { rendered: img.getBoundingClientRect().width, tapWidth: link.width,
-          tapHeight: link.height, marketplace: !!img.closest(".sf-markets") };
+          tapHeight: link.height, marketplace: !!img.closest(".market-strip") };
       });
       expect(rendered).toBeGreaterThan(0);
-      expect(rendered).toBeLessThanOrEqual(marketplace ? 28 : width <= 768 ? 48 : 60);
+      expect(rendered).toBeLessThanOrEqual(marketplace ? 36 : width <= 768 ? 48 : 60);
       expect(Math.min(tapWidth, tapHeight)).toBeGreaterThanOrEqual(44);
     }
-    const rows = await page.locator(".sf-markets a").evaluateAll(links => links.map(a => a.getBoundingClientRect().top));
+    const rows = await page.locator(".market-strip a").evaluateAll(links => links.map(a => a.getBoundingClientRect().top));
     expect(new Set(rows).size).toBe(1);
   }
 });
@@ -48,24 +48,25 @@ test("mobile navigation and quote dialog work with the keyboard", async ({ page 
 });
 
 test("the guide, shipping links and help work on the same page", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion:"reduce" });
   await page.goto("/");
   await page.getByRole("navigation", { name: "Main" }).getByText("How it works").click();
   const inspection = page.getByRole("button", { name: /pay locally/i });
   await inspection.click();
   await expect(inspection).toHaveAttribute("aria-expanded", "true");
   await expect(page.locator("#step-1")).toContainText("ZAAD");
-  await expect(page.locator("#how-it-works img.is-shown")).toHaveAttribute("src", /inspection/);
+  await expect(page.locator(".parcel-scene")).toHaveAttribute("data-step", "1");
   await page.getByRole("button", { name: /follow your delivery/i }).click();
   await expect(page.locator("#how-it-works a")).toHaveAttribute("href", /^\/track\/?$/);
   await page.getByRole("button", { name: "Next step" }).click();
-  await expect(page.getByRole("button", { name: /choose your products/i })).toHaveAttribute("aria-expanded", "true");
-  await expect(page.locator("#how-it-works img.is-shown")).toHaveAttribute("src", /boutique/);
+  await expect(page.getByRole("button", { name: /choose what you need/i })).toHaveAttribute("aria-expanded", "true");
+  await expect(page.locator(".parcel-scene")).toHaveAttribute("data-step", "0");
   await page.getByRole("button", { name: "Previous step" }).click();
-  await expect(page.locator("#how-it-works img.is-shown")).toHaveAttribute("src", /freight/);
+  await expect(page.locator(".parcel-scene")).toHaveAttribute("data-step", "2");
   await expect(page.locator("#how-it-works a")).toHaveAttribute("href", /^\/track\/?$/);
   await page.getByRole("link", { name: /air freight/i }).click();
   await expect(page.locator("#shipping")).toBeInViewport();
-  await page.getByRole("navigation", { name: "Main" }).getByText("Help").click();
+  await page.locator("#help").scrollIntoViewIfNeeded();
   const question = page.getByRole("button", { name: "How do I pay?" });
   await question.click();
   await expect(question).toHaveAttribute("aria-expanded", "true");
@@ -77,19 +78,19 @@ test("the guide, shipping links and help work on the same page", async ({ page }
 });
 
 test("each store opens its own quote", async ({ page }) => {
-  for (const id of ["1688", "taobao", "yiwugo", "chinagoods", "dollarstore"]) {
+  for (const id of ["1688", "alibaba", "yiwugo", "chinagoods"]) {
     await page.goto("/");
-    await page.locator('.sf-markets a[href$="mp=' + id + '"]').click();
+    await page.locator('.market-strip a[href$="mp=' + id + '"]').click();
     await expect(page.locator("#q-mp")).toHaveValue(id);
   }
 });
 
 test("marketplace choice survives navigation and language changes", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("link", { name: /quote from Taobao/i }).click();
-  await expect(page.locator("#q-mp")).toHaveValue("taobao");
+  await page.getByRole("link", { name: /quote from Alibaba.com/i }).click();
+  await expect(page.locator("#q-mp")).toHaveValue("alibaba");
   await page.getByRole("button", { name: "Switch language to Somali" }).click();
-  await expect(page.locator("#q-mp")).toHaveValue("taobao");
+  await expect(page.locator("#q-mp")).toHaveValue("alibaba");
   await expect(page.locator("#main h1")).toContainText("Hel qiime");
   await page.getByRole("navigation", { name: "Liiska guud" }).getByText("Rarka").click();
   await expect(page.locator("#shipping")).toBeInViewport();

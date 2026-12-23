@@ -19,7 +19,7 @@
  */
 
 import { useCallback, useEffect, useEffectEvent, useMemo, useState } from "react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 
 /** key -> default value. Pass a module-scope constant, or at least a stable one. */
 export type FilterDefaults = Record<string, string>;
@@ -40,8 +40,6 @@ export interface UrlFilters {
 }
 
 export function useUrlFilters(defaults: FilterDefaults): UrlFilters {
-  const router = useRouter();
-  const pathname = usePathname();
   const searchParams = useSearchParams();
 
   // Compared by value: a page that inlines the defaults object must not make
@@ -64,13 +62,14 @@ export function useUrlFilters(defaults: FilterDefaults): UrlFilters {
 
   const apply = useCallback(
     (mutate: (qs: URLSearchParams) => void) => {
-      const qs = new URLSearchParams(searchParams.toString());
-      mutate(qs);
-      const next = qs.toString();
-      // scroll:false — a filter change must not jump the table out of view.
-      router.replace(next ? `${pathname}?${next}` : pathname, { scroll: false });
+      // Filters live entirely in the browser. A route request for this static page
+      // can restore an older query from the cached export. Next synchronizes
+      // replaceState with useSearchParams and keeps the existing scroll position.
+      const next = new URL(window.location.href);
+      mutate(next.searchParams);
+      if (next.href !== window.location.href) window.history.replaceState(null, "", next);
     },
-    [router, pathname, searchParams]
+    []
   );
 
   const set = useCallback(

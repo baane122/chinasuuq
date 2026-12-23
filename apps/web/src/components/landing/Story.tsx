@@ -39,8 +39,8 @@ export default function Story({ business = false }: { business?: boolean }) {
           <h1 className="sf-title">{copy.title}<em>.</em></h1>
           <p className="sf-body">{copy.text}</p>
           <p id="benefits" className="sf-body">{copy.detail}</p>
-          <Link className="sf-text-link" href="/#products">
-            {so ? "Fiiri alaabta la xulay" : "Browse top picks"} <ArrowRight />
+          <Link className="sf-text-link" href="/#markets">
+            {so ? "Fiiri suuqyada" : "Explore the markets"} <ArrowRight />
           </Link>
           <div className="sf-actions mt-7">
             {business ? (

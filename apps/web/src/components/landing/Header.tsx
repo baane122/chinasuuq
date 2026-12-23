@@ -10,10 +10,10 @@ import { androidDownload } from "@/lib/androidDownload";
 
 const sections = [
   { id: "home", en: "Home", so: "Hore" },
-  { id: "products", en: "Products", so: "Alaabta" },
+  { id: "markets", en: "Markets", so: "Suuqyada" },
   { id: "how-it-works", en: "How it works", so: "Sida ay u shaqayso" },
   { id: "shipping", en: "Shipping", so: "Rarka" },
-  { id: "help", en: "Help", so: "Caawimaad" },
+  { id: "track", en: "Track order", so: "Raac dalabka" },
 ];
 
 export default function Header() {
@@ -65,7 +65,7 @@ export default function Header() {
   }, [open]);
 
   const links = sections.map((section) => (
-    <Link key={section.id} href={section.id === "products" ? "/products/" : section.id === "home" && path ? "/" : "/#" + section.id}
+    <Link key={section.id} href={section.id === "track" ? "/track/" : section.id === "home" && path ? "/" : "/#" + section.id}
       aria-current={(path ? path === "/" + section.id : current === section.id) ? "location" : undefined}
       onClick={close}>
       {section[locale]}
@@ -77,15 +77,10 @@ export default function Header() {
       <a href="#main" className="sf-skip">{so ? "U gudub bogga" : "Skip to content"}</a>
       <div className="sf-wrap sf-head-inner">
         <Link className="sf-brand" href="/" onClick={close} aria-label="ChinaSuuq">
-          {path ? (
-            <Image src="/images/logo/chinasuuq-logo.jpg" alt="ChinaSuuq" width={60} height={54}
-              className="sf-logo" loading="eager" />
-          ) : (
-            <span className="cs-wordmark" aria-hidden="true">
+          <span className="cs-wordmark" aria-hidden="true">
               <Image src="/icons/chinasuuq-96.png" alt="" width={44} height={44} loading="eager" />
               <span>China<b>Suuq</b></span>
             </span>
-          )}
         </Link>
         <nav className="sf-nav" aria-label={so ? "Liiska guud" : "Main"}>{links}</nav>
         <div className="sf-tools">
@@ -96,7 +91,7 @@ export default function Header() {
           </button>
           <a href={androidDownload.href} download onClick={close} className="sf-btn sf-ink"
             aria-label={so ? "Degso abka Android" : "Download Android app"}>
-            <Download size={17} />{so ? "Abka Android" : "Android app"}
+            <Download size={17} />{so ? "Degso abka" : "Get the app"}
           </a>
           <button ref={toggle} onClick={() => setOpen(!open)} aria-label={so ? "Fur ama xir liiska" : "Toggle menu"}
             aria-controls="mobile-nav" aria-expanded={open} className="sf-menu">
@@ -106,7 +101,7 @@ export default function Header() {
       </div>
       <nav id="mobile-nav" hidden={!open} aria-label={so ? "Liiska taleefanka" : "Mobile"}>
         {links}
-        <Link href="/track" onClick={close}>{t("nav.trackOrder")} <ArrowUpRight size={18} /></Link>
+        <a className="market-mobile-download" href={androidDownload.href} download onClick={close}>{so ? "Degso abka Android" : "Get the Android app"} <Download size={18}/></a>
         <Link href="/quote" onClick={close}>{t("nav.getQuote")} <ArrowUpRight size={18} /></Link>
       </nav>
     </header>

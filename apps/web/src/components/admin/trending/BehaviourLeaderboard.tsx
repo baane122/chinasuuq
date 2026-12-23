@@ -197,9 +197,7 @@ export default function BehaviourLeaderboard({
               No customer activity recorded {windowCaption(days)}
             </p>
             <p className="max-w-md text-[13px] leading-relaxed text-dark-900/55 dark:text-neutral-400">
-              This is an empty ledger, not a broken one. The website and app now write product views and
-              add-to-cart events, so this ranking fills itself in as real browsing happens. There is nothing
-              to chart yet.
+              Product views and basket activity in the app will appear here. Try a longer date range.
             </p>
           </div>
         </div>

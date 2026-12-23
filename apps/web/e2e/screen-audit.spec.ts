@@ -4,9 +4,7 @@
  */
 import { readdirSync, statSync } from "node:fs";
 import path from "node:path";
-import type { Page } from "@playwright/test";
 import { test, expect } from "./export-fixture";
-import { SOMALIA_PICKS } from "../src/lib/somaliaPicks";
 
 const routes = readdirSync("src/app", { recursive: true, encoding: "utf8" })
   .filter(file => path.basename(file) === "page.tsx")
@@ -16,40 +14,6 @@ const routes = readdirSync("src/app", { recursive: true, encoding: "utf8" })
       .map(part => part + "/").join(""),
   }))
   .sort((a, b) => Number(a.protected) - Number(b.protected) || a.pathname.localeCompare(b.pathname));
-
-async function auditCatalog(page: Page) {
-  const categories = new Set(SOMALIA_PICKS.map(pick => pick.slug));
-  expect(categories.size).toBeGreaterThan(0);
-  const filter = page.locator("#product-category");
-  const cards = page.locator("#product-grid [data-product-id]");
-  const more = page.locator('button[aria-controls="product-grid"]');
-  await expect(filter.locator("option")).toHaveCount(categories.size + 1);
-  for (const slug of categories) {
-    await filter.selectOption(slug);
-    const expected = SOMALIA_PICKS.filter(pick => pick.slug === slug).map(pick => pick.id).sort();
-    let count = await cards.count();
-    while (count < expected.length && await more.isVisible()) {
-      await more.click();
-      await expect.poll(() => cards.count()).toBeGreaterThan(count);
-      count = await cards.count();
-    }
-    const ids = await cards.evaluateAll(els => els.map(el => el.getAttribute("data-product-id")));
-    expect(ids.sort(), slug).toEqual(expected);
-  }
-  await filter.selectOption("");
-  while (await more.isVisible()) {
-    const before = await cards.count();
-    await more.click();
-    await expect.poll(() => cards.count()).toBeGreaterThan(before);
-  }
-  const actual = await cards.evaluateAll(els => els.map(el => ({
-    id: el.getAttribute("data-product-id"),
-    name: el.querySelector("strong")?.textContent,
-    image: el.querySelector("img")?.getAttribute("src"),
-  })));
-  expect(actual).toEqual(SOMALIA_PICKS.map(p => ({ id: p.id, name: p.titleSo, image: p.image })));
-  console.log("Verified", actual.length, "product cards across", categories.size, "categories in Somali.");
-}
 
 test("each web screen renders and links to exported pages and assets on a phone", async ({ page }) => {
   test.skip(process.env.E2E_OFFLINE !== "1", "Local export only");
@@ -121,8 +85,10 @@ test("each web screen renders and links to exported pages and assets on a phone"
         await page.keyboard.press("Escape");
         await expect(open).toBeFocused();
       }
-      // Expand every product before validating the export's image bytes.
-      if (route.pathname === "/") await test.step("Somali catalog", () => auditCatalog(page));
+      if (route.pathname === "/") {
+        await expect(page.locator("#markets a")).toHaveCount(4);
+        await expect(page.locator("#product-grid, a[href^='/products']")).toHaveCount(0);
+      }
       const screen = await page.evaluate(async () => {
         await document.fonts.ready;
         const broken: string[] = [];

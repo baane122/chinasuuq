@@ -1,10 +1,13 @@
 "use client";
 
 import Image from "next/image";
-import Link from "next/link";
-import { ArrowRight, PackageSearch, Plane, Ship } from "lucide-react";
+import { ArrowRight, Check, Download, MessageCircle, Plane, ScanLine, PackageCheck, Pause, Play } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
 import AppTour from "./AppTour";
+import { heroSources, defaultLanding, type LandingContent } from "@/lib/landingContent";
+import { androidDownload } from "@/lib/androidDownload";
+import { waLink } from "@/lib/whatsapp";
+import { useState } from "react";
 
 function RouteLabel({ so }: { so: boolean }) {
   return (
@@ -18,68 +21,75 @@ function RouteLabel({ so }: { so: boolean }) {
               d="M0-1.8l.44 1.3h1.4L.7.3 1.1 1.6 0 .8-1.1 1.6-.7.3-1.84-.5h1.4z" />)}
         </g>
       </svg>
-      Yiwu
+      {so ? "Shiinaha" : "China"}
       <span><Plane aria-hidden="true" /></span>
       <svg viewBox="0 0 28 28" aria-hidden="true">
         <circle cx="14" cy="14" r="14" fill="#428cd8" />
         <path fill="white" d="M14 6l1.8 5.5h5.7l-4.6 3.4 1.7 5.5-4.6-3.3-4.6 3.3 1.7-5.5-4.6-3.4h5.7z" />
       </svg>
-      {so ? "Hargeysa" : "Hargeisa"}
+      {so ? "Soomaaliya" : "Somalia"}
     </div>
   );
 }
 
-export default function Hero() {
+export default function Hero({ campaign = defaultLanding }: { campaign?: LandingContent }) {
   const { locale, t } = useI18n();
   const so = locale === "so";
+  const [paused, setPaused] = useState(false);
+  const copy = campaign[locale];
+  const download = campaign.action === "download";
+  const chat = campaign.action === "whatsapp";
+  const long = Math.max(copy.headline.length, copy.accent.length) > 15;
   return (
-    <section id="home" className="cs-hero" aria-labelledby="cs-headline">
-      <div className="sf-wrap cs-stage">
-        <div className="cs-copy">
+    <section id="home" className="market-hero" aria-labelledby="cs-headline" data-paused={paused}>
+      <div className="sf-wrap market-stage">
+        <div className="market-copy">
           <RouteLabel so={so} />
-          <h1 id="cs-headline">
-            {so ? "Ka iibso Shiinaha." : "Shop China."}{" "}
-            <span>{so ? "Ku hel Soomaaliya." : "Ship to Somalia."}</span>
+          <h1 id="cs-headline" className={long ? "market-long" : ""}>
+            <span>{copy.headline}</span>{" "}
+            <span>{copy.accent}</span>
           </h1>
-          <p>{so
-            ? "Noo sheeg alaabta aad rabto. Qiime doolar ah ayaan kuu soo diraynaa, alaabtana waan kuu hubinaynaa ka hor inta aan la soo rarin."
-            : "Tell us what you need. We’ll send a quote in US dollars, buy from the supplier and check your items before shipping."}</p>
-          <div className="sf-actions">
-            <Link href="/quote" className="sf-btn cs-quote">
-              {so ? "Codso qiime" : "Get a free quote"} <ArrowRight aria-hidden="true" />
-            </Link>
-            <Link href="/track" className="sf-btn cs-track">
-              <PackageSearch aria-hidden="true" /> {so ? "Raac dalabka" : "Track order"}
-            </Link>
+          <p>{copy.body}</p>
+          <div className="market-actions">
+            <a href={download ? androidDownload.href : chat ? waLink() : "/quote/"} download={download}
+              className="sf-btn market-primary">
+              {copy.cta}{download ? <Download /> : chat ? <MessageCircle /> : <ArrowRight />}
+            </a>
+            <AppTour />
           </div>
-          <div className="cs-times">
+          <div className="market-speeds">
             {(["air", "sea"] as const).map(mode => (
               <a href="#shipping" key={mode}>
-                {mode === "air" ? <Plane aria-hidden="true" /> : <Ship aria-hidden="true" />}
-                <span>{t(`shipping.${mode}`)} <strong>{t(`shipping.${mode}Time`)}</strong></span>
+                {mode === "air" ? <Plane /> : <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinecap="round" strokeWidth="1.7" strokeLinejoin="round" aria-hidden="true"><path d="M5 18l-3-6 10-3 10 3-3 6M5 11V5h14v6M10 5V2h4v3M12 9v8M2 21q2-2 5 0 2-2 5 0 2-2 5 0 2-2 5 0"/></svg>}
+                <span>{t("shipping."+mode)} <strong>{t("shipping."+mode+"Time")}</strong></span>
               </a>
             ))}
           </div>
         </div>
-        <div className="cs-visual">
-          <svg className="cs-ribbon" viewBox="0 0 700 620" fill="none" aria-hidden="true">
-            <defs>
-              <linearGradient id="cs-light" x1="0%" y1="0%" x2="100%" y2="35%">
-                <stop stopColor="#fff8c2" stopOpacity="0" />
-                <stop offset=".45" stopColor="#ffedb7" stopOpacity=".55" />
-                <stop offset="1" stopColor="#ffe19c" stopOpacity=".06" />
-              </linearGradient>
-            </defs>
-            <path d="M-65 546C108 163 813 -55 803 195C796 365 289 641 -46 752C306 574 788 327 780 182C769 15 125 278 -65 546Z" fill="url(#cs-light)" />
-            <path d="M-68 503C123 170 829 -90 835 162C840 311 400 607 -90 757" stroke="#fff4cf" strokeOpacity=".65" strokeWidth="1.6" />
-            <path className="cs-trail" pathLength="1" d="M-68 503C123 170 829 -90 835 162C840 311 400 607 -90 757" stroke="white" strokeLinecap="round" strokeWidth="4" strokeDasharray=".09 1" />
-            {[[161,182,7],[576,394,10],[150,108,13],[614,179,5],[77,279,5]].map(([x,y,r]) =>
-              <path key={x} transform={`translate(${x} ${y}) scale(${r})`} d="M0-1Q.09-.1 1 0Q.09.1 0 1Q-.09.1-1 0Q-.09-.1 0-1" fill="white" />)}
+        <div className="market-art">
+          <div className="market-sun" aria-hidden="true" />
+          <svg viewBox="0 0 660 620" className="market-orbit" fill="none" aria-hidden="true">
+            <path d="M82 544C-129 500 86 166 403 110C782 43 671 334 504 456" stroke="#f79550" strokeWidth="2.2" strokeDasharray="6 9" strokeLinecap="round" />
+            <path d="M64 545C-139 459 134 111 485 108" pathLength="1" stroke="#fe6513" strokeWidth="4" strokeDasharray=".05 1" strokeLinecap="round" className="market-light"/>
+            <path d="M15 453C-65 308 388 21 581 112" stroke="#ffc7a0" strokeWidth="1.3" />
+            {[[91,241,13],[578,350,16],[456,76,7],[119,224,5],[560,383,6]].map(([x,y,r]) =>
+              <path key={x} transform={`translate(${x} ${y}) scale(${r})`} fill={x>500 ? "white" : "#ff751f"}
+                d="M0-1Q.09-.1 1 0Q.09.1 0 1Q-.09.1-1 0Q-.09-.1 0-1" />)}
           </svg>
-          <Image className="cs-jet" src="/images/storefront/plane.webp" alt="" width={680} height={453} loading="eager" />
-          <Image className="cs-portrait" src="/images/unified/shopper.webp" alt=""
-            width={1120} height={1120} fetchPriority="high" loading="eager" />
-          <AppTour />
+          <Image className="market-portrait" data-portrait={campaign.hero} src={heroSources[campaign.hero]}
+            alt="" width={1122} height={1402} loading="eager" fetchPriority="high" />
+          <Image className="market-jet" src="/images/storefront/plane.webp" alt="" width={680} height={453} loading="eager" />
+          <div className="market-scan" aria-hidden="true"><ScanLine /></div>
+          <a className="market-arrival" href="/track/" aria-label={so ? "La soco rarkaaga" : "Track your shipment"}>
+            <span><PackageCheck /></span>
+            <span><small>{so ? "La soco rarka" : "Shipment tracking"}</small><b>Yiwu <ArrowRight /> {so ? "Hargeysa" : "Hargeisa"}</b>
+              <i><em /></i>
+            </span>
+            <Check />
+          </a>
+          {campaign.motion && <button className="market-pause" aria-pressed={paused}
+            aria-label={paused ? (so ? "Sii wad dhaqdhaqaaqa" : "Play animation") : (so ? "Jooji dhaqdhaqaaqa" : "Pause animation")}
+            onClick={() => setPaused(!paused)}>{paused ? <Play /> : <Pause />}</button>}
         </div>
       </div>
     </section>

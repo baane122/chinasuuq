@@ -14,7 +14,7 @@ export default function Footer() {
       <div className="sf-wrap">
         <div className="sf-foot-links">
           <Link className="sf-brand" href="/" aria-label="ChinaSuuq">
-            <Image src="/images/logo/chinasuuq-logo.jpg" alt="ChinaSuuq" width={52} height={46} className="sf-logo" />
+            <span className="cs-wordmark"><Image src="/icons/chinasuuq-96.png" alt="" width={44} height={44} /><span>China<b>Suuq</b></span></span>
           </Link>
           <nav aria-label={so ? "Adeegyada" : "Services"}>
             <Link href="/about">{t("footer.about")}</Link>

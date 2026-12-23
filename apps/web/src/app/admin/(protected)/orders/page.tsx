@@ -7,7 +7,7 @@ import { CustomerTracking } from "@/components/admin/CustomerTracking";
 import { OrderEditor } from "@/components/admin/OrderEditor";
 import { updateOrderBatch } from "@/lib/admin/mutations";
 import { useLoaderEffect } from "@/lib/useLoaderEffect";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { DataTable, Column } from "@/components/admin/DataTable";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { PageHeader, StatCard, PageGrid, SearchInput, FilterChips, TableShell, SkeletonTable, EMPTY_IMAGES } from "@/components/admin/ui";
@@ -335,15 +335,12 @@ function OrdersPageContent() {
 
   // Links from shipments and payments may refer to an order outside the current page.
   const searchParams = useSearchParams();
-  const router = useRouter();
   const pathname = usePathname();
   const handledOpen = useRef<string | null>(null);
   useLoaderEffect(async ({ cancelled }) => {
     if (searchParams.get("new") === "1") {
       setEditor("new");
-      const qs = new URLSearchParams(searchParams.toString());
-      qs.delete("new");
-      router.replace(pathname + (qs.size ? "?" + qs : ""), { scroll: false });
+      set("new", null);
       return;
     }
     const openId = searchParams.get("open");
@@ -359,11 +356,8 @@ function OrdersPageContent() {
     }
     if (match) setSelected(match);
     handledOpen.current = openId;
-    const qs = new URLSearchParams(searchParams.toString());
-    qs.delete("open");
-    const next = qs.toString();
-    router.replace(next ? `${pathname}?${next}` : pathname, { scroll: false });
-  }, [searchParams, loading, orders, router, pathname, toastError]);
+    set("open", null);
+  }, [searchParams, loading, orders, set, toastError]);
 
   /* ── Filtered ──────────────────────────────────────────────── */
 

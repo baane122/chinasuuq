@@ -469,9 +469,9 @@ function TrendingScreen() {
               target="_blank"
               rel="noopener noreferrer"
               className="admin-btn-ghost h-9 px-3 text-xs"
-              title="Open the customer home in a new tab"
+              title="Open the website in a new tab"
             >
-              <ExternalLink className="h-4 w-4" /> Customer home
+              <ExternalLink className="h-4 w-4" /> View website
             </a>
           </div>
         }
@@ -704,7 +704,7 @@ function TrendingScreen() {
         </p>
         <p>
           <span className="font-bold text-dark-900 dark:text-neutral-200">Best sellers</span> appear only when
-          both above are empty. That is 1688/Taobao sales counts — market-wide, not our customers.
+          both lists are empty. Sales counts come from the source marketplaces.
         </p>
       </div>}
 

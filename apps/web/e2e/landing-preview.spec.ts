@@ -3,7 +3,7 @@ import { test, expect } from "./export-fixture";
 test("the home page tour shows the new shop separately from the Android download", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/");
-  await expect(page.locator("header a[download]")).toHaveAttribute("href", /chinasuuq\.apk\?build=\d+/);
+  await expect(page.locator(".sf-tools a[download]")).toHaveAttribute("href", /chinasuuq\.apk\?build=\d+/);
   const open = page.getByRole("button", { name: "Preview app" });
   const dialog = page.getByRole("dialog");
   await open.click();
@@ -21,7 +21,7 @@ test("the home page tour shows the new shop separately from the Android download
   await expect(open).toBeFocused();
 });
 
-test("the Somali tour stays usable on a narrow screen and keeps the product quote action", async ({ page }) => {
+test("the Somali tour stays usable on a narrow screen and keeps the sourcing action", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });
   await page.goto("/");
   await page.getByRole("button", { name: "Switch language to Somali" }).click();
@@ -33,6 +33,19 @@ test("the Somali tour stays usable on a narrow screen and keeps the product quot
     await dialog.getByRole("button", { name: "Kan xiga" }).click();
   }
   await dialog.getByRole("button", { name: "Xir" }).click();
-  await page.locator(".sf-front-products button").first().click();
-  await expect(dialog.getByRole("link")).toHaveAttribute("href", /quote\/\?product=pick-.+&qty=1$/);
+  await expect(page.locator(".market-primary")).toHaveAttribute("href","/quote/");
+});
+
+test("the parcel sequence responds to scroll and motion controls", async ({ page }) => {
+  await page.setViewportSize({width:1280,height:800});
+  await page.goto("/");
+  await page.getByRole("button",{name:"Pause animation"}).click();
+  await expect(page.locator(".market-jet")).toHaveCSS("animation-play-state","paused");
+  await page.getByRole("button",{name:"Play animation"}).click();
+  for(const [progress,step] of [[0,"0"],[.5,"1"],[1,"2"]] as const) {
+    await page.locator("#how-it-works").evaluate((el,amount)=>{
+      window.scrollTo({top:el.getBoundingClientRect().top+window.scrollY-74+(el.clientHeight-window.innerHeight+74)*amount,behavior:"instant"});
+    },progress);
+    await expect(page.locator(".parcel-scene")).toHaveAttribute("data-step",step);
+  }
 });

@@ -33,7 +33,7 @@ export const SHELF_TARGET = 12;
 export const RPC_MAX_DAYS = 90;
 
 /** Keys the app writes into `product_events.marketplace_key`. */
-export const MARKETPLACE_KEYS = ["1688", "taobao", "yiwugo", "chinagoods", "chinasuuq", "unknown"] as const;
+export const MARKETPLACE_KEYS = ["1688", "alibaba", "taobao", "yiwugo", "chinagoods", "chinasuuq", "unknown"] as const;
 
 export const EVENT_TYPES = ["view", "search_click", "add_to_cart", "order"] as const;
 export type EventTypeKey = (typeof EVENT_TYPES)[number];

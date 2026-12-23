@@ -3,6 +3,7 @@
 import { useLoaderEffect } from "@/lib/useLoaderEffect";
 import { useEffect, useState, useRef, useCallback } from "react";
 import Link from "next/link";
+import UnifiedMarkets, { MarketIcon, marketKey } from "@/components/admin/UnifiedMarkets";
 import { SomaliaShelf } from "./SomaliaShelf";
 import { motion, AnimatePresence } from "framer-motion";
 import {
@@ -427,8 +428,8 @@ function MarketplaceBreakdown({ data, href }: { data: MarketplaceRevenue[]; href
     <div className="space-y-1">
       {data.map((d) => {
         const pct = (d.revenue / max) * 100;
-        const key = d.marketplace.toLowerCase().replace(/\s/g, "");
-        const known = ["1688", "taobao", "yiwugo", "chinagoods", "dollarstore"].includes(key);
+        const key = marketKey(d.marketplace);
+        const known = ["1688", "alibaba", "taobao", "yiwugo", "chinagoods", "dollarstore"].includes(key);
         const share = total > 0 ? Math.round((d.revenue / total) * 100) : 0;
         return (
           <Link
@@ -439,7 +440,7 @@ function MarketplaceBreakdown({ data, href }: { data: MarketplaceRevenue[]; href
           >
             <div className="flex items-center justify-between gap-2">
               <div className="flex min-w-0 items-center gap-2">
-                {known ? <img src={"/markets/" + key + ".webp"} alt="" width={22} height={22} className="rounded-md" /> : <Layers size={16}/>}
+                {known ? <MarketIcon market={key} size={22} /> : <Layers size={16}/>}
                 <span className="truncate text-[12.5px] font-semibold text-[var(--admin-text)]">
                   {d.marketplace}
                 </span>
@@ -891,7 +892,7 @@ export default function AdminDashboard() {
     <div className="space-y-5 overview">
       {/* ─── Header ─────────────────────────────────────────── */}
       <PageHeader
-        title="Dashboard"
+        title="Mission Control"
         subtitle={loading ? "Updating…" : error ? "Some data is unavailable" : lastRefresh ? "Updated at " + lastRefresh : undefined}
 
         actions={
@@ -983,6 +984,9 @@ export default function AdminDashboard() {
             </div>
 
       </div>
+      <UnifiedMarkets rows={marketplaceRevenue} loading={loading} unavailable={marketError}
+        href={statusHref} period={activeRange.caption} />
+
       <div className="desk-split">
         <PerformancePlot key={rangeKey} data={dailyRevenue} previous={windows.previous} unavailable={salesError} loading={loading} href={revenueHref} download={exportRevenueCsv} />
         <section className="admin-card stage-card">

@@ -24,6 +24,7 @@ import {
   ArrowUp,
   ArrowDown,
   LayoutDashboard,
+  PanelsTopLeft,
   Users,
   Package,
   ShoppingBag,
@@ -79,6 +80,7 @@ function fuzzyScore(query: string, text: string): number {
 
 const PAGE_COMMANDS: { href: string; label: string; icon: LucideIcon; keywords?: string }[] = [
   { href: "/admin", label: "Dashboard", icon: LayoutDashboard, keywords: "home overview mission control" },
+  { href: "/admin/landing", label: "Landing studio", icon: PanelsTopLeft, keywords: "website landing page preview publish content Somali English" },
   { href: "/admin/orders", label: "Orders", icon: ShoppingBag, keywords: "sales purchases" },
   { href: "/admin/customers", label: "Customers", icon: Users, keywords: "buyers people accounts" },
   { href: "/admin/payments", label: "Payments", icon: CreditCard, keywords: "money invoices transfer" },
@@ -87,7 +89,7 @@ const PAGE_COMMANDS: { href: string; label: string; icon: LucideIcon; keywords?:
   { href: "/admin/products", label: "Products", icon: Package, keywords: "catalog items stock" },
   { href: "/admin/trending/?tab=mobile", label: "Mobile screens", icon: Smartphone, keywords: "app android preview home browse pins" },
   { href: "/admin/trending", label: "Trending", icon: Flame, keywords: "shelf pinned popular" },
-  { href: "/admin/marketplaces", label: "Marketplaces", icon: Globe, keywords: "1688 taobao yiwugo chinagoods sources" },
+  { href: "/admin/marketplaces", label: "Marketplaces", icon: Globe, keywords: "1688 alibaba taobao yiwugo chinagoods sources" },
   { href: "/admin/rates", label: "Exchange Rates", icon: BarChart3, keywords: "fx currency cny usd" },
   { href: "/admin/sourcing", label: "Sourcing", icon: ClipboardList, keywords: "requests buying agents" },
   { href: "/admin/quotes", label: "Quotes", icon: BadgeDollarSign, keywords: "estimates pricing" },
@@ -170,7 +172,7 @@ export function CommandPalette({
       },
       {
         id: "action:public-site",
-        label: "Open the public storefront",
+        label: "Open the website",
         group: "Actions",
         icon: ExternalLink,
         keywords: "website shop front",
