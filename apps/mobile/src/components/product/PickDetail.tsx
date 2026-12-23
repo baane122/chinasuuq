@@ -1,3 +1,4 @@
+import { useWhatsAppTemplates } from "@/api/useWhatsAppTemplates";
 import React, { useState } from "react";
 import { Alert, Linking, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -5,7 +6,7 @@ import { useRouter } from "expo-router";
 import { Image } from "expo-image";
 import { ArrowRight, ArrowUpRight, ChevronRight, MessageCircle } from "lucide-react-native";
 import { useI18n } from "@/lib/i18n";
-import { COLORS, FONTS, SITE_URL, WHATSAPP_LINK } from "@/lib/constants";
+import { COLORS, FONTS, SITE_URL } from "@/lib/constants";
 import { quoteUrl } from "@/lib/pickCatalog";
 import type { SomaliaPick } from "@/lib/somaliaPicks";
 import { BackButton } from "@/components/ui/BackButton";
@@ -16,6 +17,7 @@ export function PickDetail({ item }: { item: SomaliaPick }) {
   const saved = useSavedPicks();
   const [qty, setQty] = useState(1);
   const { locale, t } = useI18n();
+  const { productLink } = useWhatsAppTemplates(locale);
   const router = useRouter();
   const so = locale === "so";
   const title = so ? item.titleSo : item.title;
@@ -27,11 +29,8 @@ export function PickDetail({ item }: { item: SomaliaPick }) {
       so ? "Isku day mar kale ama adeegso WhatsApp." : "Please try again or use WhatsApp."));
   };
   const message = () => {
-    const text = (so
-      ? "Salaan ChinaSuuq, waxaan rabaa qiimaha alaabtan."
-      : "Hello ChinaSuuq, please quote this item.") +
-      "\n" + title + " × " + qty + "\n" + description + "\n" + item.id;
-    void Linking.openURL(WHATSAPP_LINK + "?text=" + encodeURIComponent(text))
+    const text = title + " × " + qty + "\n" + description + "\n" + item.id;
+    void Linking.openURL(productLink(text))
       .catch(() => Alert.alert(so ? "WhatsApp lama furi karo" : "Couldn’t open WhatsApp"));
   };
   return (

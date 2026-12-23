@@ -1,3 +1,4 @@
+import { useWhatsAppTemplates } from "@/api/useWhatsAppTemplates";
 import { ListingImage } from "@/components/product/ListingImage";
 import React, { useState, useRef, useCallback, useEffect, useMemo } from "react";
 import {
@@ -32,7 +33,6 @@ import {
   CloudOff,
 } from "lucide-react-native";
 import { COLORS, FONTS } from "@/lib/theme";
-import { whatsappOrderLink } from "@/lib/utils";
 import { ErrorBoundary } from "@/components/ui/ErrorBoundary";
 import SmartProductForm, { type CapturedListing } from "@/components/marketplace/SmartProductForm";
 import {
@@ -178,6 +178,7 @@ function NativeStore({ marketplace, initialUrl }: { marketplace: MarketplaceId; 
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { t, locale, loaded: localeLoaded } = useI18n();
+  const { supportLink, productLink } = useWhatsAppTemplates(locale);
   const cartCount = useCartStore((s) => s.items.length);
   const tt = (en: string, so: string) => (locale === "en" ? en : so);
 
@@ -1222,10 +1223,10 @@ function NativeStore({ marketplace, initialUrl }: { marketplace: MarketplaceId; 
 
   const requestSourcing = useCallback(() => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    Linking.openURL(whatsappOrderLink("from " + meta.name + " (via ChinaSuuq)")).catch(() =>
+    Linking.openURL(supportLink(meta.name + " (via ChinaSuuq)")).catch(() =>
       Alert.alert(tt("Error", "Khalad"), tt("WhatsApp is not available.", "WhatsApp lama heli karo."))
     );
-  }, [meta.name, locale]);
+  }, [meta.name, locale, supportLink]);
 
   const dismissLoginWall = useCallback(() => setLoginWall(false), []);
 
@@ -1306,12 +1307,12 @@ function NativeStore({ marketplace, initialUrl }: { marketplace: MarketplaceId; 
   const requestCheckout = useCallback(() => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     const label = (localListing.title || "Product") + (localListing.price > 0 ? " - CNY " + localListing.price : "");
-    const productLink = detectProductLink(url);
-    const source = meta.name + (productLink?.marketplaceId === marketplace ? " #" + productLink.sourceId : "");
-    Linking.openURL(whatsappOrderLink(label + "\n" + source)).catch(() =>
+    const listingLink = detectProductLink(url);
+    const source = meta.name + (listingLink?.marketplaceId === marketplace ? " #" + listingLink.sourceId : "");
+    Linking.openURL(productLink(label + "\n" + source)).catch(() =>
       Alert.alert(tt("Error", "Khalad"), tt("WhatsApp is not available.", "WhatsApp lama heli karo."))
     );
-  }, [localListing, tt, url, marketplace, meta.name]);
+  }, [localListing, tt, url, marketplace, meta.name, productLink]);
 
   return (
     <ErrorBoundary>

@@ -1,26 +1,32 @@
 import React from "react";
-import { View, Text, StyleSheet, TouchableOpacity, Linking } from "react-native";
+import { useWhatsAppTemplates } from "@/api/useWhatsAppTemplates";
+import { useI18n } from "@/lib/i18n";
+import { Alert, View, Text, StyleSheet, TouchableOpacity, Linking } from "react-native";
 import { Image } from "expo-image";
-import { COLORS, SPACING, RADIUS, FONTS, WHATSAPP_LINK } from "@/lib/theme";
+import { COLORS, SPACING, RADIUS, FONTS, SUPPORT_PHONE_DISPLAY } from "@/lib/constants";
 
 const WA_ICON = require("../../../assets/brand/whatsapp.webp");
 
 export function WhatsAppCard() {
+  const { locale, t } = useI18n();
+  const { supportLink } = useWhatsAppTemplates(locale);
+  const so = locale === "so";
   return (
     <TouchableOpacity
       style={styles.container}
       activeOpacity={0.8}
-      onPress={() => Linking.openURL(WHATSAPP_LINK)}
+      accessibilityRole="button"
+      onPress={() => Linking.openURL(supportLink()).catch(() => Alert.alert(t("support.whatsappError"), SUPPORT_PHONE_DISPLAY))}
     >
       <View style={styles.iconWrapper}>
         <Image source={WA_ICON} style={styles.waIcon} contentFit="contain" />
       </View>
       <View style={styles.textBlock}>
-        <Text style={styles.title}>Can't find what you need?</Text>
-        <Text style={styles.subtitle}>Chat with us on WhatsApp for free sourcing</Text>
+        <Text style={styles.title}>{so ? "Ma weyday waxaad rabtay?" : "Can't find what you need?"}</Text>
+        <Text style={styles.subtitle}>{so ? "WhatsApp nagala hadal si aan bilaash kuugu raadino" : "Chat with us on WhatsApp for free sourcing"}</Text>
       </View>
       <View style={styles.buttonBadge}>
-        <Text style={styles.buttonText}>Chat</Text>
+        <Text style={styles.buttonText}>{so ? "Qor" : "Chat"}</Text>
       </View>
     </TouchableOpacity>
   );

@@ -5,7 +5,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import ts from "typescript";
 import * as api from "../src/api/mobileHome.ts";
 
-const { mobileHomeSchema, defaultHome, scheduledHome, bannerText, createMobileHomeSource } = api;
+import { createPublicationSource } from "../src/api/publication.ts";
+const { mobileHomeSchema, defaultHome, scheduledHome, bannerText } = api;
+const createMobileHomeSource = (storage, read) =>
+  createPublicationSource("@chinasuuq:mobile_home:home_v1", defaultHome, mobileHomeSchema, storage, read);
 const [shopper, recipient, friends] = defaultHome.slides;
 const image = "https://athkmrvsaijwgsyvwrbp.supabase.co/storage/v1/object/public/mobile-banners/22b05f21-2c65-4830-83ef-aee34bc9d197.webp";
 const startsAt = "2026-12-23T04:00:00.000Z";

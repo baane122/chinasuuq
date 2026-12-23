@@ -1,3 +1,4 @@
+import { useWhatsAppTemplates } from "@/api/useWhatsAppTemplates";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ScreenHeader } from "@/components/ui/ScreenHeader";
 import React, { useState, useRef, useEffect, useMemo } from "react";
@@ -24,7 +25,7 @@ import {
 } from "lucide-react-native";
 import { useRouter, useLocalSearchParams } from "expo-router";
 import * as Haptics from "expo-haptics";
-import { COLORS, SPACING, RADIUS, FONTS, whatsappOrderLink } from "@/lib/theme";
+import { COLORS, SPACING, RADIUS, FONTS } from "@/lib/theme";
 import { useI18n } from "@/lib/i18n";
 import { useCartStore, describeCartOptions } from "@/store/cart";
 import { useAuthStore } from "@/store/auth";
@@ -80,6 +81,7 @@ export default function CheckoutScreen() {
 function CheckoutScreenContent() {
   const router = useRouter();
   const { t, locale } = useI18n();
+  const { supportLink } = useWhatsAppTemplates(locale);
   const so = locale === "so";
   const STEP_LABELS = [t("checkout.contact"), t("checkout.shipping"), t("checkout.payment"), t("checkout.confirm")];
   const shippingQuoteText = (cost: number | null) => cost === null
@@ -710,7 +712,7 @@ function CheckoutScreenContent() {
         {step < 3 && (
           <TouchableOpacity style={styles.whatsappLink} onPress={async () => {
             try {
-              await Linking.openURL(whatsappOrderLink());
+              await Linking.openURL(supportLink());
             } catch {
               // No WhatsApp on this device: hand the customer the number
               // instead of ignoring the failure.

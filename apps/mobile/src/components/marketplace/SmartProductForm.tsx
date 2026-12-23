@@ -1,3 +1,4 @@
+import { useWhatsAppTemplates } from "@/api/useWhatsAppTemplates";
 // SmartProductForm — capture + MOQ-aware review flow for ChinaSuuq
 // The captured page text is resolved by moqOrderRules() (@/lib/moqIngest) into a
 // minimum + price ladder + carton size, shown with its provenance in
@@ -25,7 +26,6 @@ import { useAuthStore } from "@/store/auth";
 import type { Marketplace, Product } from "@/types";
 import { useFx, cnyToUsdSync } from "@/lib/exchange";
 import { saveSourcingCapture, saveMoqDecision, enrichMoqWithAi } from "@/db";
-import { whatsappOrderLink } from "@/lib/utils";
 import { moqOrderRules, describeMoq } from "@/lib/moqIngest";
 import {
   type OrderRules,
@@ -71,6 +71,7 @@ export default function SmartProductForm({ visible, listing, onClose }: SmartPro
   const authUser = useAuthStore((s) => s.user);
   const router = useRouter();
   const { locale } = useI18n();
+  const { productLink } = useWhatsAppTemplates(locale);
   const so = locale === "so";
   const [name, setName] = useState("");
   const [edited, setEdited] = useState(false);
@@ -248,7 +249,7 @@ export default function SmartProductForm({ visible, listing, onClose }: SmartPro
   };
 
   const handleAskSmallerQty = () => {
-    const link = whatsappOrderLink(
+    const link = productLink(
       (so ? "Waxaan rabaa tiro ka yar " : "I would like a smaller quantity of ") +
       (name.trim() || listing.title) + " · " + listing.platform + " #" + listing.sourceId
     );

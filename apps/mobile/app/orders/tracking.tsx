@@ -1,3 +1,4 @@
+import { useWhatsAppTemplates } from "@/api/useWhatsAppTemplates";
 import { useAuthStore } from "@/store/auth";
 import { ScreenHeader } from "@/components/ui/ScreenHeader";
 import React, { useState, useEffect } from "react";
@@ -24,7 +25,7 @@ import {
   MapPin,
   Calendar,
 } from "lucide-react-native";
-import { COLORS, SPACING, RADIUS, FONTS, whatsappOrderLink } from "@/lib/theme";
+import { COLORS, SPACING, RADIUS, FONTS } from "@/lib/theme";
 import { WHATSAPP_NUMBER } from "@/lib/utils";
 import { buildOrderProgress } from "@/lib/orderProgress";
 import { SignInPrompt } from "@/components/ui/SignInPrompt";
@@ -48,6 +49,7 @@ export default function TrackingScreen() {
 
 function TrackingScreenContent() {
   const { t, locale } = useI18n();
+  const { supportLink } = useWhatsAppTemplates(locale);
   const tt = (en: string, so: string) => (locale === "en" ? en : so);
   const { id } = useLocalSearchParams<{ id?: string }>();
   const [searchQuery, setSearchQuery] = useState("");
@@ -254,9 +256,8 @@ function TrackingScreenContent() {
                 onPress={() => {
                   // Open WhatsApp support with the order reference so the team has context
                   const ref = order?.reference;
-                  const url = whatsappOrderLink(
-                    ref ? `Tracking question for order ${ref}` : "Tracking question"
-                  );
+                  const question = tt("Tracking question", "Su’aal ku saabsan raadraaca");
+                  const url = supportLink(ref ? question + " · " + ref : question);
                   // Static Linking (it was dynamically re-imported here) and a
                   // visible failure path: a swallowed catch left the customer
                   // tapping a dead button. Show the number so they can still

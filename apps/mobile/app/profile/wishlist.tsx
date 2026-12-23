@@ -1,3 +1,4 @@
+import { useWhatsAppTemplates } from "@/api/useWhatsAppTemplates";
 import { useFx } from "@/lib/exchange";
 import { ScreenHeader } from "@/components/ui/ScreenHeader";
 import React, { useCallback, useState } from "react";
@@ -16,7 +17,7 @@ import { moqOrderRules } from "@/lib/moqIngest";
 import type { Product } from "@/types";
 import { SavedPicks, useSavedPicks } from "@/components/home/SavedPicks";
 import { ListingImage } from "@/components/product/ListingImage";
-import { SUPPORT_PHONE_DISPLAY, WHATSAPP_LINK } from "@/lib/constants";
+import { SUPPORT_PHONE_DISPLAY } from "@/lib/constants";
 import { Linking } from "react-native";
 
 const EMPTY_WISHLIST_IMG = require("../../assets/icons/wishlist.webp");
@@ -43,6 +44,7 @@ function WishlistContent() {
   const saved = useSavedPicks();
   const router = useRouter();
   const { t, locale } = useI18n();
+  const { productLink } = useWhatsAppTemplates(locale);
   const user = useAuthStore((s) => s.user);
   const titleFor = (item: Product) => (locale === "so" && item.title_somali) || item.title_english || item.title_somali || t("common.item");
   const { cnyPerUsd } = useFx();
@@ -85,8 +87,8 @@ function WishlistContent() {
   const orderOnWhatsApp = (product: Product) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     const title = titleFor(product);
-    const text = encodeURIComponent(`Hi ChinaSuuq, I'd like to order this item:\n\n${title}\n${priceLabel(product)}\n\nPlease assist me.`);
-    Linking.openURL(`${WHATSAPP_LINK}${WHATSAPP_LINK.includes("?") ? "&" : "?"}text=${text}`).catch(() => Alert.alert(locale === "so" ? "WhatsApp lama furi karo" : "Unable to open WhatsApp", SUPPORT_PHONE_DISPLAY));
+    const url = productLink(title + "\n" + priceLabel(product));
+    Linking.openURL(url).catch(() => Alert.alert(locale === "so" ? "WhatsApp lama furi karo" : "Unable to open WhatsApp", SUPPORT_PHONE_DISPLAY));
   };
 
   const removeFromWishlist = async (item: Product) => {

@@ -1,3 +1,4 @@
+import { useWhatsAppTemplates } from "@/api/useWhatsAppTemplates";
 import { BackButton } from "@/components/ui/BackButton";
 import { ScreenHeader } from "@/components/ui/ScreenHeader";
 import React, { useCallback, useEffect, useRef, useState } from "react";
@@ -30,7 +31,7 @@ import {
 } from "lucide-react-native";
 import * as Haptics from "expo-haptics";
 import { Linking } from "react-native";
-import { COLORS, SPACING, RADIUS, FONTS, WHATSAPP_LINK, whatsappOrderLink } from "@/lib/theme";
+import { COLORS, SPACING, RADIUS, FONTS } from "@/lib/theme";
 import { PAYMENT_METHOD_LABELS } from "@/lib/constants";
 import { useI18n } from "@/lib/i18n";
 import { getOrderById, updateOrderStatus } from "@/db/index";
@@ -77,6 +78,7 @@ export default function OrderDetailScreen() {
 
 function OrderDetailScreenContent() {
   const { locale } = useI18n();
+  const { supportLink } = useWhatsAppTemplates(locale);
   const so = locale === "so";
   const tt = (en: string, sm: string) => so ? sm : en;
   const router = useRouter();
@@ -206,9 +208,7 @@ function OrderDetailScreenContent() {
   const handleContactSupport = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     if (!order) return;
-    const url = whatsappOrderLink(
-      `Question about order ${order.reference}`
-    );
+    const url = supportLink((locale === "so" ? "Dalabka " : "Order ") + order.reference);
     Linking.openURL(url).catch(() => {
       Alert.alert(tt("Error", "Khalad"), tt("Could not open WhatsApp.", "WhatsApp lama furi karo."));
     });

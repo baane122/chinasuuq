@@ -1,3 +1,4 @@
+import { basketText } from "@/api/whatsappTemplates";
 import type { CartItem, Locale } from "@/types";
 import { getShippingEstimates, knownWeightKg } from "@/lib/shipping";
 import { formatUSD, WHATSAPP_NUMBER } from "@/lib/utils";
@@ -118,17 +119,25 @@ export function requestPayment(review: BasketReview, methodId: string): BasketRe
 }
 
 // The public chat link carries no customer identifier, contact details or wallet numbers.
-export function basketLink(review: BasketReview, reference: string) {
+export function basketLink(review: BasketReview, reference: string, template: string) {
   const { so, lines, city, method, rows, title, note } = review;
   const prefix = `https://wa.me/${WHATSAPP_NUMBER}?text=`;
   const build = (body: string) => prefix + encodeURIComponent([
     `*ChinaSuuq · ${title}*`, reference, `${city} · ${method}`, "",
     body, "", ...rows.map(pair => pair.join("  ")), "", note,
   ].join("\n"));
-  const full = build(lines.map(({title, quantity, amount, variant, source}) =>
+  const items = lines.map(({title, quantity, amount, variant, source}) =>
     `${quantity} × ${title} (${[source,variant].filter(Boolean).join(" · ")}) — ${amount}`
-  ).join("\n"));
+  ).join("\n");
+  const total = rows[rows.length - 1][1];
+  // Preserve the item list and totals before the editable greeting if the
+  // encoded URL would exceed the existing handoff limit.
+  const fit = (body: string) => {
+    const url = build(basketText(template, body, total));
+    return url.length <= 1850 ? url : build(body);
+  };
+  const full = fit(items);
   if (full.length <= 1850) return { url: full, shortened: false };
   const prompt = so ? "Waxaan PDF ku soo diri karaa liiska oo dhan." : "I can share the complete item list as a PDF.";
-  return { url: build(`${lines.length} ${so ? "nooc" : "lines"} · ${prompt}`), shortened: true };
+  return { url: fit(`${lines.length} ${so ? "nooc" : "lines"} · ${prompt}`), shortened: true };
 }

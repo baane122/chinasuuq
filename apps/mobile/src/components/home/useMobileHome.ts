@@ -2,10 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppState } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useFocusEffect } from "expo-router";
-import { createMobileHomeSource, defaultHome, scheduledHome } from "@/api/mobileHome";
+import { createPublicationSource } from "@/api/publication";
+import { mobileHomeSchema, defaultHome, scheduledHome } from "@/api/mobileHome";
 import { supabase, withDeadline } from "@/lib/supabase";
 
-const source = createMobileHomeSource(AsyncStorage, async () => {
+const source = createPublicationSource("@chinasuuq:mobile_home:home_v1", defaultHome, mobileHomeSchema, AsyncStorage, async () => {
   const { data, error } = await withDeadline(
     supabase.from("mobile_home").select("value,updated_at").eq("key", "home_v1").maybeSingle(),
     5000,

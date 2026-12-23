@@ -1,3 +1,4 @@
+import { useWhatsAppTemplates } from "@/api/useWhatsAppTemplates";
 import { useAuthStore } from "@/store/auth";
 import React, { useEffect } from "react";
 import {
@@ -23,7 +24,6 @@ import {
 import * as Haptics from "expo-haptics";
 import { COLORS, SPACING, RADIUS, FONTS } from "@/lib/theme";
 import { useI18n } from "@/lib/i18n";
-import { whatsappOrderLink } from "@/lib/theme";
 import { formatUSD, WHATSAPP_NUMBER } from "@/lib/utils";
 import { Linking } from "react-native";
 import { Image } from "expo-image";
@@ -41,6 +41,7 @@ function OrderSuccessScreenContent() {
   const router = useRouter();
   const params = useLocalSearchParams<{ id?: string }>();
   const { locale } = useI18n();
+  const { supportLink } = useWhatsAppTemplates(locale);
   const [order, setOrder] = React.useState<LocalOrder | null>(null);
   const [lookupFailed, setLookupFailed] = React.useState(false);
   const scale = React.useRef(new Animated.Value(0.4)).current;
@@ -300,7 +301,7 @@ function OrderSuccessScreenContent() {
             onPress={() => {
               // openURL rejects when WhatsApp is absent — show the number so
               // the customer can still reach support instead of ignoring it.
-              Linking.openURL(whatsappOrderLink(`Order ${order?.reference || ""}`)).catch(() => {
+              Linking.openURL(supportLink(order?.reference ? (locale === "so" ? "Dalabka " : "Order ") + order.reference : "")).catch(() => {
                 Alert.alert(
                   locale === "en" ? "WhatsApp is not available." : "WhatsApp lama heli karo.",
                   locale === "en"

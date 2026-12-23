@@ -1,7 +1,8 @@
+import { useWhatsAppTemplates } from "@/api/useWhatsAppTemplates";
 import { PickDetail } from "@/components/product/PickDetail";
 import { pickIndex } from "@/components/home/SavedPicks";
 import { listingMedia } from "@/lib/somaliaPicks";
-import { SITE_URL, WHATSAPP_LINK } from "@/lib/constants";
+import { SITE_URL } from "@/lib/constants";
 import { quoteUrl } from "@/lib/pickCatalog";
 import { BackButton } from "@/components/ui/BackButton";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -134,6 +135,7 @@ function ProductDetailScreenContent() {
   const insets = useSafeAreaInsets();
   const { id } = useLocalSearchParams<{ id: string }>();
   const { t, locale } = useI18n();
+  const { productLink } = useWhatsAppTemplates(locale);
   const addItem = useCartStore((s) => s.addItem);
   const user = useAuthStore((s) => s.user);
   const fx = useFx();
@@ -339,12 +341,20 @@ function ProductDetailScreenContent() {
       const qs = Object.entries(variantSelections)
         .map(([k, v]) => `${k}: ${v}`)
         .join(", ");
-      const msg = `${displayTitle(product, locale)}\n\n${usdPrice > 0 ? "Est. price: " + formatUSD(usdPrice) : "Please confirm price"} ${
-        product.price_cny_min > 0 ? formatCNY(product.price_cny_min) : ""
-      }\nQuantity: ${qty}\n${qs ? `Options: ${qs}\n` : ""}${
-        resolution ? describeMoq(resolution, locale) : `MOQ: ${product.moq}`
-      }${resolution?.raw ? ` (${resolution.raw})` : ""}`;
-      const url = WHATSAPP_LINK + "?text=" + encodeURIComponent("ChinaSuuq · " + msg);
+      const somali = locale === "so";
+      const price = usdPrice > 0
+        ? (somali ? "Qiyaasta qiimaha: " : "Est. price: ") + formatUSD(usdPrice)
+        : somali ? "Fadlan xaqiiji qiimaha" : "Please confirm price";
+      const moq = resolution ? describeMoq(resolution, locale) : `MOQ: ${product.moq}`;
+      const msg = [
+        displayTitle(product, locale),
+        "",
+        price + (product.price_cny_min > 0 ? " " + formatCNY(product.price_cny_min) : ""),
+        (somali ? "Tirada: " : "Quantity: ") + qty,
+        ...(qs ? [(somali ? "Xulashooyinka: " : "Options: ") + qs] : []),
+        moq + (resolution?.raw ? ` (${resolution.raw})` : ""),
+      ].join("\n");
+      const url = productLink(msg);
       const supported = await Linking.canOpenURL(url);
       if (supported) {
         await Linking.openURL(url);

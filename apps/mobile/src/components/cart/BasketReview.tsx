@@ -1,3 +1,4 @@
+import { useWhatsAppTemplates } from "@/api/useWhatsAppTemplates";
 import React, { useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator, Alert, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View,
@@ -93,7 +94,8 @@ export function BasketReviewSheet({ review: draft, onClose, paymentMethod }: {
   const [busy, setBusy] = useState<"pdf" | "chat" | null>(null);
   const lock = useRef(false);
   const [reference] = useState(() => "WA-" + generateOrderRef().replace(/^CS-/, ""));
-  const link = useMemo(() => basketLink(review, reference), [review, reference]);
+  const { basketTemplate } = useWhatsAppTemplates(so ? "so" : "en");
+  const link = useMemo(() => basketLink(review, reference, basketTemplate), [review, reference, basketTemplate]);
 
   async function handoff(action: "pdf" | "chat") {
     if (lock.current) return;

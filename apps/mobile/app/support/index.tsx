@@ -1,3 +1,4 @@
+import { useWhatsAppTemplates } from "@/api/useWhatsAppTemplates";
 import { expo as appConfig } from "../../app.json";
 import { ScreenHeader } from "@/components/ui/ScreenHeader";
 import React, { useState } from "react";
@@ -26,7 +27,6 @@ import {
 import * as Haptics from "expo-haptics";
 import { COLORS, SPACING, RADIUS, FONTS } from "@/lib/theme";
 import {
-  WHATSAPP_LINK,
   SUPPORT_EMAIL,
   SUPPORT_PHONE_DISPLAY,
   SUPPORT_PHONE_E164,
@@ -79,6 +79,7 @@ const FAQ_ITEMS = [
 
 export default function SupportScreen() {
   const { t, locale } = useI18n();
+  const { supportLink } = useWhatsAppTemplates(locale);
   const router = useRouter();
   const authUser = useAuthStore((s) => s.user);
 
@@ -90,7 +91,7 @@ export default function SupportScreen() {
 
   const openWhatsApp = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    Linking.openURL(WHATSAPP_LINK).catch(() => {
+    Linking.openURL(supportLink()).catch(() => {
       Alert.alert(t("common.error"), t("support.whatsappError"));
     });
   };
