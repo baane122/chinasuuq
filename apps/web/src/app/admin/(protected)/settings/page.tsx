@@ -2,7 +2,6 @@
 
 import { useLoaderEffect } from "@/lib/useLoaderEffect";
 import { useState, useEffect, useRef } from "react";
-import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 import { cn } from "@/lib/utils";
 import { Loader2, Save, RefreshCw, CheckCircle2, AlertCircle, Smartphone, Plane, Ship, Truck } from "lucide-react";
@@ -10,8 +9,6 @@ import { z } from "zod";
 import { androidDownload } from "@/lib/androidDownload";
 import { checkoutFreight, estimateLine } from "./checkoutFreight";
 import { AiSettingsTab } from "@/components/admin/AiSettingsTab";
-import { MarketSettingsTab } from "@/components/admin/MarketSettingsTab";
-import { allowed, useAdminPermissions } from "@/lib/admin/permissions";
 import { PageHeader, SectionCard, Field } from "@/components/admin/ui";
 import { adminErrorMessage, saveExchangeRate } from "@/lib/admin/supabase-data";
 import {
@@ -23,7 +20,7 @@ import {
   normalizeCnyPerUsd,
 } from "@/lib/fx";
 
-const tabs = ["General", "Currency", "Shipping", "Staff", "System Health", "AI Provider", "Marketplaces"] as const;
+const tabs = ["General", "Currency", "Shipping", "System Health", "AI Provider"] as const;
 
 // ONE number to manage: how many yuan make one dollar. The shilling rate is not
 // an owner setting — the checkout display keeps using the fixed 530 SOS per $1
@@ -46,12 +43,7 @@ const shippingMethods = [
 ];
 
 export default function SettingsPage() {
-  const perms = useAdminPermissions();
-  const canManageMarkets = !perms.loading &&
-    (perms.isSuperAdmin || (perms.configured && !perms.checksFailed && allowed(perms, "aiKeys")));
-  const [requestedTab, setActiveTab] = useState<string>("General");
-  // Honour a direct settings link only after permissions resolve.
-  const activeTab = requestedTab === "Marketplaces" && !canManageMarkets ? "General" : requestedTab;
+  const [activeTab, setActiveTab] = useState<string>("General");
   const [isSaving, setIsSaving] = useState(false);
   const feedback = useRef<HTMLDivElement>(null);
   const [saveMessage, setSaveMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
@@ -84,20 +76,6 @@ export default function SettingsPage() {
   const [isLoadingShipping, setIsLoadingShipping] = useState(true);
   const latestShipping = useRef(0);
   const [shippingError, setShippingError] = useState<string | null>(null);
-
-  // Staff — there is no `staff` table: staff is staff_profiles joined to
-  // profiles. profiles has no email column, so this list cannot show one.
-  const [staffList, setStaffList] = useState<
-    {
-      id: string;
-      user_id: string | null;
-      role: string;
-      department: string | null;
-      profiles: { full_name: string | null } | null;
-    }[]
-  >([]);
-  const [isLoadingStaff, setIsLoadingStaff] = useState(false);
-  const [staffError, setStaffError] = useState<string | null>(null);
 
   // AI Provider settings are managed by <AiSettingsTab /> (edge functions).
 
@@ -188,6 +166,11 @@ export default function SettingsPage() {
   // not have to be wrapped in Suspense.
   useEffect(() => {
     const tab = new URLSearchParams(window.location.search).get("tab");
+    // Keep existing bookmarks while giving each workflow a single home.
+    if (tab?.toLowerCase() === "marketplaces" || tab?.toLowerCase() === "staff") {
+      window.location.replace(tab.toLowerCase() === "staff" ? "/admin/staff/" : "/admin/market-search/");
+      return;
+    }
     const match = tabs.find((t) => t.toLowerCase() === (tab ?? "").toLowerCase());
     if (match) {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- one honour of ?tab= on mount
@@ -238,31 +221,6 @@ export default function SettingsPage() {
       setGeneralError(adminErrorMessage(err, "Failed to load the general settings."));
     } finally {
       setIsLoadingGeneral(false);
-    }
-  };
-
-  const fetchStaff = async () => {
-    setIsLoadingStaff(true);
-    setStaffError(null);
-    try {
-      const { data, error } = await supabase
-        .from("staff_profiles")
-        .select("id, user_id, role, department, profiles(full_name)")
-        .order("created_at", { ascending: false });
-
-      if (error) {
-        // Surface the failure instead of leaving a stale (or silently empty) list.
-        setStaffError(error.message || "Failed to load staff members.");
-        setStaffList([]);
-      } else {
-        // to-one embed: supabase-js types it as an array, runtime gives one object.
-        setStaffList((data as unknown as typeof staffList) || []);
-      }
-    } catch (err) {
-      setStaffError(adminErrorMessage(err, "Failed to load staff members."));
-      setStaffList([]);
-    } finally {
-      setIsLoadingStaff(false);
     }
   };
 
@@ -413,7 +371,6 @@ export default function SettingsPage() {
   useLoaderEffect(() => {
     if (activeTab === "General") return fetchGeneral();
     if (activeTab === "Currency") return fetchExchangeRate();
-    if (activeTab === "Staff") return fetchStaff();
     if (activeTab === "Shipping") return fetchShipping();
   }, [activeTab]);
 
@@ -482,7 +439,7 @@ export default function SettingsPage() {
 
       {/* Tabs */}
       <div className="admin-segment flex-wrap" role="group" aria-label="Settings sections">
-        {tabs.filter((tab) => tab !== "Marketplaces" || canManageMarkets).map((tab) => (
+        {tabs.map((tab) => (
           <button
             key={tab}
             aria-pressed={activeTab === tab}
@@ -799,66 +756,6 @@ export default function SettingsPage() {
         </SectionCard>
       )}
 
-      {/* Staff Settings */}
-      {activeTab === "Staff" && (
-        <SectionCard
-          title="Staff Members"
-          actions={<Link href="/admin/staff/" className="admin-btn-outline">Manage staff</Link>}
-          subtitle="Team members with dashboard access"
-          bodyClassName="space-y-4"
-        >
-          {isLoadingStaff ? (
-            <div className="space-y-2.5">
-              {Array.from({ length: 4 }).map((_, i) => (
-                <div key={i} className="skeleton h-12 w-full" />
-              ))}
-            </div>
-          ) : staffError ? (
-            <div className="rounded-xl border border-rose-200 bg-rose-50 p-8 text-center">
-              <p className="text-sm font-medium text-rose-600">Couldn&apos;t load staff members.</p>
-              <p className="mt-1 text-xs text-rose-500/80">{staffError}</p>
-              <button onClick={fetchStaff} className="admin-btn-outline mt-3 h-9">
-                Retry
-              </button>
-            </div>
-          ) : staffList.length === 0 ? (
-            <div className="rounded-xl bg-dark-50 p-8 text-center">
-              <p className="text-sm text-dark-900/45">
-                No staff members yet. Open Manage staff to invite a teammate.
-              </p>
-            </div>
-          ) : (
-            <div className="overflow-x-auto rounded-xl border border-dark-900/[0.06]">
-              <table data-mobile-rows className="admin-table w-full">
-                <thead>
-                  <tr>
-                    <th>Name</th>
-                    <th>Department</th>
-                    <th>Role</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {staffList.map((staff) => (
-                    <tr key={staff.id}>
-                      <td data-label="Name" className="font-medium">{staff.profiles?.full_name || "—"}</td>
-                      <td data-label="Department" className="text-dark-900/60">{staff.department || "—"}</td>
-                      <td data-label="Role">
-                        <span className="inline-flex items-center rounded-full bg-brand-50 px-2.5 py-0.5 text-xs font-semibold text-brand-600 capitalize">
-                          {staff.role.replace(/_/g, " ")}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              <p className="text-[11px] text-dark-900/40">
-                Sign-in emails are not stored on profiles, so they cannot be listed here.
-              </p>
-            </div>
-          )}
-        </SectionCard>
-      )}
-
       {/* System Health */}
       {activeTab === "System Health" && (
         <>
@@ -977,7 +874,6 @@ export default function SettingsPage() {
 
       {/* AI Provider Settings */}
       {activeTab === "AI Provider" && <AiSettingsTab />}
-      {canManageMarkets && activeTab === "Marketplaces" && <MarketSettingsTab />}
     </div>
   );
 }

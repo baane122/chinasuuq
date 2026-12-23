@@ -10,6 +10,7 @@ import { PageHeader } from "@/components/admin/ui";
 import { mayPublish } from "@/lib/admin/landingStudio";
 import { useAdminPermissions } from "@/lib/admin/permissions";
 import { loadMessageDraft, publishTemplates, saveMessageDraft } from "@/lib/admin/whatsappStudio";
+import { androidDownload } from "@/lib/androidDownload";
 import { supabase } from "@/lib/supabase";
 import { useLoaderEffect } from "@/lib/useLoaderEffect";
 import {
@@ -150,7 +151,7 @@ export default function WhatsAppEditor() {
 
   return (
     <div className={s.root}>
-      <PageHeader title="WhatsApp templates" className="mb-0" subtitle="Edit customer and staff messages · Web and Android build 7+"
+      <PageHeader title="WhatsApp templates" className="mb-0" subtitle={Number(androidDownload.build) < 7 ? "Web messages are enabled. Mobile templates need Android build 7 or newer." : "Edit customer and staff messages · Web and Android build 7+"}
         actions={<>
           <button type="button" className="admin-btn-outline" disabled={busy || saving || (!!changed.length && !local)}
             onClick={() => setReload(v => v + 1)}><RefreshCw size={15} aria-hidden />Reload</button>

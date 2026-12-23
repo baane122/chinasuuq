@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  AlertCircle, ArrowUpRight, Calculator, Camera, CheckCircle2, ChevronDown, CircleDashed,
+  AlertCircle, Calculator, Camera, CheckCircle2, ChevronDown, CircleDashed,
   Coins, Link2, LockKeyhole, RefreshCw, Search, ShieldCheck, Store, Unplug, Wallet,
 } from "lucide-react";
 import { z } from "zod";
@@ -153,17 +153,17 @@ function SetupChecklist() {
 
 type Access = "checking" | "restricted" | "failed" | "admin";
 
-export function MarketSettingsTab({ standalone = false }: { standalone?: boolean }) {
+export function MarketSettingsTab() {
   const perms = useAdminPermissions();
   const access: Access = perms.loading ? "checking" :
     perms.isSuperAdmin || (perms.configured && !perms.checksFailed && perms.grants.has("manage_roles"))
       ? "admin" : perms.checksFailed ? "failed" : "restricted";
   // A change in privileges must discard any previous balances and pending confirmation.
-  return <MarketControls key={access} standalone={standalone} access={access} recheck={perms.reload} />;
+  return <MarketControls key={access} access={access} recheck={perms.reload} />;
 }
 
-function MarketControls({ standalone, access, recheck }: {
-  standalone: boolean; access: Access; recheck: () => void;
+function MarketControls({ access, recheck }: {
+  access: Access; recheck: () => void;
 }) {
   const [usage, setUsage] = useState<Usage | null>(null);
   const [checkedAt, setCheckedAt] = useState<Date | null>(null);
@@ -240,11 +240,7 @@ function MarketControls({ standalone, access, recheck }: {
   }
 
   const actions = <>
-    {standalone ? (
-      <Link href="/admin/marketplaces/" className="admin-btn-outline"><Store size={16} aria-hidden />Seller accounts</Link>
-    ) : (
-      <Link href="/admin/market-search/" className="admin-btn-outline">Open unified search<ArrowUpRight size={16} aria-hidden /></Link>
-    )}
+    <Link href="/admin/marketplaces/" className="admin-btn-outline"><Store size={16} aria-hidden />Seller accounts</Link>
     {access === "admin" && (
       <button type="button" className="admin-btn-primary disabled:opacity-60" disabled={!!pending} onClick={() => submit()}>
         <RefreshCw size={15} className={pending === "read" ? "animate-spin" : ""} aria-hidden />Refresh
@@ -254,11 +250,9 @@ function MarketControls({ standalone, access, recheck }: {
 
   return (
     <div className={styles.root}>
-      {standalone ? (
-        <PageHeader title="Unified search" className="mb-0"
-          subtitle={"ChinaSuuq " + androidDownload.version + " · Marketplace setup and usage"}
-          actions={actions} />
-      ) : <div className={styles.row}><h2>Marketplace search</h2><div className="flex flex-wrap gap-2">{actions}</div></div>}
+      <PageHeader title="Unified search" className="mb-0"
+        subtitle={"ChinaSuuq " + androidDownload.version + " · Marketplace setup and usage"}
+        actions={actions} />
 
       {notice && (
         <div role={notice.error ? "alert" : "status"} className={styles.notice} data-success={!notice.error}>
@@ -279,7 +273,7 @@ function MarketControls({ standalone, access, recheck }: {
       )}
       <div className={styles.panels}>
         <SearchMatrix usage={usage} pending={access === "checking" || !!pending} />
-        {standalone && <SetupChecklist />}
+        <SetupChecklist />
       </div>
 
       <section className={styles.accounts} aria-labelledby="provider-allowances" aria-busy={!!pending}>

@@ -7,6 +7,7 @@ import ConfirmDialog from "@/components/admin/ConfirmDialog";
 import { PageHeader } from "@/components/admin/ui";
 import { MarketIcon, unifiedMarkets } from "@/components/admin/UnifiedMarkets";
 import { useLoaderEffect } from "@/lib/useLoaderEffect";
+import { androidDownload } from "@/lib/androidDownload";
 import { supabase } from "@/lib/supabase";
 import { useAdminPermissions } from "@/lib/admin/permissions";
 import { mayPublish } from "@/lib/admin/landingStudio";
@@ -267,7 +268,7 @@ export default function MobileHomeStudio() {
           </div>
         </section>
         <section className="admin-card mh-related"><h3>Unified Market 1.0.0 · Android build 7+</h3>
-          <p>Customers see changes when they open or refresh Home. Earlier builds keep their original banners.</p>
+          <p>{Number(androidDownload.build) < 7 ? "The current Android download is build "+androidDownload.build+". Published banners will appear on build 7 or newer." : "Customers see changes when they open or refresh Home. Earlier builds keep their original banners."}</p>
           <nav><Link href="/admin/trending/?tab=mobile">Product pins <ArrowRight size={14}/></Link><Link href="/admin/market-search/">Unified search <ArrowRight size={14}/></Link>
           <Link href="/admin/landing/">Website <ArrowRight size={14}/></Link></nav>
         </section>
