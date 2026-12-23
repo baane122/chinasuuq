@@ -18,7 +18,7 @@ const product = {
   id: "sample", source_product_id: "sample", source_url: "", marketplace: "1688",
   title_original: "Canvas bag", title_english: "Canvas bag", title_somali: "Boorso",
   category: "Bags", images: [], attributes: { weight: "500g" }, stock_status: "in_stock",
-  price_cny_min: 35, price_cny_max: 35, price_usd_estimated: 5, domestic_shipping_cny: 0,
+  price_cny_min: 350, price_cny_max: 350, price_usd_estimated: 50, domestic_shipping_cny: 0,
   sales_count: 100, supplier_rating: 4.5, moq: 3, moq_source: "manual", moq_confidence: 1,
   variants: [{ id: "color", name: "Color", stock: 10, options: [
     { label: "Sand", value: "Sand" }, { label: "Navy", value: "Navy" },
@@ -77,7 +77,7 @@ async function verify(width) {
         json = [{ id: "wallet", method: "sahal", identifier: "+252613333333", is_default: true }];
       } else if (endpoint.endsWith("/rpc/submit_mobile_order") && request.method() === "POST") {
         orders.push(request.postDataJSON());
-        json = { id: "00000000-0000-4000-8000-000000000888", total_usd: 16.56, subtotal_usd: 15.77, service_fee_usd: 0.79 };
+        json = { id: "00000000-0000-4000-8000-000000000888", total_usd: 165.53, subtotal_usd: 157.65, service_fee_usd: 7.88 };
       }
       return route.fulfill({ json });
     });
@@ -157,7 +157,7 @@ async function verify(width) {
     assert.equal(order.p_items.length, 1);
     assert.equal(order.p_items[0].variant, "Color: Navy");
     assert.equal(order.p_items[0].quantity, 3);
-    assert.equal(order.p_items[0].unit_price_cny, 35);
+    assert.equal(order.p_items[0].unit_price_cny, 350);
     assert.deepEqual(errors, []);
     console.log("Checkout flow passed at " + width + "px");
   } finally {

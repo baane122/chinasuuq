@@ -437,7 +437,9 @@ function CheckoutScreenContent() {
     if (useAuthStore.getState().user?.id !== user.id) return;
     if (!result.ok || !result.id) {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
-      orderError();
+      if (result.error?.includes("minimum merchandise cart")) {
+        Alert.alert(reviewTitle, so ? "Qiimaha alaabta dambiishu waa inuu ugu yaraan noqdaa $150. Rarista iyo khidmadaha kuma jiraan." : "Your cart must contain at least $150 in merchandise. Fees and freight do not count.");
+      } else orderError();
       return;
     }
     if (result.stored) Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);

@@ -76,6 +76,7 @@ const NAV_ITEMS_BASE: Omit<NavItem, "badge">[] = [
   { href: "/admin/trending", label: "Trending", icon: Flame },
   { href: "/admin/orders", label: "Orders", icon: ShoppingBag },
   { href: "/admin/payments", label: "Payments", icon: CreditCard },
+  { href: "/admin/revenue", label: "Revenue & profit", icon: BadgeDollarSign },
   { href: "/admin/rates", label: "Exchange Rates", icon: BarChart3 },
   { href: "/admin/sourcing", label: "Sourcing", icon: ClipboardList },
   { href: "/admin/quotes", label: "Quotes", icon: BadgeDollarSign },
@@ -99,7 +100,7 @@ const MOBILE_LINKS = [
   { href: "/admin/whatsapp", label: "WhatsApp", icon: MessageCircle },
 ];
 const NAV_SECTIONS: { title: string; hrefs: string[] }[] = [
-  { title: "Commerce", hrefs: ["/admin/orders", "/admin/customers", "/admin/payments", "/admin/quotes"] },
+  { title: "Commerce", hrefs: ["/admin/orders", "/admin/customers", "/admin/payments", "/admin/revenue", "/admin/quotes"] },
   {
     title: "Fulfilment",
     hrefs: ["/admin/sourcing", "/admin/warehouse", "/admin/shipments"],

@@ -3,9 +3,11 @@ import { priceBasket, priceCurrentBasket, hasReviewedBasket } from "../src/lib/b
 
 const usd = (amount, quantity = 1) => ({ price_usd_estimated: amount, quantity });
 assert.deepEqual(priceCurrentBasket([usd(5, 3)], .05), {
-  kind: "ready", goods: 1500, units: [500], percent: 5, fee: 75, total: 1575,
+  kind: "short", goods: 1500, units: [500], missing: 13500,
 });
 assert.equal(priceCurrentBasket([usd(2300)], 0).total, 230000);
+assert.equal(priceCurrentBasket([usd(149.99)], .05).kind,"short");
+assert.equal(priceCurrentBasket([usd(150)], .05).kind,"ready");
 assert.equal(priceCurrentBasket([usd(12)], NaN).kind, "invalid");
 assert.equal(priceCurrentBasket([usd(0)], .05).kind, "invalid");
 const cny = (amount, quantity = 1) => ({ ...usd(1, quantity), price_cny_snapshot: amount });

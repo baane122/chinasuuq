@@ -182,7 +182,7 @@ const REVENUE_CSV_COLUMNS: { header: string; value: (row: DailyRevenue) => unkno
   { header: "Date", value: (r) => r.date },
   { header: "Day", value: (r) => r.label },
   { header: "Orders", value: (r) => r.orders },
-  { header: "Revenue USD", value: (r) => r.amount },
+  { header: "Order value USD", value: (r) => r.amount },
 ];
 
 const STATUS_CSV_COLUMNS: { header: string; value: (row: OrderStatusCount & { share: number }) => unknown }[] = [
@@ -246,7 +246,7 @@ function PerformancePlot({ data, previous, loading, unavailable, href, download 
       <div className="plot-tools">
         <div className="plot-switch" role="group" aria-label="Chart measure">
           {(["amount", "orders"] as const).map(m => <button key={m} aria-pressed={m === mode}
-            onClick={() => setMode(m)}>{m === "amount" ? "Revenue" : "Orders"}</button>)}
+            onClick={() => setMode(m)}>{m === "amount" ? "Order value" : "Orders"}</button>)}
         </div>
         <button className="admin-icon-btn" aria-label="Download daily totals" title="Download daily totals" disabled={!ready}
           onClick={download}><Download size={16}/></button>
@@ -894,7 +894,7 @@ export default function AdminDashboard() {
 
       <section className="admin-card desk-totals" aria-label="Business totals">
         {[
-          { name: "Total revenue", value: metric("revenue_all_time", true), hint: metric("revenue_today", true) + " today", delta: deltaOf("revenue_30d"), icon: Wallet, url: "/admin/orders" },
+          { name: "Total order value", value: metric("revenue_all_time", true), hint: metric("revenue_today", true) + " today", delta: deltaOf("revenue_30d"), icon: Wallet, url: "/admin/orders" },
           { name: "Total orders", value: metric("orders_total"), hint: metric("orders_today") + " today", delta: deltaOf("orders_30d"), icon: ShoppingCart, url: "/admin/orders" },
           { name: "Customers", value: metric("customers_total"), hint: "Customer directory", delta: deltaOf("customers_total"), icon: Users, url: "/admin/customers" },
           { name: "Active shipments", value: metric("shipments_active"), hint: ops.inTransit == null ? "Track shipments" : ops.inTransit + " in transit", delta: null, icon: Ship, url: "/admin/shipments" },

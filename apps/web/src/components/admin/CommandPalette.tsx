@@ -89,6 +89,7 @@ const PAGE_COMMANDS: { href: string; label: string; icon: LucideIcon; keywords?:
   { href: "/admin/orders", label: "Orders", icon: ShoppingBag, keywords: "sales purchases" },
   { href: "/admin/customers", label: "Customers", icon: Users, keywords: "buyers people accounts" },
   { href: "/admin/payments", label: "Payments", icon: CreditCard, keywords: "money invoices transfer" },
+  { href: "/admin/revenue", label: "Revenue & profit", icon: BadgeDollarSign, keywords: "commission profit finance margin cost fee revenue" },
   { href: "/admin/products/?collection=somalia", label: "Somalia picks", icon: Package, keywords: "sourcing ideas categories collection" },
   { href: "/admin/products/?status=draft", label: "Draft products", icon: Package, keywords: "unpublished catalog" },
   { href: "/admin/products", label: "Products", icon: Package, keywords: "catalog items stock" },

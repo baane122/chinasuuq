@@ -68,6 +68,7 @@ export function priceCurrentBasket(lines: readonly PricedLine[], feeRate: number
   const goods = Math.round(subtotal * 100);
   const fee = Math.round(subtotal * feeRate * 100);
   if (!Number.isSafeInteger(goods + fee) || !goods) return invalid;
+  if (goods < MIN_GOODS_CENTS) return { kind: "short", goods, units, missing: MIN_GOODS_CENTS - goods };
   return { kind: "ready", goods, units, fee, percent: Number((feeRate * 100).toFixed(2)), total: goods + fee };
 }
 
