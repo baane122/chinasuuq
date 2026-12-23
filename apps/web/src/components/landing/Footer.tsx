@@ -4,10 +4,11 @@ import Image from "next/image";
 import Link from "next/link";
 import { ArrowUp, Mail, MessageCircle } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
-import { waLink } from "@/lib/whatsapp";
+import { useSupportLink } from "@/lib/whatsappPublished";
 
 export default function Footer() {
   const { locale, t } = useI18n();
+  const supportLink = useSupportLink();
   const so = locale === "so";
   return (
     <footer className="sf-footer">
@@ -24,7 +25,7 @@ export default function Footer() {
             <Link href="/help">{t("footer.help")}</Link>
           </nav>
           <div>
-            <a href={waLink()} target="_blank" rel="noopener noreferrer"><MessageCircle /> WhatsApp</a>
+            <a href={supportLink} target="_blank" rel="noopener noreferrer"><MessageCircle /> WhatsApp</a>
             <a href="mailto:info@chinasuuq.com"><Mail /> info@chinasuuq.com</a>
           </div>
         </div>

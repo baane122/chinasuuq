@@ -1,6 +1,24 @@
-# ChinaSuuq Web
+# ChinaSuuq Web · Unified Market 1.0.0
 
 ChinaSuuq Web is a Next.js 16 application with static export for the ChinaSuuq logistics platform. It provides a responsive web interface for shipment tracking, quotes, and order management.
+
+## Mission Control
+
+Open [Mission Control](https://chinasuuq.com/admin/) with a staff account. The dashboard combines the work queue, shortcuts, and marketplace revenue. Historical sales remain included when a source changes.
+
+| Tool | What to do |
+| --- | --- |
+| [Mobile home](https://chinasuuq.com/admin/mobile/) | Edit one to six banners in English and Somali. Choose a built-in photo or upload an image, choose the destination, reorder, and set rotation. New banners start hidden. Turn on Show banner before publishing. |
+| [WhatsApp templates](https://chinasuuq.com/admin/whatsapp/) | Preview a basket, product enquiry, support request or order status message. Staff can review a real order from Orders. Sending always requires a separate action in WhatsApp. |
+| [Unified search](https://chinasuuq.com/admin/market-search/) | Check the four sources and their keyword, photo and product-link methods. Estimates use local calculations. Confirm live provider approval and spending limits before enabling real searches. Seller accounts are separate. |
+| [Home picks](https://chinasuuq.com/admin/trending/?tab=mobile) | Manage pinned products independently of the top banners. |
+| [Website studio](https://chinasuuq.com/admin/landing/) | Edit the public website separately from the mobile home page. |
+
+Mobile changes require Android 1.0.0 build 7 or newer. Open or refresh Home to fetch the latest banners. Schedules use East Africa time (UTC+3) and stop at the end time. If no banner qualifies, the app shows its original three. During a connection failure the app uses its last valid copy when available.
+
+The website publishing role also controls mobile home and message publishing. A draft stays in the editor’s browser. Images are public as soon as uploaded. Never include credentials, customer records or private files. Basket templates require `{items}`, product templates require `{product}`, and order templates require `{reference}`. Optional fields are `{total}` for baskets and `{status}` for orders. Public templates contain placeholders only. The client fills in details when preparing a message.
+
+For a new environment, apply the mobile home and WhatsApp template migrations after the existing staff permission functions. No initial content rows are needed. The database stamps each published revision and prevents competing editors from silently overwriting an existing publication.
 
 ## Tech Stack
 

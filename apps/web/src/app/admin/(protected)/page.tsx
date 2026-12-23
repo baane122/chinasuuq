@@ -3,7 +3,7 @@
 import { useLoaderEffect } from "@/lib/useLoaderEffect";
 import { useEffect, useState, useRef, useCallback } from "react";
 import Link from "next/link";
-import UnifiedMarkets, { MarketIcon, marketKey } from "@/components/admin/UnifiedMarkets";
+import UnifiedMarkets, { StorefrontTools } from "@/components/admin/UnifiedMarkets";
 import { SomaliaShelf } from "./SomaliaShelf";
 import { motion, AnimatePresence } from "framer-motion";
 import {
@@ -14,11 +14,9 @@ import {
   Clock3,
   CreditCard,
   Wallet,
-  Smartphone,
   TrendingUp,
   TrendingDown,
   Download,
-  Layers,
   Package,
   RefreshCw,
   ShoppingCart,
@@ -27,10 +25,10 @@ import {
   Zap,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import { PageHeader, SectionCard } from "@/components/admin/ui";
+import { SectionCard } from "@/components/admin/ui";
 import { daysToRead, splitWindows, changePercent, trendLine } from "@/lib/admin/dashboardSeries";
 import { cn } from "@/lib/utils";
-import { STATUS_COLORS, chartPalette, marketplaceStyle } from "@/lib/admin/theme";
+import { STATUS_COLORS, chartPalette } from "@/lib/admin/theme";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { useToast } from "@/components/admin/Toast";
 import { supabase } from "@/lib/supabase";
@@ -134,8 +132,6 @@ interface MarketplaceRevenue {
   marketplace: string;
   revenue: number;
   orders: number;
-  color: string;
-  icon: string;
 }
 
 /* ─── Date range ────────────────────────────────────────────────── */
@@ -192,12 +188,6 @@ const STATUS_CSV_COLUMNS: { header: string; value: (row: OrderStatusCount & { sh
   { header: "Orders", value: (r) => r.count },
   { header: "Share %", value: (r) => r.share },
 ];
-
-/* ─── Presentation maps for server-side buckets ─────────────────── */
-/* STATUS_COLORS, MARKETPLACE_STYLE and marketplaceStyle moved to
-   lib/admin/theme.ts so the donut/bar hex literals live once, mapped to the
-   @theme tokens in globals.css instead of raw hex scattered through the page.
-   Imported below alongside the rest. */
 
 /**
  * Which failures are worth re-attempting without asking the operator.
@@ -416,66 +406,6 @@ function OrderStatusDonut({ data, href }: { data: OrderStatusCount[]; href: stri
           </Link>
         ))}
       </div>
-    </div>
-  );
-}
-
-/* ─── Marketplace revenue breakdown ─────────────────────────────── */
-function MarketplaceBreakdown({ data, href }: { data: MarketplaceRevenue[]; href: string }) {
-  const max = Math.max(...data.map((d) => d.revenue), 1);
-  const total = data.reduce((s, d) => s + d.revenue, 0);
-  return (
-    <div className="space-y-1">
-      {data.map((d) => {
-        const pct = (d.revenue / max) * 100;
-        const key = marketKey(d.marketplace);
-        const known = ["1688", "alibaba", "taobao", "yiwugo", "chinagoods", "dollarstore"].includes(key);
-        const share = total > 0 ? Math.round((d.revenue / total) * 100) : 0;
-        return (
-          <Link
-            key={d.marketplace}
-            href={known ? href + "&app=" + key : href}
-            title={known ? "View orders with items from " + d.marketplace : "View orders in this period"}
-            className="group block space-y-1.5 rounded-lg px-2 py-2 transition-colors hover:bg-[var(--admin-hover)]"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex min-w-0 items-center gap-2">
-                {known ? <MarketIcon market={key} size={22} /> : <Layers size={16}/>}
-                <span className="truncate text-[12.5px] font-semibold text-[var(--admin-text)]">
-                  {d.marketplace}
-                </span>
-                <span className="admin-num shrink-0 rounded-md bg-[var(--admin-surface-2)] px-1.5 py-px text-[10px] font-bold text-[var(--admin-text-faint)]">
-                  {d.orders}
-                </span>
-              </div>
-              <div className="flex shrink-0 items-baseline gap-1.5">
-                <span className="admin-num text-[12.5px] font-bold text-[var(--admin-text)]">
-                  {formatUSD(d.revenue)}
-                </span>
-                <span className="admin-num w-7 text-right text-[10px] font-medium text-[var(--admin-text-faint)]">
-                  {share}%
-                </span>
-              </div>
-            </div>
-            <div className="h-1.5 overflow-hidden rounded-full bg-[var(--admin-surface-3)]">
-              <motion.div
-                initial={{ width: 0 }}
-                animate={{ width: `${Math.max(pct, 0)}%` }}
-                transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}
-                className="h-full rounded-full opacity-90 transition-opacity group-hover:opacity-100"
-              >
-                {/* background color on a plain child: framer-motion's typed
-                    MotionStyle rejects non-motion CSS props like
-                    backgroundColor under the locked next/typescript versions */}
-                <div
-                  className="h-full w-full rounded-full"
-                  style={{ backgroundColor: d.color }}
-                />
-              </motion.div>
-            </div>
-          </Link>
-        );
-      })}
     </div>
   );
 }
@@ -735,9 +665,7 @@ export default function AdminDashboard() {
           color: STATUS_COLORS[s.status] || chartPalette.neutral,
         }))
       );
-      setMarketplaceRevenue(
-        mpRes.rows.map((r) => ({ ...r, ...marketplaceStyle(r.marketplace) }))
-      );
+      setMarketplaceRevenue(mpRes.rows);
       setRecentOrders((ordersRes.orders as RecentOrder[]) || []);
       // The orders table has its own empty-state ("No orders yet"), so a failed
       // read must be flagged separately or a broken query reads as "no sales".
@@ -891,25 +819,39 @@ export default function AdminDashboard() {
   return (
     <div className="space-y-5 overview">
       {/* ─── Header ─────────────────────────────────────────── */}
-      <PageHeader
-        title="Mission Control"
-        subtitle={loading ? "Updating…" : error ? "Some data is unavailable" : lastRefresh ? "Updated at " + lastRefresh : undefined}
-
-        actions={
-          <div className="overview-actions">
-            <button onClick={refreshAll} disabled={loading} className="admin-btn-outline px-0"
-              aria-label="Refresh dashboard" title="Refresh every panel">
-              <RefreshCw className={cn("size-4", loading && "animate-spin")} />
-            </button>
-            <Link href="/admin/trending/?tab=mobile" className="admin-btn-outline">
-              <Smartphone size={16} /> Mobile screens
-            </Link>
-            <Link href="/admin/orders?new=1" className="admin-btn-primary h-9 px-3.5 text-[12.5px]">
-              <Plus size={16} /> New order
-            </Link>
+      <div className="mission-grid">
+        <header className="mission-welcome">
+          <div className="mission-copy">
+            <div className="mission-label">Unified Market <span>1.0.0</span></div>
+            <h1>Mission Control</h1>
+            <p>{loading ? "Refreshing…" : error ? "Some figures unavailable" : lastRefresh ? "Updated at " + lastRefresh : "Overview"}</p>
+            <div className="mission-actions">
+              <Link href="/admin/orders/?new=1"><Plus size={17}/>New order</Link>
+              <button onClick={refreshAll} disabled={loading} aria-label="Refresh dashboard" title="Refresh every panel">
+                <RefreshCw className={cn("size-4", loading && "animate-spin")} />
+              </button>
+            </div>
           </div>
-        }
-      />
+          <img src="/images/unified/mission.webp" width={300} height={200} alt=""/>
+        </header>
+        <nav className="admin-card mission-queue" aria-label="Operations">
+          <header>
+            <h2>Needs attention</h2>
+            <Link href="/admin/queue/">Work queue <ChevronRight size={14}/></Link>
+          </header>
+          {[
+            { label: "Failed payments", count: ops.failedPayments, url: "/admin/orders/?payment=failed", icon: CreditCard },
+            { label: "Pending sourcing", count: ops.pendingSourcing, url: "/admin/sourcing/?status=Pending", icon: Clock3 },
+            { label: "Low stock", count: ops.lowStock, url: "/admin/products/?stock=low_stock&status=active", icon: Package },
+          ].map(({label, count, url, icon: Icon}) => (
+            <Link key={label} href={url} data-pending={count != null && count > 0}>
+              <Icon size={16}/><span>{label}</span>
+              <b aria-label={count === null ? "Count unavailable" : undefined}>{count ?? "—"}</b>
+              <ChevronRight size={14}/>
+            </Link>
+          ))}
+        </nav>
+      </div>
 
       {/* ─── Error banner ───────────────────────────────────── */}
       <AnimatePresence>
@@ -944,14 +886,16 @@ export default function AdminDashboard() {
         ) : null}
       </AnimatePresence>
 
-      <section className="desk-totals" aria-label="Business totals">
+      <StorefrontTools />
+
+      <section className="admin-card desk-totals" aria-label="Business totals">
         {[
           { name: "Total revenue", value: metric("revenue_all_time", true), hint: metric("revenue_today", true) + " today", delta: deltaOf("revenue_30d"), icon: Wallet, url: "/admin/orders" },
           { name: "Total orders", value: metric("orders_total"), hint: metric("orders_today") + " today", delta: deltaOf("orders_30d"), icon: ShoppingCart, url: "/admin/orders" },
           { name: "Customers", value: metric("customers_total"), hint: "Customer directory", delta: deltaOf("customers_total"), icon: Users, url: "/admin/customers" },
           { name: "Active shipments", value: metric("shipments_active"), hint: ops.inTransit == null ? "Track shipments" : ops.inTransit + " in transit", delta: null, icon: Ship, url: "/admin/shipments" },
         ].map(({name, value, hint, icon: Icon, url, delta}) =>
-          <Link className="admin-card" href={url} key={name}>
+          <Link href={url} key={name}>
             <div className="kpi-label"><span><Icon size={17}/></span>{name}<ArrowUpRight size={15}/></div>
             <strong>{value}</strong>
             <div className="desk-sub">{delta != null && Number.isFinite(delta) &&
@@ -998,16 +942,6 @@ export default function AdminDashboard() {
           <footer><span>Average order · 30d</span><b>{metric("aov_30d", true)}</b></footer>
         </section>
       </div>
-
-      <nav className="admin-card worklist" aria-label="Operations">
-        <Link href="/admin/queue"><Layers size={16}/> Work queue <ArrowUpRight size={15}/></Link>
-        {[
-          { label: "Pending sourcing", count: ops.pendingSourcing, url: "/admin/sourcing?status=Pending", icon: Clock3 },
-          { label: "Low stock", count: ops.lowStock, url: "/admin/products?stock=low_stock&status=active", icon: Package },
-          { label: "Failed payments", count: ops.failedPayments, url: "/admin/orders/?payment=failed", icon: CreditCard },
-        ].map(({label, count, url, icon: Icon}) => <Link key={label} href={url}><Icon size={16}/>{label}<b>{count ?? "—"}</b></Link>)}
-      </nav>
-
 
       {/* ─── Low Stock Warnings ───────────────────────────────── */}
       {ops.lowStock! > 0 && (
@@ -1243,7 +1177,7 @@ export default function AdminDashboard() {
         </motion.div>
       )}
 
-      {/* ─── Bottom row: Top Products + Marketplace + Activity */}
+      {/* ─── Bottom row: Top Products + Activity */}
       <div className="overview-insights grid gap-5">
         {/* Top Selling Products */}
         <motion.div
@@ -1264,7 +1198,7 @@ export default function AdminDashboard() {
               className="admin-btn-ghost h-7 px-2 text-xs"
               title="Manage the mobile Home row"
             >
-              Manage
+              Manage picks
               <ChevronRight className="h-3.5 w-3.5" />
             </Link>
           }
@@ -1359,51 +1293,6 @@ export default function AdminDashboard() {
           ) : (
             <p className="py-8 text-center text-sm text-dark-900/40">
               No ranked products available. Refresh to check again.
-            </p>
-          )}
-        </SectionCard>
-        </motion.div>
-
-        {/* Marketplace Revenue Breakdown */}
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.35 }}
-        >
-        <SectionCard
-          title="Revenue by Marketplace"
-          subtitle={`Actual purchase source — ${activeRange.caption}`}
-          actions={
-            <Link
-              href={statusHref}
-              className="admin-btn-ghost h-7 px-2 text-xs"
-              title="Open the orders behind these bars"
-            >
-              View
-              <ChevronRight className="h-3.5 w-3.5" />
-            </Link>
-          }
-        >
-          {loading ? (
-            <div className="space-y-4">
-              {Array.from({ length: 3 }).map((_, i) => (
-                <div key={i} className="h-10 animate-pulse rounded-xl bg-dark-50" />
-              ))}
-            </div>
-          ) : marketplaceRevenue.length > 0 ? (
-            <>
-              <MarketplaceBreakdown data={marketplaceRevenue} href={statusHref} />
-              {marketplaceRevenue.every((m) => m.marketplace === "Unattributed") && (
-                <p className="mt-4 rounded-xl bg-dark-50 px-3 py-2 text-[11px] leading-relaxed text-dark-900/50">
-                  These orders predate per-line provenance, so the app they were
-                  bought in was never recorded. Orders placed from the updated
-                  mobile app attribute each line to its marketplace.
-                </p>
-              )}
-            </>
-          ) : (
-            <p className="text-center text-sm text-dark-900/40 py-8">
-              {marketError ? "Marketplace figures unavailable" : "No orders in " + activeRange.caption}
             </p>
           )}
         </SectionCard>

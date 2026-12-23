@@ -6,13 +6,14 @@ import Image from "next/image";
 import Link from "next/link";
 import { ArrowRight, MessageCircle } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
-import { waLink } from "@/lib/whatsapp";
+import { useSupportLink } from "@/lib/whatsappPublished";
 import Shipping from "./Shipping";
 
 const QuoteRequestModal = dynamic(() => import("@/components/quote/QuoteRequestModal"), { ssr: false });
 
 export default function Story({ business = false }: { business?: boolean }) {
   const { locale, t } = useI18n();
+  const supportLink = useSupportLink();
   const so = locale === "so";
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -48,7 +49,7 @@ export default function Story({ business = false }: { business?: boolean }) {
                 {so ? "Codso qiime jumlo" : "Request a B2B quote"} <ArrowRight />
               </button>
             ) : <Link className="sf-btn sf-orange" href="/#how-it-works">{t("nav.howItWorks")} <ArrowRight /></Link>}
-            <a href={waLink()} className="sf-btn sf-outline" target="_blank" rel="noopener noreferrer">
+            <a href={supportLink} className="sf-btn sf-outline" target="_blank" rel="noopener noreferrer">
               <MessageCircle /> WhatsApp
             </a>
           </div>

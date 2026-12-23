@@ -1,5 +1,6 @@
 "use client";
 
+import { WhatsAppOrder } from "@/components/admin/WhatsAppOrder";
 import { usePanelFocus } from "@/components/admin/usePanelFocus";
 
 import { Suspense, useState, useMemo, useCallback, useRef } from "react";
@@ -1089,15 +1090,8 @@ function OrdersPageContent() {
                     Print Invoice
                   </button>
                   {orderPhone(selected) && (
-                    <a
-                      href={`https://wa.me/${orderPhone(selected).replace(/[^0-9]/g, "")}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="flex-1 flex items-center justify-center gap-2 rounded-xl bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-600 transition-colors"
-                    >
-                      <Phone className="h-4 w-4" />
-                      WhatsApp
-                    </a>
+                    <WhatsAppOrder key={selected.id + ":" + selected.status} phone={orderPhone(selected)}
+                      reference={orderRef(selected)} status={selected.status} />
                   )}
                 </div>
               </div>

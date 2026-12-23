@@ -145,8 +145,44 @@ test("dashboard attributes activity to unified markets and links to the matching
   const url = new URL((await panel.getByRole("link", { name: /Alibaba.com orders/ }).getAttribute("href"))!, page.url());
   expect(url.searchParams.get("from")).toBeTruthy();
   expect(url.searchParams.get("app")).toBe("alibaba");
-  await expect(panel.getByRole("link", { name: /Landing studio/ })).toHaveAttribute("href", "/admin/landing/");
-  await expect(panel.getByRole("link", { name: /Search controls/ })).toHaveAttribute("href", "/admin/settings/?tab=marketplaces");
+  await expect(panel.getByRole("link", { name: /Alibaba.com orders/ })).toContainText("68%");
+  await expect(panel.getByRole("link", { name: /1688 orders/ })).toContainText("32%");
+  await expect(page.getByRole("navigation", {name: "Operations"}).getByRole("link", {name: /Failed payments/}))
+    .toHaveAttribute("href", "/admin/orders/?payment=failed");
+});
+
+test("staff can find mobile banners, unified search and product pins from Mission Control", async ({page}) => {
+  await staffFixture(page, "staff");
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/admin/");
+  const quick = page.getByRole("group", { name: "Quick access" });
+  const mobile = page.getByRole("navigation", { name: "Storefront tools" });
+  await expect(quick.getByRole("link", { name: "Mobile home" })).toHaveAttribute("href", "/admin/mobile/");
+  await expect(quick.getByRole("link", { name: "Unified search" })).toHaveAttribute("href", "/admin/market-search/");
+  await expect(quick.getByRole("link", { name: "WhatsApp templates" })).toHaveAttribute("href", "/admin/whatsapp/");
+  await expect(mobile.getByRole("link", { name: /Mobile home banners/ })).toHaveAttribute("href", "/admin/mobile/");
+  await expect(mobile.getByRole("link", { name: /Unified search/ })).toHaveAttribute("href", "/admin/market-search/");
+  await expect(mobile.getByRole("link", { name: /Pinned products/ })).toHaveAttribute("href", "/admin/trending/?tab=mobile");
+  await expect(mobile.getByRole("link", { name: /Website studio/ })).toHaveAttribute("href", "/admin/landing/");
+  await expect(mobile.getByRole("link", { name: /WhatsApp/ })).toHaveAttribute("href", "/admin/whatsapp/");
+  await expect(mobile).toContainText("Build 7+");
+  await expect(page.getByRole("link", { name: "Search controls" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Open command palette" }).click();
+  const command = page.getByRole("combobox", { name: "Search pages and actions" });
+  await command.fill("banners");
+  await expect(page.getByRole("option", { name: "Mobile home" })).toHaveAttribute("aria-selected", "true");
+  await command.fill("Apify");
+  await expect(page.getByRole("option", { name: "Unified search" })).toHaveAttribute("aria-selected", "true");
+  await command.fill("WhatsApp");
+  await expect(page.getByRole("option", { name: "WhatsApp templates" })).toHaveAttribute("aria-selected", "true");
+  await command.press("Escape");
+  await page.setViewportSize({ width: 320, height: 700 });
+  const dock = page.getByRole("navigation", { name: "Mobile navigation" });
+  await expect(dock.getByRole("link", { name: "Banners" })).toHaveAttribute("href", "/admin/mobile/");
+  await expect(dock.getByRole("link", { name: "Search setup" })).toHaveAttribute("href", "/admin/market-search/");
+  await expect(dock.getByRole("link", { name: "WhatsApp" })).toHaveAttribute("href", "/admin/whatsapp/");
+  await expect(mobile.getByRole("link", { name: /Mobile home banners/ })).toBeVisible();
+  expect(await mobile.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
 });
 
 test("market controls show configured methods, leave missing markets unverified and confirm a stop", async ({page}) => {

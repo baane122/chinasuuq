@@ -18,6 +18,9 @@ import {
   Loader2,
   LayoutDashboard,
   PanelsTopLeft,
+  Smartphone,
+  ScanSearch,
+  MessageCircle,
   Users,
   Package,
   ShoppingBag,
@@ -65,12 +68,15 @@ interface NavItem {
 
 const NAV_ITEMS_BASE: Omit<NavItem, "badge">[] = [
   { href: "/admin", label: "Dashboard", icon: LayoutDashboard, match: ["/admin"] },
-  { href: "/admin/landing", label: "Landing studio", icon: PanelsTopLeft },
+  { href: "/admin/mobile", label: "Mobile home", icon: Smartphone },
+  { href: "/admin/market-search", label: "Unified search", icon: ScanSearch },
+  { href: "/admin/landing", label: "Website studio", icon: PanelsTopLeft },
+  { href: "/admin/whatsapp", label: "WhatsApp templates", icon: MessageCircle },
   { href: "/admin/customers", label: "Customers", icon: Users },
   { href: "/admin/products", label: "Products", icon: Package },
   { href: "/admin/trending", label: "Trending", icon: Flame },
   { href: "/admin/orders", label: "Orders", icon: ShoppingBag },
-  { href: "/admin/marketplaces", label: "Marketplaces", icon: Globe },
+  { href: "/admin/marketplaces", label: "Seller accounts", icon: Globe },
   { href: "/admin/payments", label: "Payments", icon: CreditCard },
   { href: "/admin/rates", label: "Exchange Rates", icon: BarChart3 },
   { href: "/admin/sourcing", label: "Sourcing", icon: ClipboardList },
@@ -78,7 +84,7 @@ const NAV_ITEMS_BASE: Omit<NavItem, "badge">[] = [
   { href: "/admin/shipments", label: "Shipments", icon: Ship },
   { href: "/admin/warehouse", label: "Warehouse", icon: Boxes },
   { href: "/admin/activity", label: "Activity log", icon: History },
-  { href: "/admin/queue", label: "Operational Queue", icon: ListChecks },
+  { href: "/admin/queue", label: "Work queue", icon: ListChecks },
   { href: "/admin/notifications", label: "Notifications", icon: Megaphone },
   { href: "/admin/staff", label: "Staff & Roles", icon: UserCog },
   { href: "/admin/settings", label: "Settings", icon: Settings },
@@ -86,7 +92,14 @@ const NAV_ITEMS_BASE: Omit<NavItem, "badge">[] = [
 ];
 
 /* ─── Sidebar sections (grouped by href mapping into NAV_ITEMS_BASE) ── */
-const FIXED_LINKS = ["/admin", "/admin/queue", "/admin/landing"];
+const FIXED_LINKS = ["/admin", "/admin/queue", "/admin/mobile", "/admin/market-search", "/admin/whatsapp"];
+const MOBILE_LINKS = [
+  { href: "/admin", label: "Overview", icon: LayoutDashboard },
+  { href: "/admin/orders", label: "Orders", icon: ShoppingBag },
+  { href: "/admin/mobile", label: "Banners", icon: Smartphone },
+  { href: "/admin/market-search", label: "Search setup", icon: ScanSearch },
+  { href: "/admin/whatsapp", label: "WhatsApp", icon: MessageCircle },
+];
 const NAV_SECTIONS: { title: string; hrefs: string[] }[] = [
   { title: "Commerce", hrefs: ["/admin/orders", "/admin/customers", "/admin/payments", "/admin/quotes"] },
   {
@@ -95,7 +108,7 @@ const NAV_SECTIONS: { title: string; hrefs: string[] }[] = [
   },
   {
     title: "Catalog",
-    hrefs: ["/admin/products", "/admin/trending", "/admin/marketplaces", "/admin/rates"],
+    hrefs: ["/admin/products", "/admin/trending", "/admin/landing", "/admin/marketplaces", "/admin/rates"],
   },
   {
     title: "Workspace",
@@ -227,7 +240,7 @@ function AdminBrand({ compact = false, onNavigate }: { compact?: boolean; onNavi
   return (
     <Link href="/admin" className="rail-brand" aria-label="ChinaSuuq dashboard" onClick={onNavigate}>
       <img src="/icons/chinasuuq-192.png" width="40" height="40" alt="ChinaSuuq" />
-      {!compact && <span>China<b>Suuq</b></span>}
+      {!compact && <span>China<b>Suuq</b><small>Unified Market</small></span>}
     </Link>
   );
 }
@@ -782,7 +795,7 @@ export default function ProtectedLayout({
               onClick={() => setPaletteOpen(true)}
               aria-label="Open command palette" title="Search pages and actions (⌘K or Ctrl+K)">
               <Search size={17} />
-              <span>Search pages and actions</span>
+              <span>Find a page or action</span>
               <kbd>{shortcut}</kbd>
             </button>
             <div className="toolbar-actions">
@@ -811,6 +824,13 @@ export default function ProtectedLayout({
           </div>
         </main>
 
+        <nav className="mobile-dock" aria-label="Mobile navigation" inert={sidebarOpen || paletteOpen}>
+          {MOBILE_LINKS.map(({ href, label, icon: Icon }) => (
+            <Link key={href} href={href} aria-current={pathname === href ? "page" : undefined}>
+              <Icon size={19}/>{label}
+            </Link>
+          ))}
+        </nav>
         <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
       </div>
     </ToastProvider>

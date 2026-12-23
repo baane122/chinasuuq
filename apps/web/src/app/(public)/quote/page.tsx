@@ -8,7 +8,23 @@ import { Suspense } from "react";
 import { ArrowUpRight, Loader2 } from "lucide-react";
 import QuoteForm from "@/components/quote/QuoteForm";
 import { useI18n } from "@/lib/i18n";
+import { useWhatsAppTemplates } from "@/lib/whatsappPublished";
+import { fillMessage } from "@/lib/whatsappTemplates";
 import { waLink } from "@/lib/whatsapp";
+
+function ContactLink() {
+  const { locale } = useI18n();
+  const params = useSearchParams();
+  const pick = SOMALIA_PICKS.find(item => item.id === params.get("product"));
+  const messages = useWhatsAppTemplates();
+  const text = pick ? fillMessage(messages.product[locale], { product: locale === "so" ? pick.titleSo : pick.title })
+    : messages.support[locale];
+  return (
+    <a href={waLink(text)} className="sf-text-link" target="_blank" rel="noopener noreferrer">
+      {locale === "so" ? "Nagala hadal WhatsApp" : "Chat on WhatsApp"} <ArrowUpRight />
+    </a>
+  );
+}
 
 function RequestForm() {
   const params = useSearchParams();
@@ -32,9 +48,7 @@ export default function QuotePage() {
         <div>
           <h1 className="sf-title">{locale === "so" ? t("quote.title") : "Get a free quote"}<em>.</em></h1>
           <p className="sf-body">{t("quote.subtitle")}</p>
-          <a href={waLink()} className="sf-text-link" target="_blank" rel="noopener noreferrer">
-            {locale === "so" ? "Nagala hadal WhatsApp" : "Chat on WhatsApp"} <ArrowUpRight />
-          </a>
+          <Suspense fallback={null}><ContactLink /></Suspense>
           <Link className="sf-quote-browse" href="/#markets">
             {locale === "so" ? "Fiiri suuqyada" : "Explore the markets"}
           </Link>

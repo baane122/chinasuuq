@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useI18n } from "@/lib/i18n";
+import { useWhatsAppTemplates } from "@/lib/whatsappPublished";
 import { waLink } from "@/lib/whatsapp";
 import { motion, AnimatePresence } from "framer-motion";
 import Image from "next/image";
@@ -65,6 +66,7 @@ function statusLabel(value: string | null, so: boolean): string {
 
 export default function TrackPage() {
   const { locale } = useI18n();
+  const support = useWhatsAppTemplates().support[locale];
   const so = locale === "so";
   const [query, setQuery] = useState("");
   const [order, setOrder] = useState<TrackedOrder | null>(null);
@@ -415,7 +417,7 @@ export default function TrackPage() {
                 {so ? "Su’aal ma ka qabtaa shixnaddan?" : "Questions about this shipment? Our team replies fast."}
               </p>
               <a
-                href={waLink(`Tracking question for order ${order.order_number}`)}
+                href={waLink(support + "\n\n" + (so ? "Raadraaca dalabka " : "Tracking question for order ") + order.order_number)}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex shrink-0 items-center gap-2 rounded-xl bg-[#25D366] px-5 py-2.5 text-sm font-semibold text-white shadow-md shadow-[#25D366]/25 transition-all hover:bg-[#1fb857] active:scale-[0.97]"

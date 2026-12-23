@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useMemo, useRef, useState } from "react";
 import {
   ArrowUpRight, Bell, ChevronLeft, ChevronRight, CircleDollarSign, CreditCard, Package,
-  PackageSearch, Pin, PinOff, ShoppingBag, Smartphone,
+  PackageSearch, Pin, PinOff, ShoppingBag, Smartphone, ScanSearch, Images,
 } from "lucide-react";
 import ConfirmDialog from "@/components/admin/ConfirmDialog";
 import { SearchInput, SectionCard, SkeletonBlock } from "@/components/admin/ui";
@@ -18,7 +18,9 @@ import { formatCNY, formatUSD } from "@/lib/utils";
 import { MOBILE_DAYS, MOBILE_ROWS, MOBILE_SLOTS, mobileHome, mobilePrice } from "./mobileHome";
 
 const destinations = [
-  { icon: ShoppingBag, title: "Browse & search", copy: "Edit listings, photos and stock", href: "/admin/products/?status=active&view=grid" },
+  { icon: Images, title: "Mobile home banners", copy: "Preview and edit banners for 1.0.0 build 7 and later", href: "/admin/mobile/" },
+  { icon: ScanSearch, title: "Unified search", copy: "Check keyword, photo and link setup across four marketplaces", href: "/admin/market-search/" },
+  { icon: ShoppingBag, title: "Product catalogue", copy: "Edit listings, photos and stock", href: "/admin/products/?status=active&view=grid" },
   { icon: CircleDollarSign, title: "Prices & checkout", copy: "Manage currency conversion", href: "/admin/rates/" },
   { icon: PackageSearch, title: "Sourcing requests", copy: "Review items sent from marketplaces", href: "/admin/sourcing/" },
   { icon: Package, title: "My orders", copy: "Update customer tracking stages", href: "/admin/orders/" },
@@ -227,7 +229,7 @@ export default function MobileScreens({ lang, setLang, edit, loadingPins, pinned
             <ArrowUpRight size={15} />
           </Link>
         ))}
-        <p className="p-4 text-xs leading-relaxed text-[var(--admin-text-muted)]">Banners, marketplace icons and the Somalia quote collection ship with the app. Changing those assets requires an app update.</p>
+        <p className="p-4 text-xs leading-relaxed text-[var(--admin-text-muted)]">Earlier builds keep their original banners. Marketplace icons and the Somalia quote collection still require an app update.</p>
       </SectionCard>
       <ConfirmDialog open={pending !== null} loading={saving} danger={removing}
         title={removing ? "Unpin this product?" : "Pin this product to Home?"}
