@@ -342,6 +342,11 @@ export default function ProtectedLayout({
   useEffect(() => {
     let disposed = false;
     let verifiedId: string | undefined;
+    // Resume only storefront tools. Never propagate a query string, record ID or arbitrary return URL.
+    const signIn = () => {
+      const target = window.location.pathname.match(/^\/admin\/(mobile|whatsapp|market-search|landing)\/?$/);
+      router.replace(target ? "/admin/login/?tool=" + target[1] : "/admin/login");
+    };
     const handleUnauthorized = () => {
       if (disposed) return;
       if (isDevBuild && hasAdminFallbackSession()) {
@@ -362,7 +367,7 @@ export default function ProtectedLayout({
         } = await supabase.auth.getSession();
         if (disposed) return;
         if (!session) {
-          router.replace("/admin/login");
+          signIn();
           return;
         }
         // Role gate: a valid customer/supplier session must NOT reach the
@@ -489,7 +494,7 @@ export default function ProtectedLayout({
         invalidatePermissions();
         setIsAuthenticated(null);
         setRoleError(null);
-        if (!session) router.replace("/admin/login");
+        if (!session) signIn();
         else window.location.reload();
       }
     });

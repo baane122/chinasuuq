@@ -7,7 +7,21 @@ import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import { cn } from "@/lib/utils";
 import { setAdminFallbackSession, hasAdminFallbackSession, defaultRecoveryCode, isDevBuild, showRecoveryEntry } from "@/lib/adminSession";
-import { Eye, EyeOff, Loader2, LogIn, Lock, Mail, ShieldCheck, AlertTriangle, Globe, KeyRound } from "lucide-react";
+import { Eye, EyeOff, Loader2, LogIn, Lock, Mail, ShieldCheck, AlertTriangle, KeyRound } from "lucide-react";
+import styles from "./login.module.css";
+
+// Only resume known staff tools. The protected layout still verifies the account.
+function afterSignIn() {
+  const requested = new URLSearchParams(window.location.search).getAll("tool");
+  if (requested.length !== 1) return "/admin/";
+  switch (requested[0]) {
+    case "mobile": return "/admin/mobile/";
+    case "whatsapp": return "/admin/whatsapp/";
+    case "market-search": return "/admin/market-search/";
+    case "landing": return "/admin/landing/";
+    default: return "/admin/";
+  }
+}
 
 export default function AdminLoginPage() {
   const router = useRouter();
@@ -99,8 +113,7 @@ export default function AdminLoginPage() {
         try { localStorage.setItem("chinasuuq-admin-email", email.trim()); } catch (e) {
           console.warn("[admin/login] could not remember email", e);
         }
-        router.push("/admin");
-        router.refresh();
+        window.location.replace(afterSignIn());
       } else {
         setErrorType("backend");
         setError("We could not start a staff session. Please sign in again.");
@@ -121,37 +134,24 @@ export default function AdminLoginPage() {
   };
 
   return (
-    <div className="flex min-h-dvh bg-white text-dark-900 [--admin-border:#d7dce3] [--admin-surface:white] [--admin-text:#161c26] [--admin-text-faint:#6a7280]">
-      <aside aria-hidden="true" className="relative m-4 hidden w-[48%] rounded-3xl flex-col justify-end overflow-hidden bg-dark-950 p-12 text-white lg:flex xl:p-16">
-        <img
-          src="/admin/freight.webp"
-          alt=""
-          fetchPriority="high"
-          className="absolute inset-0 h-full w-full object-cover object-top"
-        />
-        <div className="absolute inset-0 bg-linear-to-t from-[#06111d]/95 via-[#06111d]/10 to-transparent" />
-        <div className="relative">
-          <div className="flex items-center gap-3 text-[13px] font-medium">
-            China
-            <span className="flex w-24 items-center before:size-1.5 before:rounded-full before:bg-brand-500 after:h-px after:flex-1 after:bg-white/60" />
-            Somalia
+    <main className={styles.page}>
+      <div className={styles.panel}>
+        <header className={styles.brand}>
+          <div className={styles.identity}>
+            <div className={styles.wordmark}>
+              <img src="/icons/chinasuuq-192.png" alt="ChinaSuuq" width="50" height="50" />
+              <span aria-hidden="true">China<b>Suuq</b></span>
+            </div>
+            <p>Unified Market <span>1.0.0</span></p>
           </div>
-          <p className="mt-4 max-w-[16ch] text-[clamp(32px,3.5vw,66px)] leading-[1.06] font-semibold tracking-[-.045em] text-balance">
-            From sourcing to delivery.
-          </p>
-        </div>
-      </aside>
+          <img className={styles.art} src="/images/unified/mission.webp" alt="" width="720" height="480" fetchPriority="high" />
+        </header>
 
-      <main className="flex flex-1 items-center justify-center px-6 py-10">
-        <div className="w-full max-w-[390px]">
+        <div className={styles.body}>
           <div>
-            <div className="mb-8">
-              <div className="flex items-center gap-2 text-[26px] font-bold tracking-[-.045em] text-dark-900">
-                <img src="/icons/chinasuuq-192.png" alt="ChinaSuuq" className="rounded-xl" width="52" height="52" />
-                <span aria-hidden="true">China<span className="text-brand-500">Suuq</span></span>
-              </div>
-              <h1 className="mt-10 text-[34px] font-semibold tracking-[-.045em] text-dark-900">Mission Control</h1>
-              <p className="mt-1 text-sm text-dark-900/65">Sign in with your ChinaSuuq staff account.</p>
+            <div className={styles.intro}>
+              <h1>Mission Control</h1>
+              <p>Sign in with your ChinaSuuq staff account.</p>
             </div>
 
             {/* Error banner */}
@@ -311,7 +311,7 @@ export default function AdminLoginPage() {
           </div>
 
           {/* Footer */}
-          <div className="mt-8 flex flex-wrap items-center justify-between gap-3 border-t border-dark-100 pt-5">
+          <div className={styles.footer}>
             <p className="text-center text-xs text-dark-900/65">
               Need help?{" "}
               <a href={WHATSAPP_LINK} target="_blank" rel="noopener noreferrer" className="font-medium text-brand-700 hover:underline">
@@ -319,12 +319,12 @@ export default function AdminLoginPage() {
               </a>
             </p>
             <div className="flex items-center gap-1.5 text-xs text-dark-900/65">
-              <Globe className="h-3.5 w-3.5" />
+              <ShieldCheck className="h-3.5 w-3.5" />
               Staff access
             </div>
           </div>
         </div>
-      </main>
-    </div>
+      </div>
+    </main>
   );
 }

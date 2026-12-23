@@ -147,3 +147,28 @@ test("production sign-in shows staff help and keeps development recovery hidden"
   await page.getByRole("button", { name: "Forgot password?" }).click();
   await expect(page.getByText(/Ask your staff administrator/)).toBeVisible();
 });
+
+test("staff opening a storefront editor link can sign in and resume that editor", async ({page}) => {
+  test.skip(process.env.E2E_OFFLINE !== "1", "Isolated sign-in fixture only");
+  const user = {id:"00000000-0000-0000-0000-000000000009", email:"editor@example.invalid", role:"authenticated"};
+  await page.route("https://*.supabase.co/**", route => {
+    const endpoint = new URL(route.request().url()).pathname.split("/").at(-1);
+    let json: unknown = [];
+    if (endpoint === "token") json = {
+      access_token:"offline", refresh_token:"offline", expires_in:3600,
+      expires_at:Math.floor(Date.now()/1000)+3600, token_type:"bearer", user,
+    };
+    if (endpoint === "user") json = user;
+    if (endpoint === "profiles") json = {role:"super_admin"};
+    if (endpoint === "auth_context") json = {role:"super_admin",is_staff:true,is_super_admin:true,authenticated:true,active:true};
+    return route.fulfill({json});
+  });
+  await page.goto("/admin/whatsapp/?unrelated=discard");
+  await expect(page).toHaveURL(/\/admin\/login\/\?tool=whatsapp$/);
+  await expect(page.getByRole("navigation",{name:"Administration"})).toHaveCount(0);
+  await page.locator("#email").fill(user.email);
+  await page.locator("#password").fill("offline-fixture");
+  await page.getByRole("button",{name:/sign in to mission control/i}).click();
+  await expect(page).toHaveURL(/\/admin\/whatsapp\/$/);
+  await expect(page.getByRole("heading",{name:"WhatsApp templates", exact:true})).toBeVisible();
+});
