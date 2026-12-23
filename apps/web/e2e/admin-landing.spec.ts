@@ -81,6 +81,7 @@ test("landing studio validates and publishes both languages, restores locally, a
   expect(fixture.writes).toHaveLength(1);
   await publish.click();
   await confirm.click();
+  await expect(page.getByText("Both languages published.")).toBeVisible();
   await expect(publish).toBeDisabled();
   expect(fixture.writes[1]?.value).toEqual(defaultLanding);
   await field.fill("An edit");
