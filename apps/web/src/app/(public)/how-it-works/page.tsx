@@ -1,6 +1,6 @@
-import HowItWorks from "@/components/landing/HowItWorks";
+import Journey from "@/components/landing/Journey";
 import AppDownload from "@/components/landing/AppDownload";
 
 export default function GuidePage() {
-  return <><HowItWorks standalone /><AppDownload /></>;
+  return <><Journey motion={false} standalone /><AppDownload /></>;
 }

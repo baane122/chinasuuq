@@ -200,3 +200,26 @@ test("staff see a true zero and can drill into the current status window", async
     return from && Math.round((Date.now() - Date.parse(from)) / 86_400_000);
   }).toBe(30);
 });
+
+test("new quotes offer only unified markets; historical quote links still work", async ({ page }) => {
+  await page.goto("/quote/");
+  const select = page.locator("#q-mp");
+  await expect(select.locator("option")).toHaveCount(5);
+  expect(await select.locator("option").evaluateAll(options => options.map(option => (option as HTMLOptionElement).value))).toEqual(["", "1688", "alibaba", "yiwugo", "chinagoods"]);
+  await page.goto("/quote/?mp=taobao");
+  await expect(select).toHaveValue("taobao");
+  await expect(select.locator("option:checked")).toContainText("Existing link");
+  await page.goto("/quote/?mp=dollarstore");
+  await expect(select).toHaveValue("dollarstore");
+  await expect(select.locator("option:checked")).toContainText("Existing link");
+});
+
+test("old guide route renders the unified step-by-step journey", async ({ page }) => {
+  await page.goto("/how-it-works/");
+  await expect(page.getByRole("heading", { level: 1, name: "From Yiwu to your door." })).toBeVisible();
+  await expect(page.getByRole("button", { name: /choose what you need/i })).toHaveAttribute("aria-expanded", "true");
+  await page.getByRole("button", { name: "Next step" }).click();
+  await expect(page.getByRole("button", { name: /pay locally/i })).toHaveAttribute("aria-expanded", "true");
+  await page.getByRole("button", { name: "Next step" }).click();
+  await expect(page.getByRole("button", { name: /follow your delivery/i })).toHaveAttribute("aria-expanded", "true");
+});

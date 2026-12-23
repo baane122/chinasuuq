@@ -1,5 +1,7 @@
 # ChinaSuuq — Brand & Roadmap Blueprint
 
+> Historical planning/reference. For the current approved Unified Market product and release status, see [doc.md](../doc.md).
+
 ## Objective
 Make ChinaSuuq the best Somali e-commerce app — production-ready, polished, fast, secure, and user-friendly across all platforms.
 

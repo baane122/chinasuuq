@@ -7,28 +7,29 @@ import { FadeIn } from "@/components/animations/FadeIn";
 import { BackButton } from "@/components/ui/BackButton";
 import { Button } from "@/components/ui/Button";
 import { useI18n } from "@/lib/i18n";
-import { getMarketplace, type MarketplaceId } from "@/lib/marketplaces";
+import { getStaffMarketplace, type MarketplaceId } from "@/lib/staffMarketplaceCatalog";
+import { isMarket } from "@/lib/marketApi";
 import { COLORS, FONTS } from "@/lib/theme";
 
-// react-native-webview has no browser renderer. Let shoppers open the actual
-// store in another tab or browse its products in the local catalog.
+// Staff-only web fallback: React Native WebView is a native renderer.
+// No customer search route imports this component.
 export function WebStore({ id, url }: { id: MarketplaceId; url: string }) {
-  const market = getMarketplace(id);
+  const market = getStaffMarketplace(id);
   const so = useI18n().locale === "so";
   const router = useRouter();
   return (
     <SafeAreaView style={styles.page}>
-      <View style={styles.bar}><BackButton fallback="/(tabs)/markets" /><Text style={styles.brand}>ChinaSuuq</Text></View>
+      <View style={styles.bar}><BackButton fallback="/staff/marketplaces" /><Text style={styles.brand}>ChinaSuuq</Text></View>
       <ScrollView contentContainerStyle={styles.content}>
         <FadeIn style={styles.body}>
           <Image source={market.icon} style={styles.logo} contentFit="contain" />
           <Text accessibilityRole="header" style={styles.title}>{market.name}</Text>
-          <Text style={styles.info}>{so ? market.desc_so : market.desc_en}</Text>
+          <Text style={styles.info}>{so ? "Qalabka shaqaalaha ee hubinta alaab-qeybiyaha." : "Staff supplier verification workspace."}</Text>
           <Button icon={<ExternalLink size={18} color={COLORS.black} />} title={so ? "Fur " + market.name : "Open " + market.name}
             onPress={() => void Linking.openURL(url)} />
           <Button variant="outline" icon={<ShoppingBag size={18} color={COLORS.black} />}
             title={so ? "Ka eeg ChinaSuuq" : "Shop the ChinaSuuq catalog"}
-            onPress={() => router.push({ pathname: "/search", params: { marketplace: id } })} />
+            onPress={() => router.push({ pathname: "/search", params: isMarket(id) ? { marketplace: id } : {} })} />
         </FadeIn>
       </ScrollView>
     </SafeAreaView>

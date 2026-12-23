@@ -6,6 +6,12 @@
   "redirects": [
     { "source": "/admin/marketplaces", "destination": "/admin/market-search/", "statusCode": 307 },
     { "source": "/admin/marketplaces/", "destination": "/admin/market-search/", "statusCode": 307 },
+    { "source": "/marketplaces/:market/", "destination": "/quote/?mp=:market", "statusCode": 308 },
+    { "source": "/marketplaces/:market", "destination": "/quote/?mp=:market", "statusCode": 308 },
+    { "source": "/marketplaces", "destination": "/#markets", "statusCode": 308 },
+    { "source": "/marketplaces/:path*", "destination": "/#markets", "statusCode": 308 },
+    { "source": "/catalog/:path*", "destination": "/#markets", "statusCode": 308 },
+    { "source": "/product/:path*", "destination": "/quote/", "statusCode": 308 },
     { "source": "/products/", "destination": "/", "statusCode": 308 },
     { "source": "/products/:path*", "destination": "/", "statusCode": 308 },
     {

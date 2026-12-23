@@ -36,9 +36,10 @@ function ParcelScene({ step, so }: { step: number; so: boolean }) {
   </div>;
 }
 
-export default function Journey({motion}: {motion: boolean}) {
+export default function Journey({motion, standalone = false}: {motion: boolean; standalone?: boolean}) {
   const {locale, t} = useI18n();
   const so = locale === "so";
+  const Heading = standalone ? "h1" : "h2";
   const [step, setStep] = useState(0);
   const [collapsed, setCollapsed] = useState(false);
   const section = useRef<HTMLElement>(null);
@@ -90,7 +91,7 @@ export default function Journey({motion}: {motion: boolean}) {
         </div>
         <div className="market-instructions">
           <span className="market-kicker">{so ? "Sida ay u shaqayso" : "How it works"}</span>
-          <h2 id="market-story-title" className="sf-title">{so ? "Laga bilaabo Yiwu ilaa albaabkaaga" : "From Yiwu to your door"}<em>.</em></h2>
+          <Heading id="market-story-title" className="sf-title">{so ? "Laga bilaabo Yiwu ilaa albaabkaaga" : "From Yiwu to your door"}<em>.</em></Heading>
           <div className="sf-steps">
             {steps.map((item,i) => {
               const active = step === i && !collapsed;

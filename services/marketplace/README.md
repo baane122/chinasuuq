@@ -4,7 +4,9 @@ For customer marketplace search, follow [SETUP.md](SETUP.md). The customer serve
 
 Run `npm install --no-audit --no-fund` in this folder for the Sharp photo tests, followed by `node --test *.test.mjs`. Tests use local fixtures. No credentials are required.
 
-## Pricing
+## Legacy checkout rehearsal pricing (not the current commercial policy)
+
+**This is an inactive simulation.** The owner-approved whole-cart rate tiers now live in [the current revenue policy](../../docs/REVENUE_AND_COMMISSION.md). The negotiated bulk branch below is a historical test fixture, not the approved 5% tier and not production charging. Do not activate it without the coordinated versioned checkout update.
 
 Use `priceBasket` with integer USD cents, server-confirmed unit prices, quantities and SKU minimums. Staff-approved freight, duty, inspection, consolidation and repacking charges are separate. The minimum and service fee apply to merchandise only. Round the fee once to the nearest cent, with a half cent rounded up.
 

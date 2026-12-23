@@ -13,10 +13,10 @@ import { COLORS, SPACING, RADIUS } from "@/lib/theme";
 import { Cookie } from "lucide-react-native";
 import { fetchMarketplaceSession } from "@/lib/supabase";
 import type { MarketplaceSessionResult } from "@/lib/supabase";
-import type { Marketplace } from "@/lib/marketplaces";
+import type { StaffMarketplace } from "@/lib/staffMarketplaceCatalog";
 
 interface Props {
-  marketplace: Marketplace;
+  marketplace: StaffMarketplace;
 }
 
 export function StaffMarketplaceCard({ marketplace }: Props) {
@@ -45,7 +45,7 @@ export function StaffMarketplaceCard({ marketplace }: Props) {
    * cookie-jar read + marketplace-session-sync upload.
    */
   function handleOpen() {
-    router.push({ pathname: "/marketplace/[marketplace]", params: { marketplace: marketplace.id, staff: "1" } });
+    router.push({ pathname: "/staff/browser/[marketplace]", params: { marketplace: marketplace.id } });
   }
 
   const session = result?.session ?? null;
@@ -78,7 +78,7 @@ export function StaffMarketplaceCard({ marketplace }: Props) {
       <View style={styles.header}>
         <View style={styles.info}>
           <Text style={styles.name}>{marketplace.name}</Text>
-          <Text style={styles.domain}>{marketplace.id}.com</Text>
+          <Text style={styles.domain}>{new URL(marketplace.homeUrl).hostname}</Text>
         </View>
 
         <TouchableOpacity

@@ -36,7 +36,8 @@ test("each web screen renders and links to exported pages and assets on a phone"
     const role = "super_admin";
     const json = pathname.endsWith("/auth_context")
       ? { role, is_staff: true, is_super_admin: true, active: true, authenticated: true }
-      : pathname.includes("/auth/v1/user") ? staff : pathname.endsWith("/profiles") ? { role } : [];
+      : pathname.includes("/auth/v1/user") ? staff : pathname.endsWith("/profiles") ? { role }
+      : pathname.endsWith("/can_manage_order_profit") ? true : [];
     return route.fulfill({ json, headers: { "content-range": "*/0", "access-control-expose-headers": "content-range" } });
   });
 

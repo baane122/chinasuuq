@@ -7,7 +7,7 @@
 
 /**
  * Primary color palette and semantic color tokens.
- * These MUST match in both apps — web (CSS) and mobile (React Native).
+ * These are the shared/web design base; the native unified theme has its documented orange variant.
  */
 export const COLORS = {
   // Brand
@@ -159,9 +159,9 @@ export type CategorySlug = (typeof CATEGORIES)[number]["slug"];
  */
 export const MARKETPLACES = [
   { slug: "1688", name: "1688", desc_en: "Wholesale & Factories", desc_so: "Jumlo & Warshadaha", icon: "🏭" },
-  { slug: "taobao", name: "Taobao", desc_en: "Retail & Trending", desc_so: "Qiimo Retail", icon: "🛒" },
+  { slug: "alibaba", name: "Alibaba.com", desc_en: "International wholesale", desc_so: "Jumlo caalami ah", icon: "🌐" },
   { slug: "yiwugo", name: "YiwuGo", desc_en: "Yiwu Small Commodities", desc_so: "Yiwu Yaryar", icon: "📦" },
-  { slug: "chinasuuq", name: "ChinaSuuq Deals", desc_en: "Verified Ready-Stock", desc_so: "Alaab Xaqiijisan", icon: "✅" },
+  { slug: "chinagoods", name: "ChinaGoods", desc_en: "Yiwu shops", desc_so: "Dukaamada Yiwu", icon: "🛒" },
 ] as const;
 
 export type MarketplaceSlug = (typeof MARKETPLACES)[number]["slug"];

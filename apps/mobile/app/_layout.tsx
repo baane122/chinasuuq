@@ -211,6 +211,7 @@ export default function RootLayout() {
             <Stack.Screen name="set-password" options={{ presentation: "card" }} />
             <Stack.Screen name="product/[id]" options={{ presentation: "card" }} />
             <Stack.Screen name="marketplace/[marketplace]" options={{ presentation: "card" }} />
+            <Stack.Screen name="staff/browser/[marketplace]" options={{ presentation: "card" }} />
             <Stack.Screen name="cart/index" options={{ presentation: "card", animation: reduced ? "none" : "slide_from_bottom" }} />
             <Stack.Screen name="cart/checkout" options={{ presentation: "card", animation: reduced ? "none" : "slide_from_bottom" }} />
             <Stack.Screen name="search/index" options={{ presentation: "card", animation: reduced ? "none" : "slide_from_bottom" }} />

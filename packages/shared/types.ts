@@ -6,8 +6,10 @@
 
 // ── Enums & Literals ────────────────────────────────────────
 
-/** Supported marketplace platforms. */
-export type Marketplace = "1688" | "taobao" | "yiwugo" | "chinasuuq";
+/** Four customer-discoverable providers; not the DB sourcing enum. */
+export type UnifiedMarketplace = "1688" | "alibaba" | "yiwugo" | "chinagoods";
+/** Provenance of old and current records. Historical sources are not discoverable. */
+export type Marketplace = UnifiedMarketplace | "taobao" | "chinasuuq" | "dollarstore";
 
 /** Two supported display languages. */
 export type Locale = "en" | "so";

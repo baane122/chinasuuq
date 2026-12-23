@@ -1,25 +1,9 @@
-// One typed description of every marketplace ChinaSuuq browses inside the
-// WebView, so "which app did this come from" has a single answer instead of a
-// host string compared in four places.
-//
-// Values are derived from the repo, not invented:
-//   slugs / display names / host list  — src/lib/marketplaces.ts,
-//                                        src/lib/constants.ts MARKETPLACES
-//   base URLs                          — seed.sql `marketplaces.base_url` and
-//                                        the `homeUrl`/`home` literals the
-//                                        WebView actually loads
-//   showsMoq                           — seed.sql `features.moq_required`
-//   locales                            — src/i18n/en.json + so.json
-//
-// CAVEAT, STATED HONESTLY: no search endpoint is exercised anywhere in this
-// repo — the browser screen opens each marketplace's home page and the
-// customer searches in-page. The templates below are the public search paths
-// for those sites and are UNVERIFIED until loaded in a WebView; `null` marks a
-// marketplace whose search path we do not know at all, so callers fall back to
-// the home page rather than landing on a 404.
-//
-// `chinasuuq` is deliberately absent: it is the app's own curated catalog, has
-// no WebView host, and therefore has nothing to match a URL against.
+// Staff sourcing browser and historical product-link recognition only.
+// This registry intentionally retains historical Taobao and Dollar Store
+// hosts, because staff may need to review original supplier links. It is not
+// the public marketplace API registry; use marketApi.ts for the four unified
+// customer sources. Known search templates are unverified external paths and
+// unknown paths fall back to their source home. No supplier access is implied.
 
 import type { Locale } from "@/types";
 

@@ -144,8 +144,19 @@ for (const { file, href, keys, source } of links) {
   }
 }
 
+// Explicit external-only compatibility entry. Old bookmarks/notifications
+// resolve through a thin redirect, never reintroduced into customer navigation.
+const compatibility = "app/marketplace/[marketplace].tsx";
+const shim = readFileSync(root + compatibility,"utf8");
+if(!/<Redirect/.test(shim) || !/pathname: "\/search"/.test(shim) ||
+    /import StaffMarketplaceBrowser|react-native-webview|<WebView/.test(shim)) {
+  errors.add("Marketplace compatibility must be a redirect-only external entry.");
+}
+if(links.some(link => link.href.startsWith("/marketplace/") && link.file !== compatibility)) {
+  errors.add("Current app navigation still targets retired marketplace entry.");
+}
 // Launch, direct fallback and nested layouts are loaded by Expo itself.
-const reachable = new Set(["app/index.tsx", "app/+not-found.tsx"]);
+const reachable = new Set(["app/index.tsx", "app/+not-found.tsx", compatibility]);
 for (const file of reachable) {
   if (!graph.has(file)) { errors.add("Missing entry " + file); continue; }
   const layout = path.dirname(file) + "/_layout.tsx";

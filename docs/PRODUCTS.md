@@ -1,5 +1,7 @@
 # ChinaSuuq · Products / Alaabta
 
+> Historical planning/reference. For the current approved Unified Market product and release status, see [doc.md](../doc.md).
+
 56 product illustrations across 13 categories. Select a photo to see it at full size.
 
 Sawirradu waa tusaalooyin. Taabo sawirka si aad u weynayso.

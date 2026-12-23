@@ -18,7 +18,7 @@ export function MarketStrip() {
             style={({ pressed }) => [styles.button, pressed && { opacity: 0.74 }, pressed && !reduced && styles.pressed]}
             onPress={() => {
               void Haptics.selectionAsync();
-              router.push({ pathname: "/marketplace/[marketplace]", params: { marketplace: market } });
+              router.push({ pathname: "/search", params: { marketplace: market } });
             }}>
             <MarketLogo market={market} size={Math.min(54, Math.round(width * .134))} />
             <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={[styles.name, market === "chinagoods" && width < 370 && { fontSize: 10, letterSpacing: -0.45 }]}>{names[market]}</Text>

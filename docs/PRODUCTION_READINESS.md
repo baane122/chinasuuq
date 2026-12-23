@@ -1,5 +1,7 @@
 # ChinaSuuq — Production Readiness & Business Workability Assessment
 
+> Historical planning/reference. For the current approved Unified Market product and release status, see [doc.md](../doc.md).
+
 **Date:** 2026-11-01 · **Scope:** Web (chinasuuq.com), Admin Mission Control, Mobile (Expo), Supabase backend
 **Verdict:** 🟢 PRODUCTION READY — gates re-verified live on 2026-11-01 (details in §2).
 

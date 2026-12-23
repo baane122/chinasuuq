@@ -1,6 +1,8 @@
 # Local checkout and search rehearsal
 
-Requires Node 24.2 or newer in the Node 24 release line. Run these commands inside `server`. Install the Sharp dependency with `npm install --no-audit --no-fund` for the full test suite. No accounts or secrets are required.
+> Historical payment/quote simulation. Use the [current approved commercial policy](../../docs/REVENUE_AND_COMMISSION.md) for business decisions. This rehearsal is not live checkout.
+
+Requires Node 24.2 or newer in the Node 24 release line. Run these commands inside `services/marketplace`. Install the Sharp dependency with `npm install --no-audit --no-fund` for the full test suite. No accounts or secrets are required.
 
 ```sh
 node review.mjs

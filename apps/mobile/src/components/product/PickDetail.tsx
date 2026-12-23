@@ -60,7 +60,7 @@ export function PickDetail({ item }: { item: SomaliaPick }) {
           ? "Waxaad codsan kartaa qiime. Kooxdu waxay kuu xaqiijinaysaa helitaanka, qiimaha iyo tirada ugu yar."
           : "Request a quote to confirm availability, unit price and minimum order with a supplier."}</Text>
         <Pressable accessibilityRole="button" style={styles.market}
-          onPress={() => router.push({pathname: "/marketplace/[marketplace]", params: {marketplace: "1688", q: item.title}})}>
+          onPress={() => router.push({pathname: "/search", params: {marketplace: "1688", q: item.title}})}>
           <Image source={require("../../../assets/marketplaces/1688.webp")} style={styles.icon} />
           <Text style={styles.search}>{so ? "Ka raadi 1688" : "Find similar items on 1688"}</Text>
           <ArrowUpRight size={18} color={COLORS.black} />

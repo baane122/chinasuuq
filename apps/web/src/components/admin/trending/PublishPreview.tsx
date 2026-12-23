@@ -3,10 +3,10 @@
 /**
  * Publish preview — how the home trending shelf WOULD render with the current pins.
  *
- * The card is a faithful-but-static preview. It deliberately does NOT reuse the
- * customer `ProductCard`, because that component records a `view` event every time
- * it scrolls into view — rendering it inside Mission Control would write fake
- * customer activity into the production ledger. Nothing on this screen writes.
+ * The card is a faithful-but-static preview of the mobile shelf. It deliberately
+ * does not record customer `view` events: rendering staff previews inside Mission
+ * Control must never write fake customer activity into the production ledger.
+ * Nothing on this screen writes.
  *
  * Order shown is the merge order the foundation guarantees:
  *   1. staff pins (rank order)  2. behaviour ranking  3. marketplace best-sellers

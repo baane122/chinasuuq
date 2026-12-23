@@ -1,53 +1,36 @@
-# Documentation
+# ChinaSuuq documentation index
 
-Everything about the ChinaSuuq platform, organised by purpose. The root `README.md` is the
-short version; **`doc.md` is the authoritative reference** for how the system actually works.
+**[Master platform documentation (doc.md)](../doc.md) is the current source of truth for Unified Market.** The [root README](../README.md) is the starting point for developers. Historical decisions and audits remain available for context; they are not current feature or security claims.
 
-## Start here
+## Current reference
 
-| File | What it is |
+| Document | Purpose |
 |---|---|
-| `../doc.md` | **The reference.** Architecture, routes, admin console, schema + RLS, edge functions, security model, mobile app, design system, deployment, known gaps. |
-| `../README.md` | Two-minute orientation: what the product is, how to run it locally, how to deploy. |
-| `PRODUCTION_READINESS.md` | Current ship/no-ship verdict, verified against the live project. |
-| `BRAND_AND_ROADMAP_BLUEPRINT.md` | Brand identity and the forward-looking product roadmap. |
-| `ROLES_AND_SESSIONS.md` | **Role and session matrix** — what a guest, customer, staff member and admin can each do, and how one-device sign-in is enforced. |
-| `audits/CURRENT_AUDIT_2026-10-30.md` | **Most recent full audit** — every finding, every fix, with live verification. Read this before touching the DB or RLS. |
+| [doc.md](../doc.md) | Product/business model, exact brand, unified architecture, routes, features, contracts, Mission Control, security and release status |
+| [Revenue & commission](REVENUE_AND_COMMISSION.md) | Approved $150 goods minimum, whole-cart commission tiers, finance ledger and coordinated native rollout |
+| [Roles & sessions](ROLES_AND_SESSIONS.md) | Role/session implementation reference; verify current grants and schema before changes |
+| [Marketplace gateway](../services/marketplace/README.md) | Private provider adapters, review/staging implementation and setup; follow current approved commercial policy in doc.md |
+| [Mobile build](guides/MOBILE_BUILD.md) | Expo/EAS build and artifact verification; check current signed manifest |
 
-## `audits/` — historical, newest first
+## Operational guides
 
-Point-in-time audits. They are **not** maintained; each reflects the code and database as they
-were on its date. Where a later audit contradicts an earlier one, the later one wins, and
-`CURRENT_AUDIT_2026-10-30.md` wins over all of them.
+- [Payment operations](guides/PAYMENT_OPS_SOP.md): verify money received, not merely a payment screenshot.
+- [Shipping checklist](guides/SHIPPING_CHECKLIST.md): consolidation, freight and delivery.
+- [Security checklist](guides/SECURITY_CHECKLIST.md): credentials, RLS, untrusted input, staff access and pre-ship review.
+- [Live schema contract](guides/LIVE_SCHEMA_CONTRACT.md): query the actual schema and refresh snapshots before relying on new columns.
+- [SifaloPay integration](SIFALO_PAY_INTEGRATION.md): a planned/review integration; activation and merchant authorization are separate.
+- [Authentication implementation](auth-system-doc.md): supporting details and historical decisions, cross-check current code.
 
-- 2026-10-31 sessions/roles round — recorded in `../doc.md` §12 (migration `202610310007`–`014`, `docs/ROLES_AND_SESSIONS.md`)
-- `CURRENT_AUDIT_2026-10-30.md` — security sweep, grant drift, migration drift, marketplace/AI performance
-- `PRODUCTION_READY_2026-10-04.md`, `AUDIT_QUICK_REF_2026-10-04.md`, `DEEP_AUDIT_TECHNICAL_2026-10-04.md`, `MOBILE_AUDIT_2026-10-04.md`, `DEEP_AUDIT_2026-10-04.md`
-- `DEEP_AUDIT_2026-10-14.md`, `DEEP_AUDIT_2026-10-03.md`, `AUDIT_2026-10-01.md`
+## Historical research, audits and planning
 
-## `guides/` — how to do specific things
+- [Brand/roadmap blueprint](BRAND_AND_ROADMAP_BLUEPRINT.md), [production readiness assessment](PRODUCTION_READINESS.md), and [product planning](PRODUCTS.md) were written before the unified release. They are context, not alternative product specifications or live claims.
+- [Audits](audits/) are immutable point-in-time reports. Superseded findings, paths, market names and screenshots remain historical. Do not copy their old account model or legacy storefront architecture into new code.
+- Previous versions are recoverable through Git history. Keep existing database migration files, legal commitments, product references and audit evidence. Do not resurrect old UI in production.
 
-- `MOBILE_BUILD.md` — Expo/EAS build and store submission
-- `PAYMENT_OPS_SOP.md` — confirming mobile-money payments by hand (the current live flow)
-- `SHIPPING_CHECKLIST.md` — freight booking → consolidation → delivery
-- `SECURITY_CHECKLIST.md` — pre-ship security rules (untrusted input, prompt-injection posture)
-- `LIVE_SCHEMA_CONTRACT.md` — the verified column contract for the live database
+## Before changing data or a release
 
-## Operational documents
-
-- `SIFALO_PAY_INTEGRATION.md` — the planned automated-payment upgrade (blocked on merchant keys;
-  the founder-facing decisions are all recorded here)
-- `auth-system-doc.md` — sign-up, roles, and the privilege guards
-
-## Two rules worth knowing before you edit anything
-
-1. **The live database is authoritative, not the migration files.** `supabase_migrations.schema_migrations`
-   holds only 5 rows for 66 migration files — most of this schema was applied by hand, so a
-   local migration is *not* proof a column exists in production. Read `information_schema` on the
-   live project first. PostgREST fails the whole request with `42703` if one selected column is
-   missing, and the clients swallow errors, which is the most common cause of a blank screen here.
-
-2. **Never insert test rows into `exchange_rates`.** A trigger deactivates all sibling rows for a
-   currency pair when one active row is written. A test insert silently kills the live FX rate, and
-   deleting it afterwards can leave zero active rows. Restore by PATCHing `is_active=true` on the
-   newest intended row.
+- Inspect live Supabase metadata and RLS. Historical migrations are not proof of today's schema.
+- Keep tests isolated from customer records and real FX rates. Updating an active exchange rate can change the active row for that currency pair.
+- Keep API keys server-side, and separate saved credentials from actual authorization/activation.
+- Verify the downloadable signed APK against its manifest. Do not re-stamp stale app code to make a test green.
+- If a current guide conflicts with an approved later decision, follow the current master doc and update the affected guide, rather than maintaining two competing specifications.

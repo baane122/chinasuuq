@@ -3,12 +3,11 @@ import { Image } from "expo-image";
 import { LayoutGrid } from "lucide-react-native";
 import { COLORS, FONTS } from "@/lib/theme";
 import { useI18n } from "@/lib/i18n";
-import type { MarketId } from "@/lib/marketApi";
+import { MARKET_IDS, MARKET_NAMES, type MarketId } from "@/lib/marketApi";
+export { isMarket } from "@/lib/marketApi";
 
-export const markets: MarketId[] = ["1688", "alibaba", "yiwugo", "chinagoods"];
-export const names: Record<MarketId, string> = {
-  "1688": "1688", alibaba: "Alibaba.com", yiwugo: "YiwuGo", chinagoods: "ChinaGoods",
-};
+export const markets: MarketId[] = [...MARKET_IDS];
+export const names = MARKET_NAMES;
 const marks = {
   "1688": require("../../../assets/hargeisa/marketplaces-1688.webp"),
   yiwugo: require("../../../assets/hargeisa/marketplaces-yiwugo.webp"),
@@ -16,9 +15,6 @@ const marks = {
 };
 
 export type Selection = MarketId | "auto";
-export function isMarket(value?: string): value is MarketId {
-  return markets.some((id) => id === value);
-}
 
 export function MarketLogo({ market, size }: { market: MarketId; size: number }) {
   const box = { width: size, height: size, borderRadius: size * 0.27 };

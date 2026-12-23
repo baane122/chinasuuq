@@ -20,7 +20,7 @@ const read = (p) => readFileSync(join(ROOT, p), "utf8");
 
 const SCREEN = read("src/components/staff/StaffMarketplaceBrowser.tsx");
 const REGISTRY = read("src/config/marketplaceRegistry.ts");
-const STORES = read("src/lib/marketplaces.ts");
+const STORES = read("src/lib/staffMarketplaceCatalog.ts");
 const AI = read("src/lib/webviewScripts.ai.ts");
 const RISK = read("src/lib/webviewScripts.risk.ts");
 const I18N = read("src/lib/i18n.tsx");
@@ -44,12 +44,14 @@ const slugs = [...registryBlock.matchAll(/^  ("1688"|[a-z]+): \{/gm)].map((m) =>
 assert.ok(slugs.length >= 5, `expected all marketplaces, saw ${slugs.join(", ")}`);
 
 check("every marketplace uses the one translation-capable WebView screen", () => {
+  assert.match(STORES,/MARKETPLACE_SLUGS\.map\(id =>/);
+  assert.match(STORES,/homeUrl: MARKETPLACE_REGISTRY\[id\]\.baseUrl/);
   for (const slug of slugs) {
-    assert.ok(STORES.includes('id: "' + slug + '"'), slug + " has no marketplace entry");
+    assert.ok(STORES.includes('/marketplaces/' + slug + '.webp'), slug + " has no staff icon");
   }
   assert.match(SCREEN, /marketplaceBySlug\(params.marketplace\)/);
   assert.match(SCREEN, /<NativeStore .*marketplace=\{store.slug\}/);
-  assert.match(SCREEN, /const meta = getMarketplace\(marketplace\)/);
+  assert.match(SCREEN, /const meta = getStaffMarketplace\(marketplace\)/);
   assert.equal(
     (SCREEN.match(/<WebView\b/g) || []).length,
     1,

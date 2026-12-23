@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { unifiedMarketIds } from "./unifiedMarkets";
 
 export const LANDING_KEY = "landing_page_v1";
 export const heroSources = {
@@ -19,7 +20,7 @@ export const landingSchema = z.object({
   en: language, so: language, action: z.enum(["download", "quote", "whatsapp"]),
   motion: z.boolean(), showBusiness: z.boolean(), showHelp: z.boolean(),
   hero: z.enum(["shopper", "classic"]),
-  featuredMarket: z.enum(["1688", "alibaba", "yiwugo", "chinagoods"]),
+  featuredMarket: z.enum(unifiedMarketIds),
 }).strict();
 export type LandingContent = z.infer<typeof landingSchema>;
 

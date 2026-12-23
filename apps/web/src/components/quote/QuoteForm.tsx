@@ -9,7 +9,7 @@ import { detectMarketplace, quoteInput } from "@/lib/quoteInput";
 import { supabase } from "@/lib/supabase";
 import AiQuoteAssistant from "@/components/ai/AiQuoteAssistant";
 import { waLink } from "@/lib/whatsapp";
-import { MARKETPLACE_CATALOG as legacyMarkets } from "@/lib/marketplaces";
+import { historicMarketName, sourceMarketName, sourcingMarketplaceValue, unifiedMarkets } from "@/lib/unifiedMarkets";
 import { shouldShowQuoteAssistant } from "@/lib/quoteAssistantVisibility";
 import {
   PackageSearch, Loader2, CheckCircle2, MessageCircle,
@@ -35,17 +35,13 @@ const SOMALI_CITIES = [
   "Galkayo", "Garowe", "Kismayo", "Baidoa", "Erigavo", "Other",
 ];
 
-/** Marketplace enum values accepted by `sourcing_requests.marketplace`. */
-const MARKETPLACE_CATALOG = [legacyMarkets[0], { id: "alibaba", displayName: "Alibaba.com" }, ...legacyMarkets.slice(1)];
-const ENUM_MARKETPLACES = ["1688", "taobao", "yiwugo", "chinagoods"];
-
 interface Props {
   /** Preserve product details supplied by incoming quote links. */
   defaultUrl?: string;
   defaultDescription?: string;
   product?: SomaliaPick;
   defaultQuantity?: string;
-  /** Pre-select a marketplace id from MARKETPLACE_CATALOG. */
+  /** Pre-select a unified marketplace or compatibility ID from an old quote link. */
   defaultMarketplace?: string;
   /** Called after a successful submit when embedded in a modal. */
   onSubmitted?: () => void;
@@ -58,7 +54,7 @@ export default function QuoteForm({
   const { t, locale } = useI18n();
 
   const [marketplace, setMarketplace] = useState<string>(
-    MARKETPLACE_CATALOG.some((item) => item.id === defaultMarketplace) ? defaultMarketplace! : ""
+    defaultMarketplace && sourceMarketName(defaultMarketplace) ? defaultMarketplace : ""
   );
   // Translate the prefill until the customer makes their own edits.
   const [pick, setPick] = useState(product);
@@ -82,8 +78,10 @@ export default function QuoteForm({
 
   const detected = useMemo(() => detectMarketplace(url), [url]);
 
-  const mpLabel = (id: string) =>
-    MARKETPLACE_CATALOG.find((m) => m.id === id)?.displayName ?? id;
+  const mpLabel = (id: string) => sourceMarketName(id) ?? id;
+  // Retain the source of a historical prefill without listing retired stores
+  // as fresh shopping options. A pasted old link is also recognized by auto.
+  const historicalSelection = historicMarketName(marketplace);
 
   const composedDescription = () => {
     const lines = [
@@ -127,8 +125,9 @@ export default function QuoteForm({
 
     try {
       const { error } = await supabase.from("sourcing_requests").insert({
-        // `dollarstore` is not in the live enum — send NULL and say it in text.
-        marketplace: chosen && ENUM_MARKETPLACES.includes(chosen) ? chosen : null,
+        // Unknown enum IDs (including Alibaba and historical dollar store)
+        // remain present in product_description and the source URL.
+        marketplace: sourcingMarketplaceValue(chosen),
         product_url: url.trim(),
         product_description: composedDescription(),
         quantity: Math.max(1, Math.floor(Number(quantity)) || 1),
@@ -275,11 +274,10 @@ export default function QuoteForm({
               className={inputCls}
             >
               <option value="">{detected ? `${t("quote.auto")} — ${mpLabel(detected)}` : t("quote.notSure")}</option>
-              {MARKETPLACE_CATALOG.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.displayName}
-                </option>
+              {unifiedMarkets.map((m) => (
+                <option key={m.id} value={m.id}>{m.name}</option>
               ))}
+              {historicalSelection && <option value={marketplace}>{historicalSelection} · {locale === "so" ? "Xiriir hore" : "Existing link"}</option>}
             </select>
           </div>
           <div>

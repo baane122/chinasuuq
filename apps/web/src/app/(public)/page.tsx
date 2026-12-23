@@ -63,7 +63,7 @@ export default function LandingPage() {
         </div>
       </section>}
       {campaign.showHelp && <Help />}
-      <AppDownload unified />
+      <AppDownload />
     </div>
   );
 }

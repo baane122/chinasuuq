@@ -10,7 +10,7 @@ import { Image } from "expo-image";
 import { Plus, Package, Star, Flame, Images, Store } from "lucide-react-native";
 import * as Haptics from "expo-haptics";
 import { COLORS, SPACING, RADIUS, FONTS } from "@/lib/theme";
-import { MARKETPLACE_BY_ID } from "@/lib/marketplaces";
+import { marketplaceLabel, isMarket } from "@/lib/marketApi";
 import type { Product } from "@/types";
 import { useCartStore } from "@/store/cart";
 import { resolveMoq, describeMoq } from "@/lib/moqIngest";
@@ -21,6 +21,7 @@ import { useI18n } from "@/lib/i18n";
 import { trackAddToCart, trackProductView, trackSearchClick } from "@/api/browseEvents";
 import { prefersReduceMotion } from "@/lib/useReduceMotion";
 import PickGallery from "./PickGallery";
+import { MarketLogo } from "./SearchMarkets";
 import { productPhotos } from "./popularSelection";
 
 interface ProductCardProps {
@@ -49,8 +50,7 @@ export const ProductCard = React.memo(
     const addItem = useCartStore((s) => s.addItem);
     const { cnyPerUsd } = useFx();
 
-    const market = MARKETPLACE_BY_ID[product.marketplace];
-    const marketName = market?.name ?? (product.marketplace === "chinasuuq" ? "ChinaSuuq" : product.marketplace);
+    const marketName = marketplaceLabel(product.marketplace);
     // A static second-photo preview avoids mounting a carousel per listing.
     const isPick = !!pick;
     const photos = useMemo(() => isPick ? productPhotos(product) : product.images ?? [], [product, isPick]);
@@ -228,8 +228,8 @@ export const ProductCard = React.memo(
 
           <View style={styles.info}>
             <View style={styles.marketRow}>
-              {market?.icon ? (
-                <Image source={market.icon} style={styles.marketIcon} contentFit="contain" />
+              {isMarket(product.marketplace) ? (
+                <MarketLogo market={product.marketplace} size={15} />
               ) : (
                 <Store size={15} color={COLORS.primaryDark} />
               )}

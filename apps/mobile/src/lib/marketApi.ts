@@ -1,5 +1,24 @@
 // The public Expo setting is an origin only. Provider keys and credit checks live on the server.
-export type MarketId = "1688" | "yiwugo" | "alibaba" | "chinagoods";
+// Public customer marketplace vocabulary. Keep staff browsing / historical
+// provenance in a separate catalog; these four are the only search providers.
+export const MARKET_IDS = ["1688", "alibaba", "yiwugo", "chinagoods"] as const;
+export type MarketId = typeof MARKET_IDS[number];
+export const MARKET_NAMES: Record<MarketId,string> = {
+  "1688": "1688", alibaba: "Alibaba.com", yiwugo: "YiwuGo", chinagoods: "ChinaGoods",
+};
+export function isMarket(value?: string): value is MarketId {
+  return MARKET_IDS.some(id => id === value);
+}
+// Historical order/catalog labels are not discoverable providers.
+export function marketplaceLabel(value: string): string {
+  if (isMarket(value)) return MARKET_NAMES[value];
+  switch (value) {
+    case "taobao": return "Taobao";
+    case "dollarstore": return "$1 Store";
+    case "chinasuuq": return "ChinaSuuq";
+    default: return value;
+  }
+}
 export type Listing = {
   market: MarketId; id: string; title: string; url: string | null; image: string | null;
   currency: "USD" | "CNY"; indicativeFrom: number | null; minimum: number | string | null; seller: string | null;
@@ -9,7 +28,7 @@ export type SearchResult = {
   sources: Array<{ market: MarketId; state: string; items: Listing[]; cached: boolean; fetchedAt?: string | null }>;
 };
 type Input = { text?: string; market: MarketId | "auto"; photo?: string; consent?: boolean };
-const markets: MarketId[] = ["1688", "alibaba", "yiwugo", "chinagoods"];
+
 function originOf(value?: string) {
   if (!value || !/^https:\/\/[a-z0-9.-]+(?::\d+)?\/?$/i.test(value)) return "";
   try { return new URL(value).origin; } catch { return ""; }
@@ -30,7 +49,7 @@ function parseResult(data: SearchResult, input: Input): SearchResult {
       !Array.isArray(data.sources) || !data.sources.length || data.sources.length > 4) throw invalid;
   const seen = new Set<string>();
   for (const src of data.sources) {
-    if (!src || !markets.includes(src.market) || seen.has(src.market) ||
+    if (!src || !isMarket(src.market) || seen.has(src.market) ||
         (input.market !== "auto" && src.market !== input.market) || typeof src.state !== "string" ||
         !Array.isArray(src.items) || src.items.length > 20 || (src.state !== "results" && src.items.length)) throw invalid;
     seen.add(src.market);

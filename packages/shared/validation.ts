@@ -24,7 +24,10 @@ export const nonNegativeNumber = z.number().min(0);
 
 // ── Enums ───────────────────────────────────────────────────
 
-export const marketplaceSchema = z.enum(["1688", "taobao", "yiwugo", "chinasuuq"]);
+export const unifiedMarketplaceSchema = z.enum(["1688", "alibaba", "yiwugo", "chinagoods"]);
+// Record provenance is wider than the public search vocabulary. Do not write
+// this value to the live sourcing_requests enum without its explicit mapping.
+export const marketplaceSchema = z.enum(["1688", "alibaba", "yiwugo", "chinagoods", "taobao", "chinasuuq", "dollarstore"]);
 export const localeSchema = z.enum(["en", "so"]);
 export const shippingMethodSchema = z.enum(["air", "sea", "land"]);
 export const paymentStatusSchema = z.enum(["pending", "confirmed", "failed", "refunded"]);

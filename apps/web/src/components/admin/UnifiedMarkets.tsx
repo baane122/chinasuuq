@@ -5,12 +5,8 @@ import { ArrowUpRight, ChevronRight, Layers, MessageCircle, PanelsTopLeft, Pin, 
 import { formatUSD } from "@/lib/utils";
 import "./unified-markets.css";
 
-export const unifiedMarkets = [
-  { id: "1688", name: "1688" },
-  { id: "alibaba", name: "Alibaba.com" },
-  { id: "yiwugo", name: "YiwuGo" },
-  { id: "chinagoods", name: "ChinaGoods" },
-] as const;
+import { unifiedMarkets } from "@/lib/unifiedMarkets";
+export { unifiedMarkets } from "@/lib/unifiedMarkets";
 
 export function MarketIcon({ market, size = 30 }: { market: string; size?: number }) {
   if (market === "alibaba") return (

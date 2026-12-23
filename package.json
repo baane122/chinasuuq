@@ -13,7 +13,8 @@
     "typecheck": "cd apps/web && npx tsc --noEmit",
     "lint": "turbo lint",
     "clean": "turbo clean",
-    "verify:roles": "node --experimental-strip-types scripts/verify-role-vocabulary.mjs"
+    "verify:roles": "node --experimental-strip-types scripts/verify-role-vocabulary.mjs",
+    "verify:markets": "node --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/verify-unified-markets.mjs"
   },
   "devDependencies": {
     "@types/node": "^20.19.43",

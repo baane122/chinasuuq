@@ -212,7 +212,7 @@ if (!zip) {
 }
 
 if (problems) {
-  console.log(`\n${problems} APK freshness problem(s). See doc.md §9 "APK release process".`);
+  console.log(`\n${problems} APK freshness problem(s). See doc.md — Android / iOS release.`);
   process.exit(1);
 }
 

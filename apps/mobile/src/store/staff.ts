@@ -63,7 +63,7 @@ export const useStaffStore = create<StaffModeState>((set, get) => ({
       // be `isActive: isStaff`, and because the tab layout redirected whenever
       // isActive was true, every staff login bounced out of the app in an
       // infinite loop. Staff mode is now entered from the staff banner
-      // (StaffEntryBanner) and left from the staff header (StaffModeHeader).
+      // (StaffEntryBanner) and left through the visible staff screen controls.
       // A re-hydration (home.tsx re-runs this on role change) keeps the choice
       // the staff member already made; losing staff access flips it off.
       isActive: isStaff ? get().isActive : false,

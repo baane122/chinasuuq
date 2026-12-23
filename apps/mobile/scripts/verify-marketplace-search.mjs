@@ -1,10 +1,29 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { createMarketClient } from "../src/lib/marketApi.ts";
+import { readFileSync, existsSync } from "node:fs";
+import { createMarketClient, MARKET_IDS, MARKET_NAMES, isMarket, marketplaceLabel } from "../src/lib/marketApi.ts";
 for (const path of ["../app/marketplace/[marketplace].tsx", "../app/(tabs)/markets.tsx", "../app/search/index.tsx",
   "../src/components/home/SearchStudio.tsx", "../src/components/home/SearchResults.tsx"]) {
   const code = readFileSync(new URL(path,import.meta.url),"utf8");
   assert.doesNotMatch(code,/\bWebView\b|react-native-webview|Linking\.openURL|window\.open\(/);
+}
+assert.deepEqual(MARKET_IDS, ["1688","alibaba","yiwugo","chinagoods"]);
+for (const id of MARKET_IDS) assert.ok(MARKET_NAMES[id] && isMarket(id));
+assert.equal(isMarket("taobao"),false);
+assert.equal(isMarket("dollarstore"),false);
+assert.equal(marketplaceLabel("taobao"),"Taobao"); // old records remain readable.
+for(const file of ["HeroBanner","MarketCard","ShopByCategory","SmartAddSheet"]) {
+  assert.ok(!existsSync(new URL("../src/components/home/"+file+".tsx",import.meta.url)), file+" is retired");
+}
+const shim=readFileSync(new URL("../app/marketplace/[marketplace].tsx",import.meta.url),"utf8");
+assert.doesNotMatch(shim,/import StaffMarketplaceBrowser/);
+assert.match(shim,/pathname: "\/search"/);
+const staff=readFileSync(new URL("../app/staff/browser/[marketplace].tsx",import.meta.url),"utf8");
+assert.match(staff,/if \(!user \|\| !isStaffRole\(user.role\)\) return <Redirect/);
+assert.match(staff,/<StaffMarketplaceBrowser/);
+for (const file of ["../src/components/home/MarketStrip.tsx","../src/components/product/PickDetail.tsx"]) {
+  const code=readFileSync(new URL(file,import.meta.url),"utf8");
+  assert.doesNotMatch(code,/pathname: "\/marketplace\//);
+  assert.match(code,/pathname: "\/search"/);
 }
 for (const value of ["", "https://user:pass@test.invalid", "https://test.invalid/a", "http://test.invalid", "https://test.invalid?secret=1"]) {
   assert.equal(createMarketClient(value).configured,false);

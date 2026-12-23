@@ -65,13 +65,19 @@ for (const store of ["yiwugo", "chinagoods", "dollarstore"]) {
   assert.equal(searchUrlFor(store, "coffee"), MARKETPLACE_REGISTRY[store].baseUrl);
 }
 const icons = new URL("../assets/icons/", import.meta.url);
-const catalog = readFileSync(new URL("../src/components/home/ShopByCategory.tsx", import.meta.url), "utf8");
-const categories = [...catalog.matchAll(/\{ id: "([^"]+)".*?q: "([^"]+)"/g)];
-assert.equal(categories.length, 12);
-for (const [,id,query] of categories) {
-  assert.ok(catalog.includes("assets/icons/" + id + ".webp"), id);
-  assert.equal(new URL(marketplaceEntry("1688", undefined, query)).searchParams.get("keywords"), query);
+const categoryArt = readFileSync(new URL("../src/components/home/categoryIllustration.ts", import.meta.url), "utf8");
+const categoryChips = readFileSync(new URL("../src/components/home/CategoryChips.tsx", import.meta.url), "utf8");
+const home = readFileSync(new URL("../app/(tabs)/home.tsx", import.meta.url), "utf8");
+const categoryAssets = [...categoryArt.matchAll(/require\("\.\.\/\.\.\/\.\.\/assets\/hargeisa\/([^"]+\.webp)"\)/g)];
+assert.ok(categoryAssets.length >= 12, "current category artwork is present");
+for (const [,file] of categoryAssets) {
+  const data=readFileSync(new URL("../assets/hargeisa/"+file, import.meta.url));
+  assert.equal(data.toString("ascii",8,12),"WEBP",file);
 }
+assert.match(categoryChips,/categoryIllustration/);
+assert.match(categoryChips,/categoryLabel/);
+assert.match(home,/categories=\{browse.categories\}/);
+assert.match(home,/pathname: "\/search", params: \{ marketplace: market \}/);
 const files = readdirSync(icons).filter(file => file.endsWith(".webp"));
 assert.ok(files.length >= 32);
 for (const file of files) {

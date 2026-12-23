@@ -9,7 +9,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { ArrowLeft, Cookie } from "lucide-react-native";
 import { COLORS, SPACING, RADIUS } from "@/lib/theme";
-import { MARKETPLACES } from "@/lib/marketplaces";
+import { STAFF_MARKETPLACES } from "@/lib/staffMarketplaceCatalog";
 import { StaffMarketplaceCard } from "@/components/staff/StaffMarketplaceCard";
 import { useI18n } from "@/lib/i18n";
 import { useAuthStore } from "@/store/auth";
@@ -25,7 +25,7 @@ export default function StaffMarketplacesScreen() {
 
   // Staff gate (product decision 2026-10-03: marketplace credentials/session
   // controls are staff-only). Mirrors the profiles.role check in
-  // app/marketplace/[marketplace].tsx — the auth store role is the fast path,
+  // app/staff/browser/[marketplace].tsx — the auth store role is the fast path,
   // the profiles query is the authority.
   const [roleChecked, setRoleChecked] = useState(false);
   const [isStaff, setIsStaff] = useState(false);
@@ -199,7 +199,7 @@ export default function StaffMarketplacesScreen() {
 
       {/* Marketplace List */}
       <ScrollView style={styles.scroll}>
-        {MARKETPLACES.map((mp: any) => (
+        {STAFF_MARKETPLACES.map((mp) => (
           <StaffMarketplaceCard key={mp.id} marketplace={mp} />
         ))}
 

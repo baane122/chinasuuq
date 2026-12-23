@@ -314,7 +314,7 @@ export default function ImportStudio({
       open={open}
       onClose={onClose}
       title="Import from marketplace"
-      subtitle="Paste 1688 / Taobao / Tmall / YiwuGo / ChinaGoods product links"
+      subtitle="Read supported listing links, including existing Taobao / Tmall sources"
       width="max-w-3xl"
       footer={
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -353,8 +353,8 @@ export default function ImportStudio({
             Marketplace links
           </div>
           <p className="mt-1 text-xs text-dark-900/55 dark:text-neutral-400">
-            One link per line. Each is read with the marketplace session synced in Mission Control → Marketplaces, then
-            translated, categorised and written as a draft for you to review.
+            One link per line. The listing reader uses an existing staff-synced session when available or reads anonymously.
+            If the page is unavailable, paste its listing text. Review and save the resulting draft; this is not live unified marketplace search.
           </p>
           <label htmlFor="import-links" className="sr-only">
             Marketplace product links

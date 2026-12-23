@@ -65,7 +65,7 @@ import { useFx } from "@/lib/exchange";
 import { BrowserMenu, type BrowserMenuKind } from "@/components/marketplace/BrowserMenu";
 import { WebStore } from "@/components/marketplace/WebStore";
 import { usePrefersReduceMotion } from "@/lib/useReduceMotion";
-import { getMarketplace, addRecentlyVisited, type MarketplaceId } from "@/lib/marketplaces";
+import { getStaffMarketplace, type MarketplaceId } from "@/lib/staffMarketplaceCatalog";
 import { detectProductLink } from "@/lib/productLink";
 import { marketplaceBySlug, marketplaceEntry, registryFor } from "@/config/marketplaceRegistry";
 import { getMarketplaceProducts } from "@/db";
@@ -102,13 +102,13 @@ const BLOCKED_APP_SCHEMES = new Set([
 const NON_HTTP_SCHEMES = /^(intent|itms|itms-apps|market|fb|messenger|tg|mailto|tel):/i;
 
 // ---- Cookie domain families (staff session sync) ----
-// Derived from the MARKETPLACES home URLs above: the registrable domain is
+// Derived from the staff-marketplace home URLs: the registrable domain is
 // the family we keep cookies for (e.g. m.1688.com → 1688.com). Probe URLs
 // are what we hand to the native cookie store — iOS/Android return the
 // cookies that WOULD be sent to that URL (including httpOnly ones like
 // 1688's `cookie2`, which document.cookie can never see).
 function marketplaceCookieFamily(id: string): string {
-  const home = getMarketplace(id).homeUrl;
+  const home = getStaffMarketplace(id).homeUrl;
   const host = home.replace(/^https?:\/\//, "").split(/[/?#]/)[0];
   const labels = host.split(".");
   return labels.slice(-2).join(".");
@@ -116,7 +116,7 @@ function marketplaceCookieFamily(id: string): string {
 
 function marketplaceCookieProbes(id: string): string[] {
   const family = marketplaceCookieFamily(id);
-  const home = getMarketplace(id).homeUrl;
+  const home = getStaffMarketplace(id).homeUrl;
   const homeOrigin = home.replace(/^((?:https?:)?\/\/[^/?#]+).*$/, "$1");
   const probes = new Set<string>([
     homeOrigin,
@@ -164,8 +164,7 @@ const RESTORE_SCRIPT =
 export default function MarketplaceBrowser() {
   const params = useLocalSearchParams<{ marketplace: string; q?: string; link?: string }>();
   const store = marketplaceBySlug(params.marketplace);
-  useEffect(() => { if (store) void addRecentlyVisited(store.slug); }, [store]);
-  if (!store) return <Redirect href="/(tabs)/markets" />;
+  if (!store) return <Redirect href="/staff/marketplaces" />;
   const entry = marketplaceEntry(store.slug, typeof params.link === "string" ? params.link : undefined,
     typeof params.q === "string" ? params.q : undefined);
   if (Platform.OS === "web") return <WebStore id={store.slug} url={entry} />;
@@ -181,7 +180,7 @@ function NativeStore({ marketplace, initialUrl }: { marketplace: MarketplaceId; 
   const cartCount = useCartStore((s) => s.items.length);
   const tt = (en: string, so: string) => (locale === "en" ? en : so);
 
-  const meta = getMarketplace(marketplace);
+  const meta = getStaffMarketplace(marketplace);
   // Currency the store actually prints. Only the 1$ Dollar Store uses dollars;
   // the registry is the single answer for that, and it decides whether a
   // captured price has to be converted to yuan before it enters the app.
