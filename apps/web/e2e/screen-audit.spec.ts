@@ -40,6 +40,21 @@ test("each web screen renders and links to exported pages and assets on a phone"
     return route.fulfill({ json, headers: { "content-range": "*/0", "access-control-expose-headers": "content-range" } });
   });
 
+  // The authenticated Vercel function is outside the Next static export.
+  // Verify the real request shape and let the dashboard render a zero-provider state.
+  expect(statSync("../../api/admin/marketplace-usage.ts").isFile()).toBe(true);
+  let usageReads = 0;
+  await page.route("https://export.invalid/api/admin/marketplace-usage", route => {
+    const request = route.request();
+    expect(request.method()).toBe("POST");
+    expect(request.postDataJSON()).toEqual({action: "read"});
+    expect(request.headers().authorization).toBe("Bearer offline");
+    usageReads++;
+    return route.fulfill({json: {
+      budgets: [], availability: [], sifalo: {sandbox: false, walletSandbox: false},
+    }});
+  });
+
   const failures = new Set<string>();
   const links = new Map<string, string>();
   const targets = new Set<string>();
@@ -123,5 +138,6 @@ test("each web screen renders and links to exported pages and assets on a phone"
     }
   }
   console.log("Checked", routes.length, "screens and", links.size, "distinct local links on the static export.");
+  expect(usageReads).toBeGreaterThan(0);
   expect([...failures]).toEqual([]);
 });

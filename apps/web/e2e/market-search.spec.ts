@@ -108,7 +108,7 @@ test("authorized managers can review balances and confirm a stop for exactly one
 test("a partial stop response never confirms success or retains stale balances", async ({ page }) => {
   await setup(page, "super_admin", body => ({ json: body.action === "read" ? usage() : { ...usage(), budgets: [] } }));
   await page.goto("/admin/settings/?tab=marketplaces");
-  await expect(page.getByRole("link", { name: "Open unified search" })).toHaveAttribute("href", "/admin/market-search/");
+  await expect(page).toHaveURL(/\/admin\/market-search\/$/);
   await page.getByRole("button", { name: "Stop API.SH" }).click();
   await page.getByRole("button", { name: "Confirm stop" }).click();
   await expect(page.getByRole("alert").filter({ hasText: "Couldn’t confirm the stop" })).toBeVisible();
@@ -128,3 +128,14 @@ for (const role of ["staff", "failed"] as const) {
     expect(actions).toEqual([]);
   });
 }
+
+test("old staff bookmarks open Staff & Roles and settings no longer duplicates the editors", async ({page}) => {
+  await setup(page, "super_admin", () => ({ json: usage() }));
+  await page.goto("/admin/settings/");
+  const tabs = page.getByRole("group", { name: "Settings sections" });
+  await expect(tabs).toBeVisible();
+  await expect(tabs.getByRole("button", {name: /Staff|Marketplaces/})).toHaveCount(0);
+  await page.goto("/admin/settings/?tab=staff");
+  await expect(page).toHaveURL(/\/admin\/staff\/$/);
+  await expect(page.getByRole("heading", {name: "Staff & Roles", exact: true})).toBeVisible();
+});
