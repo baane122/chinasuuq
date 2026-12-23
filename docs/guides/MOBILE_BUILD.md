@@ -1,4 +1,4 @@
-# ChinaSuuq Mobile - Build Instructions
+# ChinaSuuq Unified Market 1.0.0 build instructions
 
 This document provides instructions for building and submitting the ChinaSuuq mobile app using Expo/EAS (Expo Application Services).
 
@@ -16,7 +16,7 @@ This document provides instructions for building and submitting the ChinaSuuq mo
 
 ```bash
 cd apps/mobile
-eas build --platform android --profile production
+eas build --platform android --profile preview
 ```
 
 The APK will be available for download from the EAS build output.
@@ -28,7 +28,7 @@ cd apps/mobile
 eas build --platform android --profile production --clear-cache
 ```
 
-The AAB (Android App Bundle) will be uploaded to the Google Play Console.
+This creates an Android App Bundle. Store submission is a separate step.
 
 ## iOS Build
 
@@ -80,13 +80,14 @@ Required credentials:
 
 ## Build Profiles
 
-The project uses three EAS build profiles defined in `eas.json`:
+The project uses four EAS build profiles defined in `eas.json`:
 
 | Profile | Description | Use Case |
 |---------|-------------|----------|
 | `development` | Development client | Local testing, CI debugging |
 | `preview` | Internal distribution | Beta testing, internal review |
-| `production` | Store submission | Production builds for app stores |
+| `production` | Store distribution | Android AAB or signed iOS archive |
+| `ios-simulator` | Standalone iOS simulator app | Testing on macOS |
 
 ## Environment Variables
 
@@ -128,8 +129,8 @@ eas build:view --platform android --latest
 eas build:view --platform ios --latest
 ```
 
-## Version Management
+## Version management
 
-- Update version in both `apps/mobile/package.json` and `apps/mobile/app.json`
-- Version must match between both files
-- EAS auto-increments build numbers for production builds
+Keep the public version at **1.0.0** for Unified Market. Check `apps/mobile/app.json`, `apps/mobile/package.json` and the two root version entries in `apps/mobile/package-lock.json`.
+
+EAS increments the Android preview build number so existing customers can update in place. Verify the certificate is unchanged and the new version code is higher than the one in `apps/mobile/apk-manifest.json`. The internal runtime `1.0.0-unified` isolates native updates from earlier builds. The app displays **1.0.0**.

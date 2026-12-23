@@ -2,7 +2,7 @@
   "expo": {
     "name": "ChinaSuuq",
     "slug": "chinasuuq-mobile",
-    "version": "1.1.0",
+    "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "userInterfaceStyle": "light",
@@ -42,7 +42,7 @@
         "backgroundColor": "#FFFCF8"
       },
       "package": "com.chinasuuq.app",
-      "versionCode": 5
+      "versionCode": 6
     },
     "web": {
       "favicon": "./assets/images/favicon.png"
@@ -52,9 +52,7 @@
         "projectId": "a8484922-0c4f-4f79-b4be-f93fe1dd5747"
       }
     },
-    "runtimeVersion": {
-      "policy": "appVersion"
-    },
+    "runtimeVersion": "1.0.0-unified",
     "updates": {
       "fallbackToCacheTimeout": 0,
       "checkAutomatically": "ON_ERROR_RECOVERY",

@@ -71,7 +71,7 @@ export function priceCurrentBasket(lines: readonly PricedLine[], feeRate: number
   return { kind: "ready", goods, units, fee, percent: Number((feeRate * 100).toFixed(2)), total: goods + fee };
 }
 
-// Release 1.1 uses the existing fee policy and signed-in mobile order endpoint.
+// Unified Market 1.0.0 uses the existing fee policy and signed-in mobile order endpoint.
 export const reviewedCheckout = false;
 
 /** Recheck the exact USD summary before accepting a draft or replaying it.

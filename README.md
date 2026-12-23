@@ -1,13 +1,13 @@
 # ChinaSuuq
 
-**China-to-Somalia e-commerce marketplace.** · **v1.0.0**
+**Unified Market 1.0.0** · China-to-Somalia e-commerce marketplace
 
 > **Documentation**: [`docs/README.md`](docs/README.md) is the index. [`doc.md`](doc.md) is the
 > authoritative reference (architecture, schema + RLS, edge functions, security model, deployment).
 > Most recent audit: [`docs/audits/CURRENT_AUDIT_2026-10-30.md`](docs/audits/CURRENT_AUDIT_2026-10-30.md)
 > and the 2026-10-31 sessions/roles round recorded in [`doc.md`](doc.md) §12.
 
-Browse products from four Chinese marketplaces (1688, Taobao, YiwuGo, ChinaGoods) plus the 1$ Dollar Store, get quotes, and ship by air or sea freight to Somali cities. This repository contains the public web experience, a full admin operations console, and the mobile app, all backed by one Supabase project.
+Unified Market brings 1688, Alibaba.com, YiwuGo and ChinaGoods into one search. Customers can browse the ChinaSuuq catalogue, request quotes and arrange air or sea freight to Somali cities. This repository contains the public web experience, a full admin operations console, and the mobile app, all backed by one Supabase project.
 
 ## Repository map
 
@@ -86,7 +86,7 @@ The mobile APK is a static asset of the web app:
 1. Build with EAS (`eas build -p android --profile preview`, account `baaaane24`, project `@baaaane24/chinasuuq-mobile`). The `preview` profile is arm-only (`ORG_GRADLE_PROJECT_reactNativeArchitectures`), which is what keeps the artifact at ~75 MB and inside GitHub's 100 MB per-file push limit.
 2. Download the APK from the finished build's `artifacts.buildUrl` and replace `apps/web/public/app/chinasuuq.apk`.
 3. Verify the file is a complete archive — `unzip -l apps/web/public/app/chinasuuq.apk | tail -1` should report ~1,300 entries. A truncated download looks like a valid file by size and header but Android rejects it; that is how an un-installable APK shipped once (doc.md §9).
-4. Bump `expo.version` in `apps/mobile/app.json` for the human-visible version; `cli.appVersionSource: "remote"` means EAS owns the real `versionCode`.
+4. Keep the public version at **1.0.0**. Check that the APK uses the existing signing certificate and a higher EAS `versionCode` than the published APK. From `apps/web`, run `npm run apk:stamp -- --build <easBuildId>` and `npm run verify:apk`.
 5. Commit; the next Vercel deploy serves it at `https://chinasuuq.com/app/chinasuuq.apk`.
 
 CI fails the web build if `out/app/chinasuuq.apk` is missing, if the landing page stops referencing `app/chinasuuq.apk`, or if the APK has no central directory (fewer than 500 entries).

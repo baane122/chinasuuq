@@ -1,4 +1,4 @@
-# ChinaSuuq Mobile
+# ChinaSuuq Mobile · Unified Market 1.0.0
 
 ChinaSuuq Mobile is a React Native/Expo application for the ChinaSuuq logistics platform, enabling users to track shipments, get quotes, and manage orders on the go.
 
@@ -72,8 +72,8 @@ Photo and link requests stay on the device until the customer chooses a handoff.
 The app searches the ChinaSuuq catalogue locally when the provider service is unavailable.
 
 - Set `EXPO_PUBLIC_MARKETPLACE_ORIGIN` only to the HTTPS origin of the deployed marketplace service. Omit it for catalogue and draft mode. Provider credentials stay on the service.
-- Release 1.1 uses the existing server-configured fee and `submit_mobile_order`. The proposed tiered pricing and v2 database migration remain on the experimental branch.
-- Image picking, printing and sharing use native modules. Ship a new signed native build before distributing updates that use them. The repository APK manifest identifies the previous signed release until the next build is signed and stamped.
+- Unified Market 1.0.0 uses the existing server-configured fee and `submit_mobile_order`. The proposed tiered pricing and v2 database migration remain on the experimental branch.
+- The public version stays at **1.0.0** on Android and iOS. EAS increments the internal Android build number for every preview APK. The internal runtime `1.0.0-unified` keeps updates that use image picking, printing and sharing separate from earlier installations. Check `apk-manifest.json` for the signed APK currently offered on the website.
 
 ## Available Scripts
 

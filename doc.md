@@ -1,7 +1,7 @@
 # ChinaSuuq — Platform Documentation
 
-> **Version**: 1.0.0 (monorepo, web, mobile, shared) · EAS Android `versionCode` **4** · iOS `buildNumber` also EAS-remote (`app.json` carries neither, by `appVersionSource: "remote"`)
-> **APK shipped**: 2026-11-01 — EAS build `1313818d`, commit `2f73ca8`, 66,726,621 bytes, 1288 entries
+> **ChinaSuuq Unified Market 1.0.0** · Web, Android, iOS and shared packages
+> The [signed APK manifest](apps/mobile/apk-manifest.json) records the published build number, EAS build ID, source commit, size and checksum.
 > **Live**: https://chinasuuq.com · **Admin**: https://chinasuuq.com/admin · **APK**: https://chinasuuq.com/app/chinasuuq.apk
 > **Supabase project**: `athkmrvsaijwgsyvwrbp` (`athkmrvsaijwgsyvwrbp.supabase.co`)
 > This document describes the codebase as it is. For the short version see the root `README.md`.
@@ -498,7 +498,7 @@ succeed, mobile verify suite 146/146.
 
 - **Stack**: Expo SDK 58 (~58.0.21), React Native 0.88.1, React 19.3.0, Expo Router (~58.0.28), zustand 5, zod, `lucide-react-native`, `react-native-webview` 14.0.1 (in-app marketplace browsing), Reanimated 4.7.1 + worklets 0.13.0, AsyncStorage 2.2. TypeScript ~6.0.3 (web uses ^5 — known drift).
 - **Config**: `app.json` (version, `android.versionCode`, package `com.chinasuuq.app`, EAS project `a8484922-0c4f-4f79-b4be-f93fe1dd5747`, owner `baaaane24`) merged by `app.config.js`, which reads `EXPO_PUBLIC_SUPABASE_URL` / `EXPO_PUBLIC_SUPABASE_ANON_KEY` with baked defaults into `extra`.
-- **Routes** (`app/`): `(auth)/` login/signup, `(tabs)/` home, markets, orders, account (cart badge); `product/[id]`, `marketplace/[marketplace]` (WebView + shared-account RPC), `cart/`, `orders/`, `profile/` (addresses, payment methods, wishlist, legal pages …), `settings/`, `notifications/`, `support/`, `search/`, `onboarding`, `+not-found`.
+- **Navigation** uses five customer tabs. Home, Categories, Basket, Orders and Account are available in English and Somali. Existing marketplace links open the native search screen. The `markets` route stays available for links outside the tab bar.
 - **Local-first repository** (`src/db/index.ts`): every screen read/write goes through it — tries Supabase first (orders, products, sourcing captures, profile, addresses, payments, favorites, support tickets, notifications), transparently falls back to AsyncStorage when the backend is unreachable (`isBackendOnline()` health check with 60 s cache), and writes through to Supabase when it returns.
 - **Sessions & boundaries (2026-10-31)**: the auth store claims the device after any sign-in
   (password, signup, emailed link), re-asserts it on resume (debounced to 1/min), and signs out with
@@ -517,33 +517,24 @@ succeed, mobile verify suite 146/146.
 - **Status mapping** (`src/lib/supabase-adapter.ts`): bidirectional map between the mobile pipeline (`pending, confirmed, purchasing, purchased, in_transit_china, warehouse, inspection, consolidated, shipped, in_transit, arrived_somalia, customs, ready_for_pickup, out_for_delivery, delivered, cancelled`) and DB statuses (`in_warehouse`, `inspection_passed`, `customs_hold`, `out_for_delivery`, `sourcing`, `quoted`, `awaiting_payment`, …). The admin `supabase-data.ts` mirrors the same mappers.
 - **i18n**: `src/i18n/en.json` + `so.json` via `src/lib/i18n.tsx` context. UI chrome is translated from the bundled dictionaries; catalog text is not machine-translated yet — `src/api/translate.ts` is a complete client for the `ai-translate` function (batch ≤ 40 texts, LRU + AsyncStorage cache, fails open to the source string) but no screen imports it.
 - **No realtime**: the app polls or reads once per focus and falls back to AsyncStorage; the change stream in §6 is consumed by the admin console only.
-- **Marketplace browsing**: WebView flow; shared marketplace accounts come from the `get_shared_marketplace_account` RPC (returns only active `is_shared = true` accounts).
+- **Marketplace search** supports 1688, Alibaba.com, YiwuGo and ChinaGoods. Customers can search the local catalogue when no marketplace service is configured. Only authorized staff can open the managed marketplace browser.
 - **EAS build profiles** (`eas.json`): `development` (Android APK + iOS **Simulator** artifact), `preview` (arm-only Android APK; iOS device profile that cannot currently be signed), `production` (AAB / App Store). EAS workflow YAMLs live in `apps/mobile/.eas/workflows/` (`build-dev.yml`, `production.yml`) — these are EAS workflows, not GitHub Actions. See the iOS subsection below for why no iPhone build has ever shipped.
 - **`apps/mobile/.easignore`** keeps `node_modules`, `dist`, `ios`, `android`, `web-build`, `.expo` and `.vercel` out of the EAS upload (EAS installs dependencies and prebuilds on its own servers); `package-lock.json` is deliberately kept for reproducible installs. `apps/mobile/ios/` exists locally as `expo prebuild` output and is intentionally untracked.
 - **Scripts**: `npm run android` / `ios` in `apps/mobile` use `expo run:android` / `expo run:ios` (local native build), not `expo start`.
 
 ### APK release process
 
-`eas.json` sets `cli.appVersionSource: "remote"`, so **EAS assigns the Android `versionCode`**
-on its own — `expo.android.versionCode` in `app.json` is ignored for the build (EAS prints
-"android.versionCode field in app config is ignored when version source is set to remote") and
-only survives as a value inside the `expo-constants` manifest. Bump `expo.version` for the
-human-visible version and let the remote counter handle install-over upgrades.
-
-`app.json` currently declares `android.versionCode: 1` and **no** `ios.buildNumber`; the values that
-actually ship are EAS's remote counter (Android `4` on build `1313818d`, 2026-11-01) and whatever EAS
-holds for iOS. Setting the local numbers is still worth doing before any non-EAS Gradle/Xcode build,
-because that path does not consult the remote counter — but they are not the source of truth while
-`appVersionSource: "remote"` is set, so do not read them as the shipped version.
+Keep the public version at **1.0.0** in the Expo config, mobile package and both root entries of its lockfile.
+EAS manages the internal Android and iOS build numbers. The Android preview profile increments
+`versionCode` for each APK. The internal update runtime `1.0.0-unified` separates the new native
+modules from older installations that also display 1.0.0.
 
 1. `npx eas-cli build --platform android --profile preview` (add `--no-wait` to get the build id back immediately, then poll with `eas-cli build:list --platform android --limit 1 --json`). `preview` is `distribution: internal` with `android.buildType: "apk"`, so the artifact is a directly installable APK, not an AAB.
 2. Credentials come from the Expo server (keystore `Build Credentials aIUFZopWVH`), not from a local keystore — the build works from any machine logged in as `baaaane24`.
 3. Download the APK: eas-cli 24.x returns the artifact under `artifacts.buildUrl` (and the duplicate `artifacts.applicationArchiveUrl`), not `artifacts.buildUrls.apk`; `npx eas-cli build:list --platform android --limit 1 --json` gives it once the status is `FINISHED`. `--output` only works for local builds, so fetch the URL with a plain HTTP GET.
-4. Copy it over `public/app/chinasuuq.apk`, then **stamp the provenance** — `npm run apk:stamp -- --build <easBuildId>` from `apps/web`. This writes `apps/mobile/apk-manifest.json` and refuses to record a build that is not `FINISHED`, an archive with no central directory, or fewer than 500 entries. For a non-mobile change that genuinely cannot affect the bundle, `npm run apk:stamp -- --reason "docs only"` re-stamps in place.
-5. `npm run verify:apk` must pass before the commit: it holds the binary to that manifest on sha256, bundle-source digest and `expo.version`. Skipping the stamp is the failure this guard exists to catch — it is what let a five-week-old APK ship.
-4. Replace `apps/web/public/app/chinasuuq.apk` with the downloaded file and check the size changed.
-5. **Validate the artifact before committing.** An APK is a zip: it must end with an end-of-central-directory record. `python3 -c "import zipfile,sys; z=zipfile.ZipFile(sys.argv[1]); print(len(z.namelist()))" apps/web/public/app/chinasuuq.apk` prints the entry count, or `unzip -l` lists it. A truncated download passes `file(1)` (`PK\x03\x04` header), has a plausible size, and is still un-installable — Android refuses it with "package appears to be invalid".
-6. Commit and push; Vercel serves it at `https://chinasuuq.com/app/chinasuuq.apk` (with `Content-Disposition: attachment`, set in root `vercel.json`). CI verifies the file ships in the static export and that the landing page still links it, and the push is also the production web deploy.
+4. Confirm the new APK has package `com.chinasuuq.app`, version name `1.0.0`, a higher version code than the previous download, the same signing certificate and both ARM architectures. Verify the complete archive with `unzip -t`.
+5. Replace `apps/web/public/app/chinasuuq.apk`. From `apps/web`, run `npm run apk:stamp -- --build <easBuildId>` and `npm run verify:apk`.
+6. Publish the verified APK and manifest together. Check the versioned download on [chinasuuq.com](https://chinasuuq.com) against the manifest checksum.
 
 **Incident (2026-09-27/29).** The APK committed in `a2fa662` and served by chinasuuq.com since then was a partial file: 15,359,883 bytes containing **8 local file headers, zero central-directory headers and no EOCD** — a corrupt archive Android cannot install ("package appears to be invalid"). It passed CI because the workflow only asserts `out/app/chinasuuq.apk` exists, and it survived because `file`-style checks and byte counts both look plausible for a truncated download. Step 5 is the guard; a complete artifact for this app has ~1,300 entries.
 
