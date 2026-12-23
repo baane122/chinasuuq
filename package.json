@@ -16,6 +16,7 @@
     "verify:roles": "node --experimental-strip-types scripts/verify-role-vocabulary.mjs"
   },
   "devDependencies": {
+    "@types/node": "^20.19.43",
     "turbo": "^2.0.0"
   },
   "version": "1.0.0"
