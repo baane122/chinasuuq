@@ -193,7 +193,7 @@ function FillRing({
           }% ${shareOf(used, fill.target) * 100}%, rgba(120,113,108,0.14) ${shareOf(used, fill.target) * 100}% 100%)`,
         }}
         role="img"
-        aria-label={`${used} of ${fill.target} home slots filled`}
+        aria-label={`${used} of ${fill.target} scenario slots filled`}
       >
         <div className="flex h-[74px] w-[74px] flex-col items-center justify-center rounded-full bg-white dark:bg-dark-900">
           <span className="text-lg font-bold leading-none text-dark-900 dark:text-neutral-100">{pct}%</span>
@@ -211,7 +211,7 @@ function FillRing({
         </p>
         <p className="flex items-center justify-between gap-2">
           <span className="flex items-center gap-1.5 text-dark-900/60 dark:text-neutral-400">
-            <span className="h-2 w-2 rounded-full bg-sky-500" /> Organic
+            <span className="h-2 w-2 rounded-full bg-sky-500" /> Automatic
           </span>
           <span className="font-semibold tabular-nums text-dark-900 dark:text-neutral-100">
             {capped ? "≥" : ""}
@@ -231,14 +231,14 @@ function FillRing({
         </p>
         {fill.short > 0 && (
           <p className="text-[10px] leading-relaxed text-dark-900/45 dark:text-neutral-500">
-            The home shelf shows {SHELF_TARGET} cards; {fill.short} will render nothing until more is pinned or
+            This analytical scenario targets {SHELF_TARGET} cards; {fill.short} remain unfilled until more is pinned or
             more activity is recorded.
           </p>
         )}
         {capped && (
           <p className="text-[10px] leading-relaxed text-dark-900/45 dark:text-neutral-500">
-            The feed was read with a {SHELF_TARGET}-card preview limit, so the organic count is a floor — raise
-            the limit on Publish preview to measure it exactly.
+            The scenario uses a {SHELF_TARGET}-card model limit, so the automatic-fill count is a floor — raise
+            the limit on Scenario lab to measure it exactly.
           </p>
         )}
       </div>
@@ -460,8 +460,8 @@ export default function TrendingInsights({
     <div className="grid gap-4 lg:grid-cols-3">
       {/* ─── 1. Fill ─────────────────────────────────────────────── */}
       <SectionCard
-        title="Shelf fill"
-        subtitle={`${SHELF_TARGET} cards is what the home section shows. Pins fill first, then the behaviour ranking.`}
+        title="Scenario fill"
+        subtitle={`${SHELF_TARGET}-card analytics model, not the 20-card mobile feed.`}
         className="lg:col-span-1"
       >
         <div className="space-y-4">

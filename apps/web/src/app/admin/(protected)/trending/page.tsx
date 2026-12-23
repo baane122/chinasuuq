@@ -115,7 +115,7 @@ type Tab = "mobile" | "shelf" | "behaviour" | "insights" | "ledger" | "preview";
 
 /** Module scope keeps `useUrlFilters` from re-parsing on every render. */
 const FILTER_DEFAULTS: Record<string, string> = {
-  tab: "shelf",
+  tab: "mobile",
   window: "7",
   limit: "12",
   lang: "en",
@@ -125,12 +125,12 @@ const FILTER_DEFAULTS: Record<string, string> = {
 const HOME_LIMIT = 12;
 
 const TABS: { value: Tab; label: string; icon: typeof Pin; hint: string }[] = [
-  { value: "shelf", label: "Shelf", icon: Pin, hint: "The ordered staff-picked list customers see first" },
-  { value: "mobile", label: "Pinned products", icon: Smartphone, hint: "Preview and manage the Home row in the app" },
+  { value: "shelf", label: "Pick order", icon: Pin, hint: "The ordered staff-picked list customers see first" },
+  { value: "mobile", label: "Mobile Home", icon: Smartphone, hint: "Preview and manage the Home row in the app" },
   { value: "behaviour", label: "Behaviour", icon: Flame, hint: "The live ranking over product_events" },
   { value: "insights", label: "Insights", icon: TrendingUp, hint: "Fill, demand mix and momentum, from the same rows" },
   { value: "ledger", label: "Event ledger", icon: ListChecks, hint: "Raw recorded customer actions" },
-  { value: "preview", label: "Publish preview", icon: Eye, hint: "What the stored pins would render as a shelf" },
+  { value: "preview", label: "Scenario lab", icon: Eye, hint: "A separate analytical feed simulation, not the mobile Home" },
 ];
 
 function clampDays(raw: string): number {
@@ -152,8 +152,8 @@ function homeLabel(item: TrendingItem): string {
     return market && market !== "unknown" ? `Best seller on ${market}` : "Best seller";
   }
   return typeof item.eventCount === "number" && item.eventCount > 0
-    ? `Trending · ${formatNumber(item.eventCount)} view${item.eventCount === 1 ? "" : "s"}`
-    : "Trending by views";
+    ? `Activity · ${formatNumber(item.eventCount)} recorded event${item.eventCount === 1 ? "" : "s"}`
+    : "Ranked by recorded activity";
 }
 
 export default function AdminTrendingPage() {
@@ -186,7 +186,7 @@ function TrendingScreen() {
   const feedRequest = useRef(0);
   const { values, set } = useUrlFilters(FILTER_DEFAULTS);
 
-  const tab = (TABS.some((t) => t.value === values.tab) ? values.tab : "shelf") as Tab;
+  const tab = (TABS.some((t) => t.value === values.tab) ? values.tab : "mobile") as Tab;
   const mobile = tab === "mobile";
   const days = clampDays(values.window);
   const limit = clampLimit(values.limit);
@@ -238,7 +238,7 @@ function TrendingScreen() {
     setPins(found);
     setPinsError(
       probe?.error && found.length === 0
-        ? `The shelf could not be read (${probe.error.message}). This is a failed read, not an empty shelf — check your connection and retry.`
+        ? `Staff picks could not be read (${probe.error.message}). This is a failed read, not an empty pick list — check your connection and retry.`
         : null
     );
     setPinsLoading(false);
@@ -321,7 +321,7 @@ function TrendingScreen() {
 
   const handlePin = useCallback(
     async (product: CatalogProduct) => {
-      if (mobile && pinnedRank.size >= MOBILE_SLOTS) {
+      if (pinnedRank.size >= MOBILE_SLOTS) {
         toast.info("Home is full. Unpin a product or rearrange the shelf.");
         return false;
       }
@@ -340,7 +340,7 @@ function TrendingScreen() {
       void loadFeed();
       return true;
     },
-    [pins.length, pinnedBy, locale, loadPins, loadFeed, toast, canEdit, pinnedRank, mobile]
+    [pins.length, pinnedBy, locale, loadPins, loadFeed, toast, canEdit, pinnedRank]
   );
 
   /**
@@ -353,7 +353,7 @@ function TrendingScreen() {
   const handlePinById = useCallback(
     async (productId: string): Promise<boolean> => {
       if (pinnedRank.has(productId)) {
-        toast.info("That product is already on the shelf — reorder it on the Shelf tab");
+        toast.info("That product is already on the shelf — reorder it in Pick order");
         return false;
       }
       const res = await fetchProductById(productId, locale);
@@ -439,12 +439,12 @@ function TrendingScreen() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Trending"
-        subtitle={mobile ? "Manage the products customers see on Home and in Browse." : "Arrange staff picks and compare them with customer activity."}
+        title="Trending & discovery"
+        subtitle={mobile ? "Curate the products customers discover in the unified app." : "Arrange staff picks and compare them with customer activity."}
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <button
-              disabled={!canEdit || pinsLoading || !!pinsError || (mobile && pins.length >= MOBILE_SLOTS)}
+              disabled={!canEdit || pinsLoading || !!pinsError || pins.length >= MOBILE_SLOTS}
               onClick={() => {
                 setPickerOpen(true);
                 if (tab !== "shelf" && !mobile) set("tab", "shelf");
@@ -465,17 +465,38 @@ function TrendingScreen() {
               Refresh
             </button>
             <a
-              href="/"
-              target="_blank"
-              rel="noopener noreferrer"
+              href="/admin/mobile/"
               className="admin-btn-ghost h-9 px-3 text-xs"
-              title="Open the website in a new tab"
+              title="Manage the mobile home banners"
             >
-              <ExternalLink className="h-4 w-4" /> View website
+              <ExternalLink className="h-4 w-4" /> Mobile home settings
             </a>
           </div>
         }
       />
+
+      <div className="relative overflow-hidden rounded-2xl border border-orange-200/80 bg-gradient-to-br from-orange-50 via-white to-amber-50 p-4 sm:p-6 text-slate-900 shadow-sm">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="min-w-0 max-w-2xl">
+            <p className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-[.16em] text-orange-800"><Smartphone size={15} /> Unified discovery · App Home</p>
+            <h2 className="mt-2 text-xl font-bold tracking-tight sm:text-2xl">Choose what customers discover first</h2>
+            <p className="mt-1 text-sm leading-relaxed text-slate-600">Up to 20 cards: staff picks first, customer activity next, then source-market sales. Saved choices apply to the app on refresh, not the landing page. Search results remain independent.</p>
+          </div>
+          <Link href="/admin/products/?collection=somalia" className="inline-flex shrink-0 items-center gap-2 rounded-xl border border-orange-200 bg-white px-3 py-2 text-sm font-semibold text-orange-900 hover:bg-orange-50"><PicksSwatches /> Explore Somalia picks</Link>
+        </div>
+        <div className="mt-4 grid gap-2 sm:grid-cols-3">
+          {[
+            ["01", "Staff picks", pinsLoading || pinsError ? "Loading / unavailable" : `${pins.length} saved · ${Math.max(0, MOBILE_SLOTS - pins.length)} slots available`],
+            ["02", "Customer demand", "Seven-day recorded activity"],
+            ["03", "Marketplace fallback", "Source sales, not ChinaSuuq orders"],
+          ].map(([number, title, detail]) => (
+            <div key={number} className="flex items-center gap-3 rounded-xl border border-orange-100 bg-white/80 p-3">
+              <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-orange-100 text-xs font-black text-orange-900">{number}</span>
+              <div className="min-w-0"><p className="text-xs font-semibold text-slate-900">{title}</p><p className="text-[11px] leading-relaxed text-slate-600">{detail}</p></div>
+            </div>
+          ))}
+        </div>
+      </div>
 
       {permissions.checksFailed && (
         <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-warning/30 bg-warning/5 px-4 py-2 text-sm">
@@ -503,14 +524,14 @@ function TrendingScreen() {
       {/* ─── KPI strip ────────────────────────────────────────────── */}
       {!mobile && <PageGrid className="grid-cols-2 lg:grid-cols-4">
         <StatCard
-          label="Pins on the shelf"
+          label="Saved staff picks"
           value={pinsError || pinsLoading ? "—" : pins.length}
           icon={Pin}
           tone={pins.length > 0 ? "brand" : "warning"}
           delay={0}
         />
         <StatCard
-          label="Staff picks / auto-filled"
+          label="Scenario: picks / auto-fill"
           value={shareLabel}
           icon={Info}
           tone="info"
@@ -586,12 +607,10 @@ function TrendingScreen() {
 
       {tab === "shelf" && (
         <SectionCard
-          title="Staff picks"
-          subtitle="Move cards to set their order. Save when the sequence looks right."
+          title="Staff pick order"
+          subtitle="Move cards to set the app’s saved pin order. Save when the sequence looks right; refresh Home afterwards."
           actions={
-            <Link href="/admin/products/?collection=somalia" className="admin-btn-outline text-xs">
-              <PicksSwatches /> Explore Somalia picks
-            </Link>
+            <button onClick={() => set("tab", "mobile")} className="admin-btn-outline text-xs"><Smartphone size={15} /> Mobile preview</button>
           }
         >
           <TrendingShelf
@@ -638,7 +657,7 @@ function TrendingScreen() {
       {/* ─── INSIGHTS ─────────────────────────────────────────────── */}
       {tab === "insights" && (
         <SectionCard
-          title="Shelf health and demand"
+          title="Demand and scenario health"
           subtitle={`Read from the same ledger and ranking this page already shows — ${windowCaption(days)}. Opening a product here writes nothing; a real customer visit is still what records a view.`}
         >
           <TrendingInsights
@@ -673,8 +692,8 @@ function TrendingScreen() {
       {/* ─── PREVIEW ──────────────────────────────────────────────── */}
       {tab === "preview" && (
         <SectionCard
-          title="Publish preview"
-          subtitle="See how product order and copy change with the language, time range and card count."
+          title="Ranking scenario lab"
+          subtitle="Explore an analytical ranking model. It is not a publication or a preview of the mobile Home."
         >
           <PublishPreview
             days={days}
@@ -703,8 +722,8 @@ function TrendingScreen() {
           real events: view 1×, search click 2×, add-to-cart 4×, order 8×, each decayed with a 3-day half-life.
         </p>
         <p>
-          <span className="font-bold text-dark-900 dark:text-neutral-200">Best sellers</span> appear only when
-          both lists are empty. Sales counts come from the source marketplaces.
+          <span className="font-bold text-dark-900 dark:text-neutral-200">Scenario best sellers</span> appear only when
+          both lists are empty in the analytical model. App Home instead fills remaining slots. Source marketplace sales are not ChinaSuuq demand.
         </p>
       </div>}
 
@@ -827,14 +846,14 @@ function TrendingScreen() {
         <p role="status" className="flex items-start gap-2 rounded-xl border border-warning/25 bg-warning/5 px-3 py-2 text-[11px] text-warning">
           <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
           The trending ranking was unreachable when this page last read it, so the preview numbers come from
-          the saved feed, not a live read. Open Publish preview and refresh it.
+          the saved feed, not a live read. Open Scenario lab and refresh it.
         </p>
       )}
 
       {tab === "shelf" && pins.length > 0 && !working && (
         <p className="flex items-center gap-2 text-[11px] text-dark-900/40 dark:text-neutral-500">
           <CheckCircle2 className="h-3.5 w-3.5 text-success" />
-          {pins.length} pin{pins.length === 1 ? "" : "s"} stored, in published order.
+          {pins.length} pin{pins.length === 1 ? "" : "s"} stored, in saved rank order.
         </p>
       )}
 

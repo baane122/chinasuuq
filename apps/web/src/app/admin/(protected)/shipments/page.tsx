@@ -13,7 +13,7 @@ import { supabase } from "@/lib/supabase";
 import { cn, formatDate } from "@/lib/utils";
 import {
   Truck, Loader2, Plane, Ship, Package, MapPin, Plus, Pencil, Trash2,
-  Calendar, Clock, Check, AlertTriangle, ArrowRight, Navigation, X, Link2
+  Calendar, Clock, Check, AlertTriangle, ArrowRight, Navigation, X, Link2, RefreshCw
 } from "lucide-react";
 import type { Shipment } from "@/types";
 import ConfirmDialog from "@/components/admin/ConfirmDialog";
@@ -26,12 +26,16 @@ import { useRowWindow } from "@/lib/admin/useRowWindow";
 import { PartialJoinNotice } from "@/components/admin/PartialJoinNotice";
 import { adminErrorMessage, getOrderRefsByIds, type OrderRefRow } from "@/lib/admin/supabase-data";
 import { shipmentOrder } from "./shipmentOrder";
+import ShipmentManifestPanel from "./ShipmentManifestPanel";
 import { motion, AnimatePresence } from "framer-motion";
 
 /* ── Constants ─────────────────────────────────────────────────── */
 
 const reviewTab = "Review orders";
-const statusTabs = ["All", "Preparing", "Loaded", "In Transit", "Arrived", "Customs", "Delivered", reviewTab] as const;
+const overdueTab="Overdue ETA";
+const missingTab="Missing ETA";
+const unlinkedTab="No direct order";
+const statusTabs = ["All", "Preparing", "Loaded", "In Transit", "Arrived", "Customs", "Delivered", reviewTab, overdueTab, missingTab, unlinkedTab] as const;
 
 const statusOptions: Shipment["status"][] = [
   "preparing", "loaded", "in_transit", "arrived", "customs", "delivered",
@@ -59,6 +63,24 @@ const methodColors: Record<string, string> = {
 };
 
 const statusWorkflow = ["preparing", "loaded", "in_transit", "arrived", "customs", "delivered"];
+// Compare date-only ETAs with the destination calendar in Somalia; missing or
+// invalid dates are never presented as a deadline.
+function etaDays(value:string|null|undefined):number|null {
+  if(!value || !/^\d{4}-\d{2}-\d{2}/.test(value))return null;
+  const day=value.slice(0,10); const date=Date.parse(day);if(!Number.isFinite(date)||new Date(date).toISOString().slice(0,10)!==day)return null;
+  const parts=new Intl.DateTimeFormat("en-CA",{timeZone:"Africa/Mogadishu",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());
+  const part=(type:string)=>parts.find(p=>p.type===type)?.value||"";
+  const today=Date.parse(part("year")+"-"+part("month")+"-"+part("day"));
+  return Number.isFinite(today)?Math.round((date-today)/86400000):null;
+}
+function shipmentNeeds(s:Shipment,tab:string) {
+  const days=etaDays(s.estimated_arrival);
+  if(tab===overdueTab)return s.status!=="delivered"&&days!==null&&days<0;
+  if(tab===missingTab)return s.status!=="delivered"&&days===null;
+  if(tab===unlinkedTab)return !s.order_id;
+  return false;
+}
+
 
 /* ── Form ──────────────────────────────────────────────────────── */
 
@@ -113,6 +135,8 @@ export default function ShipmentsPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<ShipmentForm>(emptyForm);
   const [saving, setSaving] = useState(false);
+  const [statusPending,setStatusPending]=useState<string|null>(null);
+  const pendingLock=useRef(false);
 
   // Delete
   const [deleteTarget, setDeleteTarget] = useState<Shipment | null>(null);
@@ -206,7 +230,7 @@ export default function ShipmentsPage() {
         shipment.destination.toLowerCase().includes(query);
       const matchesTab =
         activeTab === "All" ||
-        (activeTab === reviewTab && order?.review) ||
+        (activeTab === reviewTab && order?.review) || shipmentNeeds(shipment,activeTab) ||
         shipment.status === activeTab.toLowerCase().replace(/\s+/g, "_");
       return matchesSearch && matchesTab;
     });
@@ -229,10 +253,10 @@ export default function ShipmentsPage() {
 
     // Avg transit time estimate
     const upcomingETA = shipments
-      .filter((s) => s.estimated_arrival && s.status !== "delivered")
+      .filter((s) => s.status !== "delivered" && etaDays(s.estimated_arrival)!==null && etaDays(s.estimated_arrival)!>=0)
       .sort((a, b) => new Date(a.estimated_arrival).getTime() - new Date(b.estimated_arrival).getTime());
 
-    return { total, inTransit, delivered, airCount, seaCount, landCount, customs, upcomingETA };
+    return { total, inTransit, delivered, airCount, seaCount, landCount, customs, upcomingETA, overdue: shipments.filter(s=>shipmentNeeds(s,overdueTab)).length, missing: shipments.filter(s=>shipmentNeeds(s,missingTab)).length, unlinked: shipments.filter(s=>shipmentNeeds(s,unlinkedTab)).length };
   }, [shipments]);
 
   /* ── Tab counts ─────────────────────────────────────────────── */
@@ -243,6 +267,7 @@ export default function ShipmentsPage() {
       const key = s.status.replaceAll("_", " ").replace(/\b\w/g, letter => letter.toUpperCase());
       if (shipmentOrder(s, orderRefs)?.review) counts[reviewTab] = (counts[reviewTab] || 0) + 1;
       counts[key] = (counts[key] || 0) + 1;
+      for(const tab of [overdueTab,missingTab,unlinkedTab])if(shipmentNeeds(s,tab))counts[tab]=(counts[tab]||0)+1;
     });
     return counts;
   }, [shipments, orderRefs]);
@@ -351,13 +376,14 @@ export default function ShipmentsPage() {
   /* ── Status update ─────────────────────────────────────────── */
 
   const handleStatusChange = useCallback(async (id: string, newStatus: Shipment["status"]) => {
+    if(pendingLock.current)return; pendingLock.current=true;setStatusPending(id);
     try {
       await mutate("shipments", { op: "update", id, payload: { status: newStatus } });
       setShipments((prev) => prev.map((s) => s.id === id ? { ...s, status: newStatus } : s));
       success(`Shipment updated to ${newStatus.replace(/_/g, " ")}. Customer tracking uses the order status.`);
     } catch (err) {
       toastError(adminErrorMessage(err, "Failed to update status"));
-    }
+    } finally { pendingLock.current=false;setStatusPending(null); }
   }, [success, toastError]);
 
   /* ── Delete ─────────────────────────────────────────────────── */
@@ -382,10 +408,8 @@ export default function ShipmentsPage() {
 
   const getETAText = (shipment: Shipment) => {
     if (shipment.status === "delivered") return "Delivered";
-    if (!shipment.estimated_arrival) return "—";
-    const eta = new Date(shipment.estimated_arrival);
-    const now = new Date();
-    const diffDays = Math.ceil((eta.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
+    const diffDays=etaDays(shipment.estimated_arrival);
+    if(diffDays===null)return "—";
     if (diffDays < 0) return `${Math.abs(diffDays)}d overdue`;
     if (diffDays === 0) return "Today";
     if (diffDays === 1) return "Tomorrow";
@@ -394,10 +418,8 @@ export default function ShipmentsPage() {
 
   const getETAColor = (shipment: Shipment) => {
     if (shipment.status === "delivered") return "text-emerald-600";
-    if (!shipment.estimated_arrival) return "text-dark-400";
-    const eta = new Date(shipment.estimated_arrival);
-    const now = new Date();
-    const diffDays = Math.ceil((eta.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
+    const diffDays=etaDays(shipment.estimated_arrival);
+    if(diffDays===null)return "text-dark-400";
     if (diffDays < 0) return "text-red-600";
     if (diffDays <= 3) return "text-amber-600";
     return "text-dark-600";
@@ -412,27 +434,37 @@ export default function ShipmentsPage() {
         title="Shipments"
         subtitle="Consolidated freight from Guangzhou to Somalia — air & sea"
         actions={
+          <> <button onClick={fetchShipments} disabled={isLoading} className="admin-btn-outline"><RefreshCw size={15} className={isLoading?"animate-spin":""}/> Refresh</button>
           <button onClick={openCreate} className="admin-btn-primary">
             <Plus className="h-4 w-4" />
             Create Shipment
-          </button>
+          </button></>
         }
       />
 
+      <section className="rounded-2xl border border-[#f5d2b7] bg-gradient-to-br from-[#fff4e8] to-[#fffdfa] p-5 text-[#43281a]" aria-label="Shipment operations">
+        <p className="flex items-center gap-2 text-xs font-bold tracking-widest text-[#b74a17]"><Ship size={15}/> FULFILMENT · FREIGHT CONTROL</p>
+        <h2 className="mt-2 text-xl font-bold">Keep every shipment moving.</h2>
+        <p className="mt-2 text-sm text-[#74513d]">Prioritize missed arrivals, incomplete records, and customer orders needing review. Shipment stages are internal; update the order separately for mobile tracking.</p>
+        {!isLoading&&!error&&<div className="mt-4 grid grid-cols-2 gap-2 md:grid-cols-4">
+          {[{tab:overdueTab,value:kpis.overdue},{tab:missingTab,value:kpis.missing},{tab:unlinkedTab,value:kpis.unlinked},{tab:reviewTab,value:tabCounts[reviewTab]||0}].map(item=><button key={item.tab} type="button" onClick={()=>setActiveTab(item.tab)} aria-pressed={activeTab===item.tab} className="rounded-xl border border-[#f0d1b7] bg-white/80 p-3 text-left hover:bg-[#fff4e8]"><strong className="block text-lg">{item.value}</strong><span className="flex items-center justify-between gap-1 text-xs font-semibold">{item.tab}<ArrowRight size={12}/></span></button>)}
+        </div>}
+        <Link href="/admin/warehouse/" className="admin-btn-outline mt-3">Open Warehouse <ArrowRight size={15}/></Link>
+      </section>
       {rowCapHit && <RowCapNotice noun="shipments" />}
       {refJoinNotice && <PartialJoinNotice messages={[refJoinNotice]} />}
 
       {/* ── KPI Stats ── */}
-      <PageGrid className="grid-cols-2 sm:grid-cols-4">
+      {!isLoading && !error && <PageGrid className="grid-cols-2 sm:grid-cols-4">
         <StatCard label="Total Shipments" value={kpis.total} icon={Package} tone="brand" delay={0} />
         <StatCard label="In Transit" value={kpis.inTransit} icon={Navigation} tone="info" delay={1} />
         <StatCard label="In Customs" value={kpis.customs} icon={AlertTriangle} tone="warning" delay={2} />
         <StatCard label="Delivered" value={kpis.delivered} icon={Check} tone="success" delay={3} />
-      </PageGrid>
+      </PageGrid>}
 
       {/* ── Transport Breakdown ── */}
-      <SectionCard title="Transport Mode Breakdown" subtitle="Current fleet split across air, sea and land">
-        <div className="flex items-center gap-6">
+      {!isLoading && !error && <SectionCard title="Transport Mode Breakdown" subtitle="Current fleet split across air, sea and land">
+        <div className="flex flex-wrap items-center gap-4">
           {[
             { label: "Air", count: kpis.airCount, icon: Plane, color: "bg-blue-500" },
             { label: "Sea", count: kpis.seaCount, icon: Ship, color: "bg-cyan-500" },
@@ -449,7 +481,7 @@ export default function ShipmentsPage() {
             </div>
           ))}
           {/* Visual bar */}
-          <div className="flex-1 h-3 rounded-full bg-dark-100 overflow-hidden flex ml-4">
+          <div className="w-full sm:flex-1 h-3 rounded-full bg-dark-100 overflow-hidden flex">
             {kpis.total > 0 && (
               <>
                 <div className="bg-blue-500 h-full" style={{ width: `${(kpis.airCount / kpis.total) * 100}%` }} />
@@ -459,7 +491,7 @@ export default function ShipmentsPage() {
             )}
           </div>
         </div>
-      </SectionCard>
+      </SectionCard>}
 
       {/* ── Search ── */}
       <SearchInput
@@ -483,7 +515,7 @@ export default function ShipmentsPage() {
       )}
 
       {/* ── Upcoming ETAs ── */}
-      {activeTab !== reviewTab && kpis.upcomingETA.length > 0 && (
+      {!isLoading && !error && activeTab === "All" && kpis.upcomingETA.length > 0 && (
         <SectionCard title="Upcoming Arrivals" subtitle="Nearest estimated arrivals across active shipments">
           <div className="flex gap-3 overflow-x-auto pb-1">
             {kpis.upcomingETA.slice(0, 6).map((s) => (
@@ -596,6 +628,7 @@ export default function ShipmentsPage() {
                         <select
                           aria-label={`Shipment status for ${shipment.reference}`}
                           value={shipment.status}
+                          disabled={statusPending!==null}
                           onChange={(e) => {
                             e.stopPropagation();
                             handleStatusChange(shipment.id, e.target.value as Shipment["status"]);
@@ -705,16 +738,16 @@ export default function ShipmentsPage() {
                 {/* Progress */}
                 <div className="rounded-xl bg-dark-50 p-4">
                   <div className="flex items-center justify-between mb-2">
-                    <span className="text-xs font-semibold text-dark-500">Shipment Progress</span>
+                    <span className="text-xs font-semibold text-dark-500">Shipment operational stage</span>
                     <span className="text-xs font-bold text-brand-600">
-                      {Math.round((statusWorkflow.indexOf(selected.status) / (statusWorkflow.length - 1)) * 100)}%
+                      {statusWorkflow.includes(selected.status) ? "Stage "+(statusWorkflow.indexOf(selected.status)+1)+" of "+statusWorkflow.length : "Unverified stage"}
                     </span>
                   </div>
                   <div className="h-2 w-full rounded-full bg-dark-100 overflow-hidden">
                     <motion.div
                       className="h-full rounded-full bg-gradient-to-r from-brand-500 to-brand-600"
                       initial={{ width: 0 }}
-                      animate={{ width: `${(statusWorkflow.indexOf(selected.status) / (statusWorkflow.length - 1)) * 100}%` }}
+                      animate={{ width: `${Math.max(0,statusWorkflow.indexOf(selected.status)+1) / statusWorkflow.length * 100}%` }}
                       transition={{ duration: 0.6 }}
                     />
                   </div>
@@ -741,21 +774,23 @@ export default function ShipmentsPage() {
                       </Link>
                     </>
                   ) : (
-                    <p className="mt-2 text-sm text-[var(--admin-text-muted)]">No order linked. Edit this shipment to connect an order.</p>
+                    <p className="mt-2 text-sm text-[var(--admin-text-muted)]">No direct order assigned. Review the package manifest for linked customer orders.</p>
                   )}
                 </section>
 
+                <ShipmentManifestPanel key={selected.id} shipmentId={selected.id} recordedCount={Number(selected.total_packages)||0}/>
                 {/* Status timeline */}
                 <div>
                   <p className="text-xs font-semibold text-dark-900/50 uppercase tracking-wider mb-3">Status Timeline</p>
                   <div className="space-y-1">
                     {statusWorkflow.map((s, idx) => {
                       const currentIdx = statusWorkflow.indexOf(selected.status);
-                      const isCompleted = idx <= currentIdx;
+                      const isCompleted = idx === currentIdx;
                       const isCurrent = idx === currentIdx;
                       return (
                         <button
                           key={s}
+                          disabled={statusPending!==null || isCurrent}
                           onClick={() => handleStatusChange(selected.id, s as Shipment["status"])}
                           className={cn(
                             "flex w-full items-center gap-3 rounded-lg px-3 py-2 text-xs font-medium transition-all text-left",

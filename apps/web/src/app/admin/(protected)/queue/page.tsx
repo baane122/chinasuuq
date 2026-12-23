@@ -1,5 +1,7 @@
 "use client";
 
+import { OperationsRail } from "../OperationsRail";
+
 import { useLoaderEffect } from "@/lib/useLoaderEffect";
 import { useLiveVersion } from "@/lib/admin/live-store";
 /**
@@ -254,6 +256,7 @@ export default function OperationalQueuePage() {
   return (
     <div className="space-y-6">
       <PageHeader
+        eyebrow="Unified Market · Operations"
         title="Operational Queue"
         subtitle="Every item that needs a staff decision right now — derived live from orders and sourcing"
         actions={
@@ -263,12 +266,14 @@ export default function OperationalQueuePage() {
           </button>
         }
       />
+      <OperationsRail desk="queue" />
+
 
       <PageGrid>
-        <StatCard label="Open items" value={visible.length} icon={AlertTriangle} tone="brand" delay={0} />
-        <StatCard label="High priority" value={highCount} icon={AlertTriangle} tone="error" delay={1} />
-        <StatCard label="Awaiting confirmation" value={orderCount} icon={CreditCard} tone="warning" delay={2} />
-        <StatCard label="Sourcing decisions" value={sourcingCount} icon={ClipboardList} tone="info" delay={3} />
+        <StatCard label="Open items" value={loading || error ? "—" : visible.length} icon={AlertTriangle} tone="brand" delay={0} />
+        <StatCard label="High priority" value={loading || error ? "—" : highCount} icon={AlertTriangle} tone="error" delay={1} />
+        <StatCard label="Awaiting confirmation" value={loading || error ? "—" : orderCount} icon={CreditCard} tone="warning" delay={2} />
+        <StatCard label="Sourcing decisions" value={loading || error ? "—" : sourcingCount} icon={ClipboardList} tone="info" delay={3} />
       </PageGrid>
 
       {generatedAt && !loading && !error && (
@@ -363,8 +368,8 @@ export default function OperationalQueuePage() {
                     <Link
                       href={
                         item.kind === "order_confirmation"
-                          ? `/admin/orders?open=${item.orderId}`
-                          : `/admin/sourcing?status=all`
+                          ? `/admin/orders?open=${encodeURIComponent(item.orderId || "")}`
+                          : `/admin/sourcing/?q=${encodeURIComponent(item.id)}`
                       }
                       className="inline-flex h-9 items-center gap-1 rounded-lg border border-dark-900/10 bg-white px-3 text-xs font-medium text-dark-900/70 transition hover:bg-dark-50 dark:border-white/10 dark:bg-dark-900 dark:text-neutral-300 dark:hover:bg-white/5"
                     >

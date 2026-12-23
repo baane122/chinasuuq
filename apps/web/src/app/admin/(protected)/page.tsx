@@ -1,5 +1,7 @@
 "use client";
 
+import { OperationsRail } from "./OperationsRail";
+
 import { useLoaderEffect } from "@/lib/useLoaderEffect";
 import { useEffect, useState, useRef, useCallback } from "react";
 import Link from "next/link";
@@ -852,6 +854,8 @@ export default function AdminDashboard() {
           ))}
         </nav>
       </div>
+
+      <OperationsRail desk="dashboard" />
 
       {/* ─── Error banner ───────────────────────────────────── */}
       <AnimatePresence>

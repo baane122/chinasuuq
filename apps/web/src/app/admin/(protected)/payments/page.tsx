@@ -1,5 +1,7 @@
 "use client";
 
+import { OperationsRail } from "../OperationsRail";
+
 import { RecordPicker } from "@/components/admin/RecordPicker";
 
 import { useLoaderEffect } from "@/lib/useLoaderEffect";
@@ -202,7 +204,7 @@ function Payments({ orderId }: { orderId: string | null }) {
    * loaded once per mount: a payment recorded on the mobile app, or confirmed by a
    * second admin, stayed invisible here until a manual reload. */
   const liveVersion = useLiveVersion(["payments", "orders"]);
-  useLoaderEffect(() => fetchPayments(), [liveVersion]);
+  useLoaderEffect(() => fetchPayments(), [liveVersion, orderId]);
 
   /* ── Filter ─────────────────────────────────────────────────── */
 
@@ -534,11 +536,12 @@ function Payments({ orderId }: { orderId: string | null }) {
         <Link href="/admin/payments" className="admin-btn-outline ml-auto">All payments</Link>
       </div>}
       <PageHeader
+        eyebrow="Unified Market · Operations"
         title="Payments"
         subtitle="Customer payments — Zaad, Edahab, EVC Plus, bank transfer & crypto"
         actions={
-          <div className="flex items-center gap-2">
-            <button onClick={handleExport} className="admin-btn-outline">
+          <div className="flex flex-wrap items-center gap-2">
+            <button onClick={handleExport} disabled={isLoading || !!fetchError || !filteredPayments.length} className="admin-btn-outline">
               <Download className="h-4 w-4" />
               Export
             </button>
@@ -549,6 +552,8 @@ function Payments({ orderId }: { orderId: string | null }) {
           </div>
         }
       />
+      <OperationsRail desk="payments" />
+
 
       {rowCapHit && <RowCapNotice noun="payments" />}
 
@@ -557,10 +562,10 @@ function Payments({ orderId }: { orderId: string | null }) {
           and USD are never added together, so a shilling payment cannot masquerade
           as dollars. */}
       <PageGrid>
-        <StatCard label="Pending Verification" value={formatByCurrency(kpis.pendingByCurrency)} deltaLabel={`${kpis.pending} payments awaiting review`} icon={Clock} tone="warning" delay={0} />
-        <StatCard label="Confirmed Revenue" value={formatByCurrency(kpis.confirmedByCurrency)} deltaLabel={`${kpis.confirmed} payments verified`} icon={CheckCircle2} tone="success" delay={1} />
-        <StatCard label="Failed" value={kpis.failed} deltaLabel={formatByCurrency(kpis.failedByCurrency)} icon={XCircle} tone="error" delay={2} />
-        <StatCard label="Today's Revenue" value={formatByCurrency(kpis.todayByCurrency)} deltaLabel={`${kpis.todayCount} payments today`} icon={TrendingUp} tone="brand" delay={3} />
+        <StatCard label="Pending Verification" value={isLoading || fetchError ? "—" : formatByCurrency(kpis.pendingByCurrency)} deltaLabel={isLoading || fetchError ? undefined : `${kpis.pending} payments awaiting review`} icon={Clock} tone="warning" delay={0} />
+        <StatCard label="Confirmed Revenue" value={isLoading || fetchError ? "—" : formatByCurrency(kpis.confirmedByCurrency)} deltaLabel={isLoading || fetchError ? undefined : `${kpis.confirmed} payments verified`} icon={CheckCircle2} tone="success" delay={1} />
+        <StatCard label="Failed" value={isLoading || fetchError ? "—" : kpis.failed} deltaLabel={isLoading || fetchError ? undefined : formatByCurrency(kpis.failedByCurrency)} icon={XCircle} tone="error" delay={2} />
+        <StatCard label="Today's Revenue" value={isLoading || fetchError ? "—" : formatByCurrency(kpis.todayByCurrency)} deltaLabel={isLoading || fetchError ? undefined : `${kpis.todayCount} payments today`} icon={TrendingUp} tone="brand" delay={3} />
       </PageGrid>
 
       {/* ── Revenue by Method ── */}
@@ -571,8 +576,8 @@ function Payments({ orderId }: { orderId: string | null }) {
             return (
               <div key={m} className="rounded-lg bg-warm-100 px-3 py-2 text-center">
                 <p className="text-[10px] font-semibold text-dark-900/40 uppercase">{methodLabels[m]}</p>
-                <p className="text-sm font-bold text-dark-900 mt-1">{formatByCurrency(data.totals)}</p>
-                <p className="text-[10px] text-dark-900/30">{data.count} txns</p>
+                <p className="text-sm font-bold text-dark-900 mt-1">{isLoading || fetchError ? "—" : formatByCurrency(data.totals)}</p>
+                <p className="text-[10px] text-dark-900/30">{isLoading || fetchError ? "Unavailable" : `${data.count} txns`}</p>
               </div>
             );
           })}

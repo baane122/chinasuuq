@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { ArrowUpRight, ChevronLeft, ChevronRight, Download, RefreshCw } from "lucide-react";
+import { ArrowUpRight, ChevronLeft, ChevronRight, Download, RefreshCw, Activity, Clock3, FilterX, Users, Layers3 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useLoaderEffect } from "@/lib/useLoaderEffect";
 import { useDebouncedFilterValue } from "@/components/admin/useUrlFilters";
@@ -34,6 +34,7 @@ export default function ActivityPage() {
   const [entity, setEntity] = useState("");
   const [action, setAction] = useState("");
   const [staff, setStaff] = useState("");
+  const [period, setPeriod] = useState("all");
   const [page, setPage] = useState(0);
   const [version, refresh] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -50,6 +51,7 @@ export default function ActivityPage() {
         .select("id,created_at,actor_email,action,entity,entity_id")
         .order("created_at", { ascending: false }).order("id", { ascending: false })
         .range(page * SIZE, (page + 1) * SIZE);
+      if (period !== "all") request = request.gte("created_at", new Date(Date.now() - Number(period) * 86400000).toISOString());
       if (entity) request = request.eq("entity", entity);
       if (action) request = request.eq("action", action);
       const term = staff.trim();
@@ -63,8 +65,14 @@ export default function ActivityPage() {
     } finally {
       if (!cancelled()) setLoading(false);
     }
-  }, [page, entity, action, staff, version]);
+  }, [page, entity, action, staff, version, period]);
   const visible = rows.slice(0, SIZE);
+  const stats = [
+    { label: "Events on this page", value: visible.length, icon: Activity },
+    { label: "Named staff", value: new Set(visible.map(row => row.actor_email).filter(Boolean)).size, icon: Users },
+    { label: "Areas represented", value: new Set(visible.map(row => row.entity)).size, icon: Layers3 },
+  ];
+  const filtered = !!(staff || action || entity || period !== "all");
   return <div className="space-y-5">
     <PageHeader title="Activity log" subtitle="Changes recorded by the staff audit service. Times are local."
       actions={<>
@@ -74,6 +82,17 @@ export default function ActivityPage() {
           <Download size={15}/> Export page
         </button>
       </>} />
+    <section aria-label="Current page summary" className="grid gap-3 sm:grid-cols-3">
+      {stats.map(({label, value, icon: Icon}) => <div key={label} className="rounded-2xl border border-[var(--admin-border)] bg-[var(--admin-surface)] p-4">
+        <div className="flex items-center justify-between gap-2 text-xs font-semibold text-[var(--admin-text)]"><span>{label}</span><span className="rounded-xl bg-orange-100 p-2 text-orange-700"><Icon size={17}/></span></div>
+        <div className="mt-2 text-2xl font-semibold text-[var(--admin-text)] tabular-nums">{loading || error ? "—" : value}</div>
+      </div>)}
+    </section>
+    <div className="rounded-2xl border border-[var(--admin-border)] bg-[var(--admin-surface)] p-4 space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm font-semibold text-[var(--admin-text)]">Investigate changes</p>
+        <button className="admin-btn-outline" disabled={!filtered && !query} onClick={() => { setQuery(""); setStaff(""); setEntity(""); setAction(""); setPeriod("all"); setPage(0); }}><FilterX size={15}/> Clear filters</button>
+      </div>
     <div className="flex flex-wrap gap-3">
       <SearchInput placeholder="Staff email or full record ID" className="min-w-0 flex-[3_1_260px]"
         value={query} onChange={value => { setQuery(value); setPage(0); }}/>
@@ -82,10 +101,16 @@ export default function ActivityPage() {
         <option value="">All areas</option>
         {entities.map(e => <option key={e} value={e}>{e.replaceAll("_", " ")}</option>)}
       </select>
+      <select aria-label="Time range" className="admin-input flex-[1_1_160px]" value={period}
+        onChange={e => { setPage(0); setPeriod(e.target.value); }}>
+        <option value="all">All time</option><option value="1">Past 24 hours</option><option value="7">Past 7 days</option><option value="30">Past 30 days</option>
+      </select>
     </div>
     <FilterChips value={action} onChange={value => { setAction(value); setPage(0); }}
       options={[{ value: "", label: "All changes" }, ...Object.entries(actions).map(([value,label]) => ({value,label}))]} />
-    <TableShell isLoading={loading} error={error} errorRetry={reset} hasData={!!rows.length} filtered={!!(staff || action || entity)}
+    </div>
+    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--admin-text)]"><span className="inline-flex items-center gap-1"><Clock3 size={14}/> Latest first · local time</span><span>Page {page + 1} · export includes only this page</span></div>
+    <TableShell isLoading={loading} error={error} errorRetry={reset} hasData={!!rows.length} filtered={filtered}
       emptyTitle="No changes recorded" emptySubtitle="Audited operations will appear here.">
       <div className="overflow-x-auto">
         <table data-mobile-rows className="admin-table w-full">

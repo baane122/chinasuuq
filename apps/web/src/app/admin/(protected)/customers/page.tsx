@@ -1,5 +1,7 @@
 "use client";
 
+import { OperationsRail } from "../OperationsRail";
+
 import { StatusBadge } from "@/components/admin/StatusBadge";
 
 import { useLoaderEffect } from "@/lib/useLoaderEffect";
@@ -526,6 +528,7 @@ function CustomersPageContent() {
   return (
     <div className="space-y-6">
       <PageHeader
+        eyebrow="Unified Market · Operations"
         title="Customers"
         subtitle="Everyone who buys through ChinaSuuq"
         actions={
@@ -548,13 +551,15 @@ function CustomersPageContent() {
                 Reset filters
               </button>
             )}
-            <button onClick={handleExportCSV} className="admin-btn-outline">
+            <button onClick={handleExportCSV} disabled={isLoading || !!error || !filtered.length} className="admin-btn-outline">
               <Download className="h-4 w-4" />
               Export CSV
             </button>
           </div>
         }
       />
+      <OperationsRail desk="customers" />
+
 
       {/* ── Headline figures ──
           These describe the profiles THIS page loaded (the newest 500 of them),
@@ -565,30 +570,30 @@ function CustomersPageContent() {
       <PageGrid className="grid-cols-2 sm:grid-cols-4">
         <StatCard
           label={kpis.capped ? "Loaded (newest 500)" : "Loaded"}
-          value={kpis.loaded}
+          value={isLoading || error ? "—" : kpis.loaded}
           icon={Users}
           tone="brand"
           delay={0}
         />
-        <StatCard label="Business" value={kpis.business} icon={Package} tone="violet" delay={1} />
-        <StatCard label="Individual" value={kpis.individual} icon={UserIcon} tone="info" delay={2} />
+        <StatCard label="Business" value={isLoading || error ? "—" : kpis.business} icon={Package} tone="violet" delay={1} />
+        <StatCard label="Individual" value={isLoading || error ? "—" : kpis.individual} icon={UserIcon} tone="info" delay={2} />
         <StatCard
           label="Spent (loaded)"
-          value={formatUSD(kpis.totalSpent)}
+          value={isLoading || error ? "—" : formatUSD(kpis.totalSpent)}
           icon={DollarSign}
           tone="success"
           delay={3}
         />
       </PageGrid>
-      <p className="-mt-3 text-[11px] text-dark-900/40">
+      {!isLoading && !error && <p className="-mt-3 text-[11px] text-[var(--admin-text-muted)]">
         {kpis.withOrders} of these {kpis.loaded} profiles have at least one recorded order.{" "}
         {kpis.capped
           ? "The list is capped at the newest 500 profiles, so counts and totals below cover those rows only."
           : "Counts and totals cover every loaded profile."}
-      </p>
+      </p>}
 
       {/* ── Top Cities ── */}
-      {kpis.topCities.length > 0 && (
+      {!isLoading && !error && kpis.topCities.length > 0 && (
         <SectionCard title="Top Cities" subtitle="Where your customers are — tap to filter">
           <div className="flex flex-wrap gap-2">
             {kpis.topCities.map(([city, count]) => (

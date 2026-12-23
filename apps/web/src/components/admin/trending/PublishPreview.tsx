@@ -44,8 +44,8 @@ function customerLabel(item: TrendingItem): string {
     return market && market !== "unknown" ? `Best seller on ${market}` : "Best seller";
   }
   return typeof item.eventCount === "number" && item.eventCount > 0
-    ? `Trending · ${formatNumber(item.eventCount)} view${item.eventCount === 1 ? "" : "s"}`
-    : "Trending by views";
+    ? `Activity · ${formatNumber(item.eventCount)} recorded event${item.eventCount === 1 ? "" : "s"}`
+    : "Ranked by recorded activity";
 }
 
 function PreviewCard({ item, index, locale }: { item: TrendingItem; index: number; locale: Locale }) {
@@ -120,7 +120,7 @@ export default function PublishPreview({
   onRetry: () => void;
 }) {
   const items = feed?.items ?? [];
-  const isLiveHomeDefaults = days === LIVE_DEFAULTS.days && limit === LIVE_DEFAULTS.limit;
+  const isScenarioDefaults = days === LIVE_DEFAULTS.days && limit === LIVE_DEFAULTS.limit;
 
   return (
     <div className="space-y-4">
@@ -195,10 +195,10 @@ export default function PublishPreview({
       </div>
       <p className="text-[11px] text-dark-900/45 dark:text-neutral-500">
         <span className="inline-flex items-center gap-1.5 text-warning">
-          <Eye className="h-3.5 w-3.5" /> Preview only.
-          {isLiveHomeDefaults
-            ? " Default settings use seven days and twelve cards."
-            : " Custom settings apply only to this view."}
+          <Eye className="h-3.5 w-3.5" /> Ranking model only. The native app uses different fill rules.
+          {isScenarioDefaults
+            ? " Scenario only: seven days and twelve cards by default."
+            : " Custom settings apply only to this simulation."}
         </span>
       </p>
 
@@ -249,7 +249,7 @@ export default function PublishPreview({
               {feed.behaviourLive && `${items.filter((i) => i.source === "behaviour").length} behaviour-ranked cards. `}
               {items.some((i) => i.source === "bestseller") && (
                 <span className="text-warning">
-                  {items.filter((i) => i.source === "bestseller").length} best-seller fallback cards (1688 sales counts, not ChinaSuuq demand).
+                  {items.filter((i) => i.source === "bestseller").length} best-seller fallback cards (source marketplace sales counts, not ChinaSuuq demand).
                 </span>
               )}
             </p>

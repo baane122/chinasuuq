@@ -1,5 +1,7 @@
 "use client";
 
+import { OperationsRail } from "../OperationsRail";
+
 import { useLoaderEffect } from "@/lib/useLoaderEffect";
 /**
  * Products — Mission Control product console.
@@ -699,6 +701,7 @@ function ProductsConsole() {
   return (
     <div className="space-y-6">
       <PageHeader
+        eyebrow="Unified Market · Operations"
         title="Products"
         subtitle="Manage listings, inventory and sourcing ideas."
         actions={
@@ -712,7 +715,7 @@ function ProductsConsole() {
               <RefreshCw className={cn("h-4 w-4", rowsLoading || kpiLoading ? "animate-spin" : undefined)} />
               Refresh
             </button>
-            <button onClick={exportCsv} className="admin-btn-outline h-9 px-3 text-xs">
+            <button onClick={exportCsv} disabled={rowsLoading || !!rowsError} className="admin-btn-outline h-9 px-3 text-xs">
               <Download className="h-4 w-4" />
               Export page
             </button>
@@ -742,6 +745,8 @@ function ProductsConsole() {
           </div>
         }
       />
+      <OperationsRail desk="products" />
+
 
       <div className={styles.nav}>
         <div className={styles.sectionTabs} role="group" aria-label="Products sections">

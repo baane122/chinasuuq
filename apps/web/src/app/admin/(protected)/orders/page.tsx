@@ -1,5 +1,8 @@
 "use client";
 
+import Link from "next/link";
+import { OperationsRail } from "../OperationsRail";
+
 import { WhatsAppOrder } from "@/components/admin/WhatsAppOrder";
 import { usePanelFocus } from "@/components/admin/usePanelFocus";
 
@@ -742,6 +745,7 @@ function OrdersPageContent() {
     <div className="space-y-6">
       {/* ── Header ── */}
       <PageHeader
+        eyebrow="Unified Market · Operations"
         title="Orders"
         subtitle="Track purchases, payments and delivery to Somalia."
         actions={
@@ -758,6 +762,8 @@ function OrdersPageContent() {
           </>
         }
       />
+      <OperationsRail desk="orders" />
+
 
       {/* ── KPIs ──
           These five cards describe the orders matching the filters within the
@@ -1082,6 +1088,7 @@ function OrdersPageContent() {
 
                 {/* Action buttons */}
                 <div className="flex flex-wrap gap-3">
+                  <Link href={`/admin/payments/?order=${encodeURIComponent(selected.id)}`} className="admin-btn-outline min-h-11 flex-1"><CreditCard size={16}/> Review payments</Link>
                   <button
                     onClick={() => printInvoice(selected)}
                     className="flex-1 flex items-center justify-center gap-2 rounded-xl border border-dark-100 bg-white px-4 py-2.5 text-sm font-medium text-dark-600 hover:bg-dark-50 transition-colors"

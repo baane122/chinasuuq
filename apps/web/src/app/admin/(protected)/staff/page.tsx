@@ -7,6 +7,7 @@ import { useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { adminErrorMessage } from "@/lib/admin/supabase-data";
 import { cn, formatDate } from "@/lib/utils";
+import { filterTeam, roleLabel } from "@/lib/admin/staff-directory";
 import {
   UserCog,
   UserCheck,
@@ -21,6 +22,10 @@ import {
   Mail,
   AlertTriangle,
   RefreshCw,
+  Smartphone,
+  Shield,
+  Clock,
+  ChevronRight,
 } from "lucide-react";
 import { useToast } from "@/components/admin/Toast";
 import ConfirmDialog from "@/components/admin/ConfirmDialog";
@@ -129,7 +134,7 @@ function DepartmentField({
 export default function StaffPage() {
   const { toast } = useToast();
   const perms = useAdminPermissions();
-  const canDelete = allowed(perms, "deleteStaff");
+  const canDelete = !perms.loading && allowed(perms, "deleteStaff");
   /** WHY a destructive control is unavailable, stated to the operator. "The
    *  grant is missing" and "the grant could not be read" are different answers;
    *  a staff member who cannot tell them apart either assumes the console is
@@ -137,19 +142,24 @@ export default function StaffPage() {
   const permissionCheckFailed = !perms.loading && perms.checksFailed && !canDelete;
   const deleteBlockedReason = canDelete
     ? null
-    : permissionCheckFailed
-      ? "Deleting staff stays unavailable until the permission check can be completed."
+    : perms.loading
+      ? "Checking your permission to manage staff access."
+      : permissionCheckFailed
+      ? "Changing staff access stays unavailable until the permission check can be completed."
       : `Your role can’t manage staff access. Ask a super admin to grant the ${PERMISSIONS.deleteStaff.resource}:${PERMISSIONS.deleteStaff.action} permission.`;
   const [staff, setStaff] = useState<StaffRow[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"all" | "active" | "inactive" | "super">("all");
+  const [roleFilter, setRoleFilter] = useState("");
+  const [departmentFilter, setDepartmentFilter] = useState("");
+  const [detailsRole, setDetailsRole] = useState(false);
 
   // Create / invite modal
   const [createOpen, setCreateOpen] = useState(false);
-  const [createRole, setCreateRole] = useState(ROLES[0]);
+  const [createRole, setCreateRole] = useState("");
   const [createDept, setCreateDept] = useState("");
-  const [createEmail, setCreateEmail] = useState("");
   const [createUserId, setCreateUserId] = useState("");
   const [creating, setCreating] = useState(false);
   // The copyable invitation instruction shown when no user id is linked yet.
@@ -199,26 +209,20 @@ export default function StaffPage() {
     setCreateOpen(true);
   };
 
-  const filteredStaff = staff.filter((s) => {
-    if (search === "") return true;
-    const q = search.toLowerCase();
-    return (
-      s.role.toLowerCase().includes(q) ||
-      (s.department ?? "").toLowerCase().includes(q) ||
-      (s.profiles?.full_name ?? "").toLowerCase().includes(q)
-    );
-  });
+  const availableRoles = [...new Set(staff.map((s) => s.role))].sort();
+  const availableDepartments = [...new Set(staff.map((s) => s.department).filter((d): d is string => Boolean(d)))].sort();
+  const isFiltered = Boolean(search.trim() || statusFilter !== "all" || roleFilter || departmentFilter);
+  const filteredStaff = filterTeam(staff, search, statusFilter, roleFilter, departmentFilter);
+  const clearFilters = () => { setSearch(""); setStatusFilter("all"); setRoleFilter(""); setDepartmentFilter(""); };
 
-  /* Renders one window of rows; KPIs and the CSV export keep reading the
-   * full `filteredStaff` list, so nothing they report changes. */
+  /* Only render a window of rows, but still filter the complete loaded list. */
   const rowWindow = useRowWindow(filteredStaff);
 
   const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
   const resetCreate = () => {
-    setCreateRole(ROLES[0]);
+    setCreateRole("");
     setCreateDept("");
-    setCreateEmail("");
     setCreateUserId("");
     setInviteText(null);
     setCopied(false);
@@ -252,7 +256,7 @@ export default function StaffPage() {
 
   const handleInvite = async () => {
     // Path 1 — an auth user id is available: link a real staff_profiles row.
-    if (!canDelete || creating) return;
+    if (!canDelete || creating || !createRole) return;
     const userId = createUserId.trim();
     if (userId) {
       if (!UUID_RE.test(userId)) {
@@ -395,7 +399,7 @@ export default function StaffPage() {
 
   const totalStaff = staff.length;
   const activeStaff = staff.filter((s) => s.is_active).length;
-  const superAdmins = staff.filter((s) => s.is_super_admin).length;
+  const superAdmins = staff.filter((s) => s.is_super_admin || s.role === "super_admin").length;
   const rolesCovered = new Set(staff.map((s) => s.role)).size;
 
   return (
@@ -403,12 +407,15 @@ export default function StaffPage() {
       {/* Page header */}
       <PageHeader
         title="Staff & Roles"
-        subtitle="Team members, roles and access"
+        subtitle="Manage your workforce and review the access that connects Mission Control and the mobile app"
         actions={
+          <div className="flex flex-wrap items-center gap-2">
+          <button onClick={fetchStaff} disabled={isLoading} className="admin-btn-outline"><RefreshCw className={cn("h-4 w-4", isLoading && "animate-spin")} /> Refresh</button>
           <button onClick={openInvite} disabled={!canDelete} title={deleteBlockedReason ?? undefined} className="admin-btn-primary">
             <Plus className="h-4 w-4" />
             Invite Staff
           </button>
+          </div>
         }
       />
 
@@ -479,13 +486,58 @@ export default function StaffPage() {
         </PageGrid>
       )}
 
-      {/* Search */}
-      <SearchInput
-        value={search}
-        onChange={setSearch}
-        placeholder="Search by role..."
-        className="max-w-md"
-      />
+      {/* Access overview reflects the current caller's loaded permissions, never inferred per-role. */}
+      <div className="grid gap-4 xl:grid-cols-[1.15fr_1fr]">
+        <section className="rounded-2xl border border-orange-200/80 bg-gradient-to-br from-orange-50 via-white to-white p-5 shadow-sm">
+          <div className="flex items-start gap-3">
+            <div className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-orange-100 text-orange-700"><Shield className="h-5 w-5" /></div>
+            <div className="min-w-0 flex-1">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-orange-800">Access review</p>
+              <h2 className="mt-1 text-lg font-semibold text-dark-900">Your console permissions</h2>
+              <p className="mt-1 text-sm text-dark-900/65">{perms.loading ? "Checking your access…" : perms.checksFailed ? "Permission checks could not finish." : perms.isSuperAdmin ? "Signed in with super-admin access." : `Current role: ${roleLabel(perms.role)}`}</p>
+            </div>
+          </div>
+          <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-3">
+            {([{ label: "Staff access", key: "deleteStaff" }, { label: "AI settings", key: "aiKeys" }, { label: "Payment confirmation", key: "confirmPayments" }] as const).map(({ label, key }) => (
+              <div key={key} className="rounded-xl border border-orange-100 bg-white px-3 py-2.5">
+                <p className="text-xs font-medium text-dark-900/70">{label}</p>
+                <p className="mt-1 text-sm font-semibold text-dark-900">{perms.loading ? "Checking" : perms.checksFailed && !perms.isSuperAdmin ? "Unverified" : !perms.configured && !perms.isSuperAdmin ? "Not configured" : allowed(perms, key) ? "UI allowed" : "UI restricted"}</p>
+              </div>
+            ))}
+          </div>
+          <button type="button" aria-expanded={detailsRole} onClick={() => setDetailsRole(!detailsRole)} className="mt-4 flex min-h-10 items-center gap-2 text-sm font-semibold text-orange-800">Permission details <ChevronRight className={cn("h-4 w-4 transition-transform", detailsRole && "rotate-90")} /></button>
+          {detailsRole && <div className="mt-2 rounded-xl bg-white p-3 text-xs leading-relaxed text-dark-900/70">
+            <p>{perms.loading || perms.checksFailed ? "No complete grant list is available." : perms.isSuperAdmin ? "Super admins do not need an explicit UI grant list." : perms.configured ? (perms.grants.size ? [...perms.grants].sort().map(roleLabel).join(" · ") : "No explicit grants returned for this role.") : "The permissions table is empty."}</p>
+            <p className="mt-2">These are console UI controls, not a per-member permission editor. Backend policies remain unchanged.</p>
+          </div>}
+        </section>
+        <section className="rounded-2xl border border-dark-900/10 bg-white p-5 shadow-sm">
+          <div className="flex items-start gap-3">
+            <div className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-warm-100 text-dark-900"><Smartphone className="h-5 w-5" /></div>
+            <div><p className="text-[11px] font-bold uppercase tracking-wider text-dark-900/65">Connected operations</p><h2 className="mt-1 text-lg font-semibold text-dark-900">Web & mobile access</h2></div>
+          </div>
+          <ul className="mt-4 space-y-2.5 text-sm leading-relaxed text-dark-900/75">
+            <li><strong className="text-dark-900">Link an account:</strong> assigns the role to an existing app account; no invitation is emailed automatically.</li>
+            <li><strong className="text-dark-900">Revoke access:</strong> disables staff account access, revokes sessions and marks devices revoked.</li>
+            <li><strong className="text-dark-900">Restore access:</strong> reactivates the staff record, but does not restore a previously revoked session.</li>
+          </ul>
+          <p className="mt-4 flex items-start gap-2 rounded-xl bg-warm-100 p-3 text-xs leading-relaxed text-dark-900/70"><Clock className="h-4 w-4 shrink-0" /> Last active is the recorded timestamp, not a live online or device count.</p>
+        </section>
+      </div>
+      <section className="rounded-2xl border border-dark-900/10 bg-white p-4 shadow-sm sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div><h2 className="text-lg font-semibold text-dark-900">Team directory</h2><p className="mt-1 text-xs text-dark-900/65" aria-live="polite">{isLoading || error ? "Waiting for verified directory" : `${filteredStaff.length} of ${totalStaff} members`}</p></div>
+          {isFiltered && <button type="button" onClick={clearFilters} className="admin-btn-outline">Clear filters</button>}
+        </div>
+        <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label="Filter by access status">
+          {([{value: "all", label: "All", count: totalStaff}, {value: "active", label: "Active", count: activeStaff}, {value: "inactive", label: "Inactive", count: totalStaff-activeStaff}, {value: "super", label: "Super admins", count: superAdmins}] as const).map(({value,label,count}) => <button key={value} type="button" aria-pressed={statusFilter===value} onClick={() => setStatusFilter(value)} className={cn("min-h-10 rounded-full border px-3 py-2 text-xs font-semibold transition-colors",statusFilter===value ? "border-orange-300 bg-orange-100 text-orange-900" : "border-dark-900/10 bg-white text-dark-900/70 hover:bg-warm-100")}>{label} <span className="ml-1 tabular-nums">{isLoading || error ? "—" : count}</span></button>)}
+        </div>
+        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          <SearchInput value={search} onChange={setSearch} placeholder="Name, role, department or account ID" />
+          <select aria-label="Filter by role" className="admin-input" value={roleFilter} onChange={(e)=>setRoleFilter(e.target.value)}><option value="">All roles</option>{availableRoles.map(role=><option key={role} value={role}>{roleLabel(role)}</option>)}</select>
+          <select aria-label="Filter by department" className="admin-input" value={departmentFilter} onChange={(e)=>setDepartmentFilter(e.target.value)}><option value="">All departments</option>{availableDepartments.map(dept=><option key={dept} value={dept}>{dept}</option>)}</select>
+        </div>
+      </section>
 
       {/* Staff table */}
       <TableShell
@@ -493,7 +545,7 @@ export default function StaffPage() {
         error={error}
         errorRetry={fetchStaff}
         hasData={filteredStaff.length > 0}
-        filtered={search.length > 0}
+        filtered={isFiltered}
         emptyImage={EMPTY_IMAGES.customers}
         emptyTitle="No team members"
         emptySubtitle="Invite your operations, finance and support team."
@@ -514,7 +566,7 @@ export default function StaffPage() {
                   <th>Department</th>
                   <th>Super Admin</th>
                   <th>Status</th>
-                  <th>Created</th>
+                  <th>Last active</th>
                   <th className="text-right">Actions</th>
                 </tr>
               </thead>
@@ -523,14 +575,14 @@ export default function StaffPage() {
                   <tr key={member.id}>
                     <td data-label="Member">
                       <p className="font-medium text-dark-900">
-                        {member.profiles?.full_name || "—"}
+                        {member.profiles?.full_name || "Unnamed account"}
                       </p>
                       <p className="text-[11px] text-dark-900/40">
                         {member.user_id ? `user ${member.user_id.slice(0, 8)}` : "no linked user"}
                       </p>
                     </td>
                     <td data-label="Role">
-                      <StatusBadge status={member.role} />
+                      <span className="inline-flex rounded-lg bg-warm-100 px-2.5 py-1 text-xs font-semibold text-dark-900">{roleLabel(member.role)}</span>
                     </td>
                     <td data-label="Department">
                       <span className="text-sm text-dark-900/60">
@@ -538,7 +590,7 @@ export default function StaffPage() {
                       </span>
                     </td>
                     <td data-label="Super Admin">
-                      {member.is_super_admin ? (
+                      {(member.is_super_admin || member.role === "super_admin") ? (
                         <span className="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2.5 py-0.5 text-[11px] font-semibold text-rose-700">
                           <ShieldCheck className="h-3.5 w-3.5" />
                           Yes
@@ -548,9 +600,11 @@ export default function StaffPage() {
                       )}
                     </td>
                     <td data-label="Status">
+                      <div className="flex items-center gap-2">
+                      <StatusBadge status={member.is_active ? "active" : "inactive"} />
                       <button
                         onClick={() => member.is_active ? setDeleteStaff(member) : handleToggleActive(member)}
-                        disabled={togglingId === member.id || !canDelete} aria-pressed={member.is_active} title={deleteBlockedReason ?? undefined}
+                        disabled={!!togglingId || !canDelete || !member.user_id || ((member.is_super_admin || member.role === "super_admin") && !perms.isSuperAdmin)} aria-pressed={member.is_active} title={deleteBlockedReason ?? undefined}
                         aria-label={`Toggle ${member.role} active status`}
                         className={cn(
                           "relative inline-flex h-6 w-11 items-center rounded-full transition-colors disabled:opacity-50",
@@ -564,16 +618,17 @@ export default function StaffPage() {
                           )}
                         />
                       </button>
+                      </div>
                     </td>
-                    <td data-label="Created">
-                      <span className="text-sm text-dark-900/50">
-                        {member.created_at ? formatDate(member.created_at) : "—"}
+                    <td data-label="Last active">
+                      <span className="text-sm text-dark-900/75">
+                        {member.last_active ? formatDate(member.last_active) : "Not recorded"}
                       </span>
                     </td>
                     <td data-label="Actions">
                       <div className="flex items-center justify-end gap-1">
                         <button
-                          onClick={() => openEdit(member)} disabled={!canDelete} title={deleteBlockedReason ?? undefined}
+                          onClick={() => openEdit(member)} disabled={!canDelete || !member.user_id || ((member.is_super_admin || member.role === "super_admin") && !perms.isSuperAdmin)} title={deleteBlockedReason ?? undefined}
                           className="rounded-lg p-1.5 text-dark-900/40 transition-all hover:bg-dark-900/5 hover:text-brand-500"
                           aria-label="Edit staff"
                         >
@@ -601,7 +656,7 @@ export default function StaffPage() {
             <button onClick={() => setCreateOpen(false)} className="admin-btn-ghost">
               Cancel
             </button>
-            <button onClick={handleInvite} disabled={creating} className="admin-btn-primary">
+            <button onClick={handleInvite} disabled={creating || !canDelete || !createRole} className="admin-btn-primary">
               {creating && <Loader2 className="h-4 w-4 animate-spin" />}
               {!creating && (createUserId.trim() ? <Link2 className="h-4 w-4" /> : <Mail className="h-4 w-4" />)}
               {createUserId.trim() ? "Create & Link" : "Generate Invite"}
@@ -620,30 +675,13 @@ export default function StaffPage() {
               onChange={(e) => setCreateRole(e.target.value)}
               className="admin-input"
             >
-              {ROLES.map((role) => (
+              <option value="" disabled>Choose a role</option>
+              {ROLES.filter(role => role !== "super_admin" || perms.isSuperAdmin).map((role) => (
                 <option key={role} value={role}>
                   {role.replace(/_/g, " ")}
                 </option>
               ))}
             </select>
-          </div>
-
-          <div>
-            <label htmlFor="staff-invite-email" className="admin-label">
-              Invitee email
-            </label>
-            <input
-              id="staff-invite-email"
-              type="email"
-              value={createEmail}
-              onChange={(e) => setCreateEmail(e.target.value)}
-              placeholder="name@company.com"
-              className="admin-input"
-            />
-            <p className="mt-1.5 text-[11px] text-dark-900/40">
-              Used only to write the invitation. The database stores no emails and the
-              customers view returns a blank one, so we can’t look up an account from it.
-            </p>
           </div>
 
           <div>
@@ -708,7 +746,7 @@ export default function StaffPage() {
             <button onClick={() => setEditOpen(false)} className="admin-btn-ghost">
               Cancel
             </button>
-            <button onClick={handleEdit} disabled={savingEdit} className="admin-btn-primary">
+            <button onClick={handleEdit} disabled={savingEdit || !canDelete} className="admin-btn-primary">
               {savingEdit && <Loader2 className="h-4 w-4 animate-spin" />}
               Save Changes
             </button>
@@ -726,7 +764,7 @@ export default function StaffPage() {
               onChange={(e) => setEditRole(e.target.value)}
               className="admin-input"
             >
-              {ROLES.map((role) => (
+              {[...new Set([editStaff?.role ?? "", ...ROLES].filter(Boolean))].filter(role => role !== "super_admin" || perms.isSuperAdmin).map((role) => (
                 <option key={role} value={role}>
                   {role.replace(/_/g, " ")}
                 </option>
@@ -741,7 +779,7 @@ export default function StaffPage() {
       <ConfirmDialog
         open={!!deleteStaff}
         title="Revoke staff access?"
-        message={`This signs out the selected ${deleteStaff?.role.replaceAll("_", " ")} and blocks admin access. You can restore access from Staff & Roles.`}
+        message={`This disables the selected ${deleteStaff?.role.replaceAll("_", " ")} account for Mission Control and mobile session checks. Restoring access may require a new sign-in.`}
         confirmText="Revoke access"
         onCancel={() => setDeleteStaff(null)}
         onConfirm={handleDelete}

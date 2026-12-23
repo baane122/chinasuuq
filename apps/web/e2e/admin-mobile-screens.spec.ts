@@ -44,9 +44,12 @@ test("staff preview the app feed, confirm a pin and remove it without changing p
     } });
   });
 
-  await page.goto("/admin/trending/?tab=mobile&limit=2&window=30");
+  await page.goto("/admin/trending/?limit=2&window=30");
   const panel = page.getByRole("region", { name: "Mobile screens" });
   await expect(panel.getByText("$10.00", { exact: true })).toBeVisible();
+  await expect(panel.getByText("Popular on the Chinese marketplaces", { exact: true })).toBeVisible();
+  await expect(panel.getByLabel("Preview feed mix")).toContainText("Source sales");
+  await expect(panel.getByText(/0 staff picks · 0 activity ranked · 1 source-market sales · 19 unfilled/)).toBeVisible();
   expect(windows.length).toBeGreaterThan(0);
   expect(windows.every(row => row.p_days === 7 && row.p_limit === 20)).toBe(true);
   await panel.getByRole("button", { name: "Soomaali" }).click();

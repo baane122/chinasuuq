@@ -21,7 +21,7 @@ const destinations = [
   { icon: Images, title: "Mobile home banners", copy: "Preview and edit banners for 1.0.0 build 7 and later", href: "/admin/mobile/" },
   { icon: ScanSearch, title: "Unified search", copy: "Check keyword, photo and link setup across four marketplaces", href: "/admin/market-search/" },
   { icon: ShoppingBag, title: "Product catalogue", copy: "Edit listings, photos and stock", href: "/admin/products/?status=active&view=grid" },
-  { icon: CircleDollarSign, title: "Prices & checkout", copy: "Manage currency conversion", href: "/admin/settings/?tab=currency" },
+  { icon: CircleDollarSign, title: "Currency settings", copy: "Manage currency conversion", href: "/admin/settings/?tab=currency" },
   { icon: PackageSearch, title: "Sourcing requests", copy: "Review items sent from marketplaces", href: "/admin/sourcing/" },
   { icon: Package, title: "My orders", copy: "Update customer tracking stages", href: "/admin/orders/" },
   { icon: CreditCard, title: "Payment history", copy: "Review receipts and confirm payments", href: "/admin/payments/" },
@@ -100,11 +100,13 @@ export default function MobileScreens({ lang, setLang, edit, loadingPins, pinned
   }, [data, browse, search]);
 
   const hasActivity = data?.cards.some(c => c.source === "behaviour");
-  const pinCount = Math.min(data?.pins.length ?? 0, MOBILE_SLOTS);
+  const pinCount = data?.cards.filter(c => c.source === "pinned").length ?? 0;
+  const activityCount = data?.cards.filter(c => c.source === "behaviour").length ?? 0;
+  const marketCount = data?.cards.filter(c => c.source === "bestseller").length ?? 0;
   const heading = browse ? so ? "Eeg Alaabta" : "Browse products"
     : hasActivity ? so ? "Alaabta ugu caansan toddobaadkan" : "Trending this week"
     : pinCount ? so ? "Waxa kuu soo xulnay" : "Picked for you"
-    : so ? "Caan ka ah suuqyada Shiinaha" : "Marketplace favourites";
+    : so ? "Caan ka ah suuqyada Shiinaha" : "Popular on the Chinese marketplaces";
   const capped = data?.total != null ? data.total > MOBILE_ROWS : data?.browse.length === MOBILE_ROWS;
   const stale = !!data && (data.pins.some(p => !pinnedRank.has(p.id)) || (!capped && pinnedRank.size !== data.pins.length));
   const allowed = edit && !loading && !failed && !saving && !stale;
@@ -128,12 +130,27 @@ export default function MobileScreens({ lang, setLang, edit, loadingPins, pinned
     <div className="grid min-w-0 grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_310px]">
       <section className="admin-card min-w-0 p-4 sm:p-5" aria-label="Mobile screens">
         <header className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="flex items-center gap-2 text-base font-semibold"><Smartphone size={19} className="text-[var(--action)]" /> App preview</h2>
+          <h2 className="flex items-center gap-2 text-base font-semibold"><Smartphone size={19} className="text-[var(--action)]" /> Mobile feed preview</h2>
           <div className="admin-segment" role="group" aria-label="Preview language">
             <button onClick={() => setLang("en")} aria-pressed={!so}>English</button>
             <button onClick={() => setLang("so")} aria-pressed={so}>Soomaali</button>
           </div>
         </header>
+        <p className="mt-2 text-xs leading-relaxed text-[var(--admin-text-muted)]">Read-only customer preview based on the app’s 7-day / 20-card rules. Editing controls are staff-only. Phones may show cached cards until refreshed.</p>
+        {data && !failed && (
+          <div className="mt-4 grid grid-cols-3 gap-1.5 sm:gap-3" aria-label="Preview feed mix">
+            {[
+              [pinCount, "Staff picks", "bg-orange-50 text-orange-900 border-orange-200"],
+              [activityCount, "Activity ranked", "bg-sky-50 text-sky-900 border-sky-200"],
+              [marketCount, "Source sales", "bg-amber-50 text-amber-900 border-amber-200"],
+            ].map(([count, label, style]) => (
+              <div key={label} className={"min-w-0 rounded-xl border p-2 sm:p-3 " + style}>
+                <div className="text-xl font-black tabular-nums">{loading ? "…" : count}</div>
+                <div className="text-[10px] font-semibold leading-tight sm:text-xs">{label}</div>
+              </div>
+            ))}
+          </div>
+        )}
         <div className="my-4 flex flex-wrap items-center justify-between gap-2">
           <div className="admin-segment" role="group" aria-label="App screen">
             <button onClick={() => setBrowse(false)} aria-pressed={!browse}>Home</button>
@@ -164,8 +181,8 @@ export default function MobileScreens({ lang, setLang, edit, loadingPins, pinned
                 const money = mobilePrice(p, data.rate);
                 const pinned = p.curation.featured;
                 const badge = pinned ? so ? "La soo xulay" : "Our pick"
-                  : source === "behaviour" ? "#" + (idx+1)
-                  : source === "bestseller" ? p.sales_count + (so ? " la iibiyay" : " sold") : null;
+                  : source === "behaviour" ? (so ? "Dhaqdhaqaaq" : "Activity ranked")
+                  : source === "bestseller" ? p.sales_count + (so ? " suuqa laga iibiyay" : " source sales") : null;
                 return (
                   <article key={p.id} className="w-[min(174px,82%)] shrink-0 snap-start overflow-hidden rounded-xl border border-[var(--admin-border)]">
                     <Link className="block focus-visible:outline-offset-[-3px]" aria-label={"Find in Products — " + title}
@@ -208,8 +225,8 @@ export default function MobileScreens({ lang, setLang, edit, loadingPins, pinned
           </div>}
           <div className="mt-3 grid gap-1 text-xs leading-relaxed text-[var(--admin-text-muted)]" role="status">
             <strong className="text-[var(--admin-text)]">{loading ? "Refreshing…" : browse
-              ? rows.length + " matching listings · sorted by marketplace sales"
-              : pinCount + " staff picks · " + (data.cards.length - pinCount) + " automatic · " + MOBILE_SLOTS + " slots"}</strong>
+              ? rows.length + " matching listings · sorted by source-market sales"
+              : pinCount + " staff picks · " + activityCount + " activity ranked · " + marketCount + " source-market sales · " + (MOBILE_SLOTS - data.cards.length) + " unfilled of " + MOBILE_SLOTS + " slots"}</strong>
             {pinnedRank.size >= MOBILE_SLOTS && <p>All Home slots are pinned. Unpin a product or arrange your first 20 picks.</p>}
             {stale && <p>The saved pins changed. Refresh before editing.</p>}
             {capped && <p>The app loads up to 200 active products. Other devices may load a different set.</p>}
@@ -229,11 +246,11 @@ export default function MobileScreens({ lang, setLang, edit, loadingPins, pinned
             <ArrowUpRight size={15} />
           </Link>
         ))}
-        <p className="p-4 text-xs leading-relaxed text-[var(--admin-text-muted)]">Earlier builds keep their original banners. Marketplace icons and the Somalia quote collection still require an app update.</p>
+        <p className="p-4 text-xs leading-relaxed text-[var(--admin-text-muted)]">Saved product picks use existing shared catalogue data. Banner controls require 1.0.0 build 7 or later. A phone can retain cache between refreshes.</p>
       </SectionCard>
       <ConfirmDialog open={pending !== null} loading={saving} danger={removing}
         title={removing ? "Unpin this product?" : "Pin this product to Home?"}
-        message={!valid || (!allowed && !saving) ? "The shelf changed or is refreshing. Close this dialog and check the latest picks."
+        message={!valid || (!allowed && !saving) ? "The saved picks changed or are refreshing. Close this dialog and check the latest picks."
           : (pending && pickTitle(pending, lang) || "This product") + (removing
             ? " will lose its staff placement and pin note. It may still appear automatically."
             : " will join the shared staff picks on the next refresh.")}

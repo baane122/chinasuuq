@@ -366,3 +366,18 @@
   .admin-shell [aria-label="Command palette"] [role="option"] { min-height: 44px; }
   .admin-shell [aria-label="Command palette"] input { min-width: 0; font-size: 16px; }
 }
+
+/* Unified Market operations polish: shared by every Mission Control workspace. */
+.desk-title{position:relative;border-bottom:1px solid var(--admin-border);padding-bottom:clamp(11px,1.35vw,19px)}
+.desk-title h1{font-weight:750;line-height:1.12}
+.admin-shell .admin-card{box-shadow:0 5px 18px #2b170807,0 1px 2px #2b170805}
+.admin-shell .admin-btn-primary:disabled,.admin-shell .admin-btn-outline:disabled{cursor:not-allowed;opacity:.55}
+.admin-shell .admin-table td{vertical-align:middle}
+.admin-shell .admin-table button:has(svg:only-child){min-width:36px;min-height:36px;display:inline-grid;place-items:center}
+.admin-shell :is(.admin-card,.admin-table) :where(a):focus-visible{outline-offset:3px}
+@media(max-width:600px){
+ .desk-title{align-items:flex-start;gap:13px}
+ .desk-title>div:nth-child(2){width:100%}
+ .desk-title>div:nth-child(2)>.admin-btn-primary{min-height:42px}
+ .admin-shell .admin-table button:has(svg:only-child){min-width:38px;min-height:38px}
+}

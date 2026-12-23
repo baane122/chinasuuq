@@ -82,6 +82,7 @@ import {
   KeyRound,
   AlertTriangle,
   RefreshCw,
+  Smartphone, Bell, Copy, FilterX,
 } from "lucide-react";
 
 type Audience = "all" | "customer" | "id";
@@ -161,6 +162,8 @@ export default function NotificationsComposerPage() {
   const [logLoading, setLogLoading] = useState(true);
   /** Non-null when the history read FAILED — "empty" and "unreadable" are
    *  different statements about the same blank panel. */
+  const [historyQuery, setHistoryQuery] = useState("");
+  const [historyType, setHistoryType] = useState("");
   const [logError, setLogError] = useState<string | null>(null);
   const [logRefreshKey, setLogRefreshKey] = useState(0);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -548,18 +551,35 @@ export default function NotificationsComposerPage() {
     []
   );
 
+  const filteredLog = useMemo(() => {
+    const q = historyQuery.trim().toLowerCase();
+    return log.filter(entry => (!historyType || entry.type === historyType) &&
+      (!q || [entry.title, entry.body, entry.audience].some(value => value.toLowerCase().includes(q))));
+  }, [log, historyQuery, historyType]);
+  const audiencePreview = audience === "all" ? "All customers" : audience === "id" ? (profileId.trim() ? "Selected profile ID" : "Choose a profile ID") : (selectedCustomer ? "Selected customer" : "Choose a customer");
+  const savedCopies = log.reduce((total, entry) => total + entry.delivered, 0);
   return (
     <div className="space-y-6">
       <PageHeader
         title="Notifications"
-        subtitle="Push an in-app message into the customer mobile inbox"
+        subtitle="Compose, preview and manage messages in the customer mobile inbox"
       />
 
+      <section aria-label="Recent inbox summary" className="grid gap-3 sm:grid-cols-3">
+        {[
+          ["Message groups loaded", log.length],
+          ["Inbox rows loaded", savedCopies],
+          ["Channel", "In-app"],
+        ].map(([label, value]) => <div key={label} className="rounded-2xl border border-[var(--admin-border)] bg-[var(--admin-surface)] p-4">
+          <p className="text-xs font-semibold text-[var(--admin-text)]">{label}</p>
+          <p className="mt-2 text-2xl font-semibold text-[var(--admin-text)]">{typeof value === "number" && (logLoading || logError) ? "—" : value}</p>
+        </div>)}
+      </section>
       {/* Scope note — what this screen can and cannot do */}
       <div className="flex items-start gap-3 rounded-xl border border-info/25 bg-info/5 px-4 py-3 text-sm text-info dark:border-info/30 dark:bg-info/10">
         <Info className="mt-0.5 h-4 w-4 shrink-0" />
         <p className="leading-relaxed">
-          Delivery channel is <strong>in-app</strong> (the mobile inbox). The send history below is
+          Delivery channel is <strong>in-app</strong> (the mobile inbox), not OS push, SMS or email. Stored inbox copies are not proof of customer reads. The send history below is
           read from the <code>notifications</code> table and deleting an entry removes it from those
           customers&apos; inboxes for real. It shows every notification row, not only the ones sent from
           this screen, and is capped at the {HISTORY_READ_CAP} newest rows — a very large broadcast can
@@ -616,6 +636,7 @@ export default function NotificationsComposerPage() {
                     <button
                       key={tab.value}
                       type="button"
+                      aria-pressed={active}
                       onClick={() => setAudience(tab.value)}
                       className={cn(
                         "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-all",
@@ -706,7 +727,23 @@ export default function NotificationsComposerPage() {
               </Field>
             )}
 
-            <div className="flex items-center justify-between gap-3 pt-1">
+            <div className="overflow-hidden rounded-2xl border border-orange-200 bg-orange-50 p-4 text-slate-900">
+              <div className="mb-3 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2"><Smartphone size={17} className="text-orange-700"/><span className="text-xs font-semibold">Mobile inbox preview</span></div>
+                <span className="rounded-full bg-white px-2 py-1 text-[10px] font-semibold text-orange-800">Draft</span>
+              </div>
+              <div className="mx-auto max-w-xs rounded-[1.8rem] border border-orange-200 bg-white p-3 shadow-sm">
+                <div className="mx-auto mb-3 h-1 w-12 rounded-full bg-slate-300"/>
+                <div className="flex items-center gap-2 border-b border-slate-100 pb-3 text-sm font-semibold"> <Bell size={15} className="text-orange-600"/> Notifications</div>
+                <div className="mt-3 rounded-xl border border-orange-100 bg-orange-50 p-3 shadow-sm">
+                  <p className="text-[10px] font-semibold text-orange-800">{TYPES.find(t => t.value === type)?.label ?? "Notification"}</p>
+                  <p className="mt-1 break-words text-sm font-bold">{title.trim() || "Your message title"}</p>
+                  <p className="mt-1 whitespace-pre-wrap break-words text-xs leading-relaxed text-slate-700">{body.trim() || "Write your message to see it here."}</p>
+                </div>
+              </div>
+              <p className="mt-3 text-center text-xs text-slate-700">Audience: {audiencePreview} · illustrative preview, not sent</p>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
               <span className="inline-flex items-center gap-1.5 rounded-full border border-dark-900/10 bg-white px-2.5 py-1 text-[11px] font-semibold text-dark-900/55 dark:border-white/10 dark:bg-dark-900 dark:text-neutral-400">
                 <Megaphone className="h-3.5 w-3.5 text-brand-500" /> In-app channel
               </span>
@@ -721,7 +758,7 @@ export default function NotificationsComposerPage() {
         {/* Send history — read from the table, recallable for real */}
         <SectionCard
           title="Send history"
-          subtitle="Read from the notifications table, newest first. Deleting a row here removes the message from that customer's inbox."
+          subtitle="Stored inbox copies, newest first. Recall removes saved copies from customer inboxes."
           actions={
             <button
               onClick={() => setLogRefreshKey((k) => k + 1)}
@@ -734,6 +771,13 @@ export default function NotificationsComposerPage() {
             </button>
           }
         >
+          <div className="mb-4 flex flex-wrap gap-2">
+            <input aria-label="Search message history" placeholder="Search messages or audience" className="admin-input min-w-0 flex-[2_1_150px]" value={historyQuery} onChange={e => setHistoryQuery(e.target.value)} />
+            <select aria-label="Filter notification type" className="admin-input min-w-0 flex-[1_1_130px]" value={historyType} onChange={e => setHistoryType(e.target.value)}>
+              <option value="">All types</option>{TYPES.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
+            </select>
+            <button className="admin-btn-outline" disabled={!historyQuery && !historyType} onClick={() => { setHistoryQuery(""); setHistoryType(""); }}><FilterX size={15}/> Clear</button>
+          </div>
           {logLoading && log.length === 0 ? (
             <div className="space-y-2">
               {Array.from({ length: 3 }).map((_, i) => (
@@ -762,16 +806,16 @@ export default function NotificationsComposerPage() {
                 <RefreshCw className="h-3.5 w-3.5" /> Retry
               </button>
             </div>
-          ) : log.length === 0 ? (
+          ) : filteredLog.length === 0 ? (
             <EmptyState
               image={EMPTY_IMAGES.generic}
               compact
-              title="No notifications sent yet"
-              subtitle="Every message delivered from this screen appears here, newest first, and can be recalled."
+              title={log.length ? "No matching notifications" : "No notifications found"}
+              subtitle={log.length ? "Adjust the filters to see recent stored messages." : "No rows were returned in the recent inbox history."}
             />
           ) : (
             <div className="space-y-3">
-              {log.map((entry) => (
+              {filteredLog.map((entry) => (
                 <div
                   key={entry.id}
                   className="rounded-xl border border-dark-900/[0.06] bg-warm-50 p-4 dark:border-white/[0.08] dark:bg-dark-950"
@@ -795,12 +839,15 @@ export default function NotificationsComposerPage() {
                       )}
                     </button>
                   </div>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <button type="button" className="admin-btn-outline text-xs" disabled={sending} onClick={() => { setTitle(entry.title.slice(0,120)); setBody(entry.body.slice(0,500)); setType(TYPES.some(t => t.value === entry.type) ? entry.type : "system"); setAudience("customer"); setSelectedCustomer(null); setCustomerResults([]); setCustomerSearch(""); setProfileId(""); info("Copied to draft. Select a recipient before sending."); }}><Copy size={14}/> Copy to draft</button>
+                  </div>
                   <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-dark-900/50 dark:text-neutral-500">
                     <span className="rounded-full bg-dark-900/[0.06] px-2 py-0.5 font-semibold dark:bg-white/10">
                       {entry.audience}
                     </span>
                     <span>· {new Date(entry.at).toLocaleString()}</span>
-                    <span>· {entry.sentBy ? `sent by ${entry.sentBy.slice(0, 8)}…` : "sent by system"}</span>
+                    <span>· {entry.sentBy ? `sent by ${entry.sentBy.slice(0, 8)}…` : "author not recorded"}</span>
                     <span className="font-semibold">
                       · {entry.delivered} {entry.delivered === 1 ? "copy" : "copies"} in the inbox
                     </span>

@@ -1,5 +1,7 @@
 "use client";
 
+import { OperationsRail } from "../OperationsRail";
+
 import { usePanelFocus } from "@/components/admin/usePanelFocus";
 
 import { RecordPicker } from "@/components/admin/RecordPicker";
@@ -273,6 +275,7 @@ function SourcingPageContent() {
     if (q) {
       result = result.filter(
         (r) =>
+          r.id.toLowerCase().includes(q) ||
           (r.user_id ?? "").toLowerCase().includes(q) ||
           (r.marketplace ?? "").toLowerCase().includes(q) ||
           (r.destination_city ?? "").toLowerCase().includes(q) ||
@@ -586,6 +589,7 @@ function SourcingPageContent() {
     <div className="space-y-6">
       {/* ── Header ── */}
       <PageHeader
+        eyebrow="Unified Market · Operations"
         title="Sourcing"
         subtitle="Customer requests — quote, approve and purchase from suppliers"
         actions={
@@ -622,6 +626,8 @@ function SourcingPageContent() {
           </div>
         }
       />
+      <OperationsRail desk="sourcing" />
+
 
       {rowCapHit && <RowCapNotice noun="requests" />}
 
@@ -631,7 +637,7 @@ function SourcingPageContent() {
           table. The chosen view is part of the URL (?view=board). */}
       <FilterChips<string>
         options={[
-          { value: "requests", label: "Customer requests", count: requests.length },
+          { value: "requests", label: "Customer requests", count: isLoading || error ? undefined : requests.length },
           { value: "board", label: "Line-item sourcing board" },
         ]}
         value={view}
@@ -640,10 +646,10 @@ function SourcingPageContent() {
 
       {view === "requests" && (
         <PageGrid className="grid-cols-2 sm:grid-cols-4">
-          <StatCard label="Total Requests" value={kpis.total} icon={ClipboardList} tone="brand" delay={0} />
-          <StatCard label="Pending" value={kpis.pending} icon={Clock} tone="warning" delay={1} />
-          <StatCard label="Quoted" value={kpis.quoted} icon={BarChart3} tone="violet" delay={2} />
-          <StatCard label="Purchased" value={kpis.purchased} icon={CheckCircle2} tone="success" delay={3} />
+          <StatCard label="Total Requests" value={isLoading || error ? "—" : kpis.total} icon={ClipboardList} tone="brand" delay={0} />
+          <StatCard label="Pending" value={isLoading || error ? "—" : kpis.pending} icon={Clock} tone="warning" delay={1} />
+          <StatCard label="Quoted" value={isLoading || error ? "—" : kpis.quoted} icon={BarChart3} tone="violet" delay={2} />
+          <StatCard label="Purchased" value={isLoading || error ? "—" : kpis.purchased} icon={CheckCircle2} tone="success" delay={3} />
         </PageGrid>
       )}
 
@@ -667,7 +673,7 @@ function SourcingPageContent() {
         />
         <div className="flex items-center gap-3">
           {view === "requests" && (
-            <button onClick={handleExport} className="admin-btn-outline">
+            <button onClick={handleExport} disabled={isLoading || !!error || !filteredRequests.length} className="admin-btn-outline">
               <Download className="h-3 w-3" /> Export
             </button>
           )}

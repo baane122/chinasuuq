@@ -1,5 +1,7 @@
 "use client";
 
+import { OperationsRail } from "../OperationsRail";
+
 import { RecordPicker } from "@/components/admin/RecordPicker";
 
 import { mutate } from "@/lib/admin/mutations";
@@ -432,6 +434,7 @@ export default function QuotesPage() {
   return (
     <div>
       <PageHeader
+        eyebrow="Unified Market · Operations"
         title="Quotes"
         subtitle="Price quotes issued to customers"
         actions={
@@ -447,6 +450,8 @@ export default function QuotesPage() {
           </button>
         }
       />
+      <OperationsRail desk="quotes" />
+
 
       {rowCapHit && <RowCapNotice noun="quotes" />}
 

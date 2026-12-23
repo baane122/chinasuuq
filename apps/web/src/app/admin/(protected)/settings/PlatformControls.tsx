@@ -21,7 +21,7 @@ export function PlatformBanner() {
       <h2>One platform. In your control.</h2>
       <p>Manage the storefront, app, operations and service connections in one workspace.</p>
     </div>
-    <div className={s.release}><Smartphone size={22}/><div><span>Android download</span><strong>v{androidDownload.version} · Build {androidDownload.build}</strong></div><Link href={androidDownload.href} aria-label="Download current Android APK"><Download size={18}/></Link></div>
+    <div className={s.release}><Smartphone size={22}/><div><span>Android download</span><strong>v{androidDownload.version} · Build {androidDownload.build}</strong></div><a href={androidDownload.href} download aria-label="Download current Android APK"><Download size={18}/></a></div>
   </div>;
 }
 
