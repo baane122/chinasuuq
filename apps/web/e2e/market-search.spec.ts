@@ -79,7 +79,7 @@ test("missing configuration keeps the setup guide, all methods and both accounts
   await page.getByRole("button", { name: "Refresh", exact: true }).click();
   await expect.poll(() => actions.length).toBe(2);
   expect(actions[1]).toEqual({ action: "read" });
-  await expect(page.getByRole("link", { name: "Seller accounts", exact: true }).first()).toHaveAttribute("href", "/admin/marketplaces/");
+  await expect(page.getByRole("link", { name: "Seller accounts", exact: true })).toHaveCount(0);
 });
 
 test("authorized managers can review balances and confirm a stop for exactly one provider", async ({ page }) => {
@@ -138,4 +138,46 @@ test("old staff bookmarks open Staff & Roles and settings no longer duplicates t
   await page.goto("/admin/settings/?tab=staff");
   await expect(page).toHaveURL(/\/admin\/staff\/$/);
   await expect(page.getByRole("heading", {name: "Staff & Roles", exact: true})).toBeVisible();
+});
+
+test("retired seller accounts cannot be pinned, searched or opened, and old bookmarks land in unified search", async ({ page }) => {
+  await setup(page, "super_admin", () => ({ json: usage() }));
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const accountRequests: string[] = [];
+  page.on("request", request => {
+    if (new URL(request.url()).pathname.endsWith("/marketplace_accounts")) accountRequests.push(request.url());
+  });
+  await page.addInitScript(() => localStorage.setItem("chinasuuq.admin.pins.00000000-0000-0000-0000-000000000001",
+    JSON.stringify(["/admin/marketplaces", "/admin/rates"])));
+  await page.goto("/admin/marketplaces/");
+  await expect(page).toHaveURL(/\/admin\/market-search\/$/);
+  await expect(page.getByRole("heading", { name: "Unified search" })).toBeVisible();
+  const nav = page.getByRole("navigation", { name: "Administration" });
+  await expect(nav.getByRole("link", { name: "Seller accounts", exact: true })).toHaveCount(0);
+  await expect(nav.getByRole("link", { name: "Exchange Rates", exact: true })).toHaveCount(1);
+  await nav.getByRole("button", { name: "Edit quick access" }).click();
+  await expect(nav.getByRole("button", { name: "Pin Seller accounts" })).toHaveCount(0);
+  await nav.getByRole("button", { name: "Done editing quick access" }).click();
+  await page.getByRole("button", { name: "Open command palette" }).click();
+  await page.getByRole("combobox", { name: "Search pages and actions" }).fill("Seller accounts");
+  await expect(page.getByRole("option", { name: "Seller accounts", exact: true })).toHaveCount(0);
+  expect(accountRequests).toEqual([]);
+});
+
+test("exchange-rate history is reachable under Currency and stays pinnable", async ({ page }) => {
+  await setup(page, "super_admin", () => ({ json: usage() }));
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/admin/settings/?tab=currency");
+  const nav = page.getByRole("navigation", { name: "Administration" });
+  const rates = { name: "Exchange Rates", exact: true };
+  await expect(nav.getByRole("link", rates)).toHaveCount(0);
+  await page.getByRole("link", { name: "Rate history", exact: true }).click();
+  await expect(page).toHaveURL(/\/admin\/rates\/$/);
+  await expect(nav.getByRole("link", { name: "Settings", exact: true })).toHaveAttribute("aria-current", "page");
+  await nav.getByRole("button", { name: "Edit quick access" }).click();
+  await nav.getByRole("group", { name: "Additional tools" }).getByRole("button", { name: "Pin Exchange Rates" }).click();
+  await nav.getByRole("button", { name: "Done editing quick access" }).click();
+  await page.reload();
+  await expect(nav.getByRole("group", { name: "Quick access" }).getByRole("link", rates)).toHaveAttribute("aria-current", "page");
+  await expect(nav.getByRole("link", rates)).toHaveCount(1);
 });

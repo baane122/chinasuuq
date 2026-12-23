@@ -19,6 +19,7 @@ function afterSignIn() {
     case "whatsapp": return "/admin/whatsapp/";
     case "market-search": return "/admin/market-search/";
     case "landing": return "/admin/landing/";
+    case "rates": return "/admin/rates/";
     default: return "/admin/";
   }
 }

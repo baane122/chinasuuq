@@ -1,10 +1,9 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertCircle, Calculator, Camera, CheckCircle2, ChevronDown, CircleDashed,
-  Coins, Link2, LockKeyhole, RefreshCw, Search, ShieldCheck, Store, Unplug, Wallet,
+  Coins, Link2, LockKeyhole, RefreshCw, Search, ShieldCheck, Unplug, Wallet,
 } from "lucide-react";
 import { z } from "zod";
 import { PageHeader } from "@/components/admin/ui";
@@ -240,7 +239,6 @@ function MarketControls({ access, recheck }: {
   }
 
   const actions = <>
-    <Link href="/admin/marketplaces/" className="admin-btn-outline"><Store size={16} aria-hidden />Seller accounts</Link>
     {access === "admin" && (
       <button type="button" className="admin-btn-primary disabled:opacity-60" disabled={!!pending} onClick={() => submit()}>
         <RefreshCw size={15} className={pending === "read" ? "animate-spin" : ""} aria-hidden />Refresh

@@ -28,7 +28,6 @@ import {
   Ship,
   Boxes,
   Settings,
-  Globe,
   ClipboardList,
   BadgeDollarSign,
   UserCog,
@@ -76,7 +75,6 @@ const NAV_ITEMS_BASE: Omit<NavItem, "badge">[] = [
   { href: "/admin/products", label: "Products", icon: Package },
   { href: "/admin/trending", label: "Trending", icon: Flame },
   { href: "/admin/orders", label: "Orders", icon: ShoppingBag },
-  { href: "/admin/marketplaces", label: "Seller accounts", icon: Globe },
   { href: "/admin/payments", label: "Payments", icon: CreditCard },
   { href: "/admin/rates", label: "Exchange Rates", icon: BarChart3 },
   { href: "/admin/sourcing", label: "Sourcing", icon: ClipboardList },
@@ -108,7 +106,7 @@ const NAV_SECTIONS: { title: string; hrefs: string[] }[] = [
   },
   {
     title: "Catalog",
-    hrefs: ["/admin/products", "/admin/trending", "/admin/landing", "/admin/marketplaces", "/admin/rates"],
+    hrefs: ["/admin/products", "/admin/trending", "/admin/landing"],
   },
   {
     title: "Workspace",
@@ -116,8 +114,10 @@ const NAV_SECTIONS: { title: string; hrefs: string[] }[] = [
   },
 ];
 
-// Only routes from our registry can be moved into Quick access.
-const PINNABLE = new Set(NAV_SECTIONS.flatMap(({ hrefs }) => hrefs));
+// Rate history remains reachable from Currency and can still be pinned.
+const SECONDARY_PARENTS: Record<string, string> = { "/admin/rates": "/admin/settings" };
+const PIN_SECTIONS = [...NAV_SECTIONS, { title: "Additional tools", hrefs: Object.keys(SECONDARY_PARENTS) }];
+const PINNABLE = new Set(PIN_SECTIONS.flatMap(({ hrefs }) => hrefs));
 
 function readPins(key: string): string[] {
   try {
@@ -165,7 +165,8 @@ function AdminNavigation({
     try { localStorage.setItem(key, JSON.stringify(next)); } catch { /* Session only. */ }
   }
   const routes = new Map(items.map(item => [item.href, item]));
-  const sections = editing ? NAV_SECTIONS : [
+  const activePath = pins.includes(pathname) ? pathname : (SECONDARY_PARENTS[pathname] ?? pathname);
+  const sections = editing ? PIN_SECTIONS : [
     { title: "Quick access", hrefs: [...FIXED_LINKS, ...pins] },
     ...NAV_SECTIONS.map(section => ({
       ...section, hrefs: section.hrefs.filter(href => !pins.includes(href)),
@@ -204,8 +205,8 @@ function AdminNavigation({
             const item = routes.get(href);
             if (!item) return null;
             const { icon: Icon, label, badge } = item;
-            const active = item.match ? item.match.includes(pathname)
-              : pathname === href || pathname.startsWith(href + "/");
+            const active = item.match ? item.match.includes(activePath)
+              : activePath === href || activePath.startsWith(href + "/");
             if (editing) {
               const pinned = pins.includes(href);
               return (
@@ -344,8 +345,9 @@ export default function ProtectedLayout({
     let verifiedId: string | undefined;
     // Resume only storefront tools. Never propagate a query string, record ID or arbitrary return URL.
     const signIn = () => {
-      const target = window.location.pathname.match(/^\/admin\/(mobile|whatsapp|market-search|landing)\/?$/);
-      router.replace(target ? "/admin/login/?tool=" + target[1] : "/admin/login");
+      const target = window.location.pathname.match(/^\/admin\/(mobile|whatsapp|market-search|landing|rates|marketplaces)\/?$/);
+      const tool = target?.[1] === "marketplaces" ? "market-search" : target?.[1];
+      router.replace(tool ? "/admin/login/?tool=" + tool : "/admin/login");
     };
     const handleUnauthorized = () => {
       if (disposed) return;

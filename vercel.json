@@ -4,6 +4,8 @@
   "installCommand": "npm ci",
   "outputDirectory": "apps/web/out",
   "redirects": [
+    { "source": "/admin/marketplaces", "destination": "/admin/market-search/", "statusCode": 307 },
+    { "source": "/admin/marketplaces/", "destination": "/admin/market-search/", "statusCode": 307 },
     { "source": "/products/", "destination": "/", "statusCode": 308 },
     { "source": "/products/:path*", "destination": "/", "statusCode": 308 },
     {

@@ -21,7 +21,7 @@ const destinations = [
   { icon: Images, title: "Mobile home banners", copy: "Preview and edit banners for 1.0.0 build 7 and later", href: "/admin/mobile/" },
   { icon: ScanSearch, title: "Unified search", copy: "Check keyword, photo and link setup across four marketplaces", href: "/admin/market-search/" },
   { icon: ShoppingBag, title: "Product catalogue", copy: "Edit listings, photos and stock", href: "/admin/products/?status=active&view=grid" },
-  { icon: CircleDollarSign, title: "Prices & checkout", copy: "Manage currency conversion", href: "/admin/rates/" },
+  { icon: CircleDollarSign, title: "Prices & checkout", copy: "Manage currency conversion", href: "/admin/settings/?tab=currency" },
   { icon: PackageSearch, title: "Sourcing requests", copy: "Review items sent from marketplaces", href: "/admin/sourcing/" },
   { icon: Package, title: "My orders", copy: "Update customer tracking stages", href: "/admin/orders/" },
   { icon: CreditCard, title: "Payment history", copy: "Review receipts and confirm payments", href: "/admin/payments/" },

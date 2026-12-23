@@ -10,9 +10,11 @@ Open [Mission Control](https://chinasuuq.com/admin/) with a staff account. The d
 | --- | --- |
 | [Mobile home](https://chinasuuq.com/admin/mobile/) | Edit one to six banners in English and Somali. Choose a built-in photo or upload an image, choose the destination, reorder, and set rotation. New banners start hidden. Turn on Show banner before publishing. |
 | [WhatsApp templates](https://chinasuuq.com/admin/whatsapp/) | Preview a basket, product enquiry, support request or order status message. Staff can review a real order from Orders. Sending always requires a separate action in WhatsApp. |
-| [Unified search](https://chinasuuq.com/admin/market-search/) | Check the four sources and their keyword, photo and product-link methods. Estimates use local calculations. Confirm live provider approval and spending limits before enabling real searches. Seller accounts are separate. |
+| [Unified search](https://chinasuuq.com/admin/market-search/) | Check the four sources and their keyword, photo and product-link methods. Estimates use local calculations. Confirm live provider approval and spending limits before enabling real searches. |
 | [Home picks](https://chinasuuq.com/admin/trending/?tab=mobile) | Manage pinned products independently of the top banners. |
 | [Website studio](https://chinasuuq.com/admin/landing/) | Edit the public website separately from the mobile home page. |
+
+Seller Accounts is retired; older bookmarks open Unified Search. Exchange-rate history is under Settings → Currency. Existing account and rate records are preserved.
 
 Mobile changes require Android 1.0.0 build 7 or newer. Open or refresh Home to fetch the latest banners. Schedules use East Africa time (UTC+3) and stop at the end time. If no banner qualifies, the app shows its original three. During a connection failure the app uses its last valid copy when available.
 

@@ -70,12 +70,14 @@ test("each web screen renders and links to exported pages and assets on a phone"
   expect(routes.some(route => route.pathname === "/")).toBe(true);
   for (const route of routes) {
     await test.step(route.pathname, async () => {
+      const actualPath = route.pathname === "/admin/marketplaces/" ? "/admin/market-search/" : route.pathname;
       const response = await page.goto(route.pathname);
       expect(response?.status()).toBe(200);
+      await expect(page).toHaveURL(new RegExp(actualPath + "$"));
       const title = route.protected ? ".admin-body h1" : route.pathname === "/admin/login/" ? "h1" : "main h1";
       await expect(page.locator(title).first()).toBeVisible();
       await expect(page.locator("body")).not.toContainText(/Something went wrong|Minified React error|Application error/);
-      expect(new URL(page.url()).pathname).toBe(route.pathname);
+      expect(new URL(page.url()).pathname).toBe(actualPath);
       if (route.protected) {
         const open = page.getByRole("button", { name: "Open menu", exact: true });
         await open.click();
@@ -84,11 +86,11 @@ test("each web screen renders and links to exported pages and assets on a phone"
         const active = nav.locator('a[aria-current="page"]');
         await expect(active).toHaveCount(1);
         const current = new URL((await active.getAttribute("href"))!, page.url());
-        expect(current.pathname.replace(/\/?$/, "/")).toBe(route.pathname);
+        expect(current.pathname.replace(/\/?$/, "/")).toBe(actualPath === "/admin/rates/" ? "/admin/settings/" : actualPath);
         if (route.pathname === "/admin/") {
           const items = await nav.getByRole("link").evaluateAll(links =>
             links.map(link => (link as HTMLAnchorElement).pathname.replace(/\/?$/, "/")));
-          expect(items.sort()).toEqual(routes.filter(r => r.protected).map(r => r.pathname).sort());
+          expect(items.sort()).toEqual(routes.filter(r => r.protected && !["/admin/marketplaces/", "/admin/rates/"].includes(r.pathname)).map(r => r.pathname).sort());
         }
         await page.getByRole("button", { name: "Close menu", exact: true }).click();
         await expect(open).toHaveAttribute("aria-expanded", "false");

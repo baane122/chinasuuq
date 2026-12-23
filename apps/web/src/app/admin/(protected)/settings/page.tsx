@@ -2,6 +2,7 @@
 
 import { useLoaderEffect } from "@/lib/useLoaderEffect";
 import { useState, useEffect, useRef } from "react";
+import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 import { cn } from "@/lib/utils";
 import { Loader2, Save, RefreshCw, CheckCircle2, AlertCircle, Smartphone, Plane, Ship, Truck } from "lucide-react";
@@ -560,6 +561,8 @@ export default function SettingsPage() {
           subtitle="One number controls every price in the admin and the app"
           bodyClassName="space-y-6"
           actions={
+            <>
+            <Link href="/admin/rates/" className="admin-btn-outline h-9">Rate history</Link>
             <button
               onClick={handleRefreshRate}
               disabled={isLoadingRates || isSaving}
@@ -568,6 +571,7 @@ export default function SettingsPage() {
               <RefreshCw className={cn("h-4 w-4", isLoadingRates && "animate-spin")} />
               Fetch Live Rate
             </button>
+            </>
           }
         >
           {!rateFromLiveRow && (
