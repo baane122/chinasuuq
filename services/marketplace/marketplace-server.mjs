@@ -3,6 +3,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { BadSearch } from './marketplace-input.mjs';
 import { createMarketplaceSearch } from './marketplaces.mjs';
 import { config, ledgerPath } from './marketplace-config.mjs';
+import { withVaultCredentials } from './vault-credentials.mjs';
 import { openLedger, usage, stopProvider } from './storage.mjs';
 
 const common={
@@ -144,7 +145,7 @@ export async function startMarketplaceServer({db,settings=config(),port=0,search
 if(import.meta.main) {
   process.umask(0o077);
   const db=openLedger(ledgerPath());
-  const settings=config();
+  const settings=await withVaultCredentials(config());
   const app=await startMarketplaceServer({db,settings,port:Number(process.env.PORT||4173)});
   console.log('ChinaSuuq search API', (settings.origin||app.local)+'/api/marketplace/search');
   console.table(app.service.availability());

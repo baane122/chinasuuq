@@ -22,11 +22,8 @@ import {
 import { supabase, edgeFetch } from "@/lib/supabase";
 import {
   useAdminPermissions,
-  allowed,
   permissionCheckFailureNotice,
-  PERMISSIONS,
 } from "@/lib/admin/permissions";
-import { PermissionNotice } from "@/components/admin/ui";
 
 // Full AI provider CRUD for Mission Control.
 //
@@ -43,6 +40,8 @@ interface ProviderView {
   model?: string;
   api_key_masked?: string;
   is_configured?: boolean;
+  secure_key_editor?: boolean;
+  can_manage?: boolean;
   error?: string;
   tasks?: TaskView[];
 }
@@ -142,8 +141,8 @@ function ProviderCard({
       const r = kind === "save" ? await onSave(current()) : kind === "test" ? await onTest(current()) : onReset ? await onReset() : { ok: false, message: "n/a" };
       setResult(r);
       if (kind === "save" && r.ok) setApiKey("");
-    } catch (e) {
-      setResult({ ok: false, message: "Error: " + (e as Error).message });
+    } catch {
+      setResult({ ok: false, message: "Provider request failed. Check the endpoint and try again." });
     } finally {
       setBusy(null);
     }
@@ -165,7 +164,7 @@ function ProviderCard({
                 </span>
               ) : (
                 <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-medium text-amber-600 border border-amber-200">
-                  <XCircle className="h-3 w-3" /> Fallback
+                  <XCircle className="h-3 w-3" /> Not configured
                 </span>
               )}
             </div>
@@ -210,13 +209,15 @@ function ProviderCard({
         </label>
         <input
           type="password"
+          autoComplete="new-password"
+          aria-label={title + " API key"}
           value={apiKey}
           onChange={(e) => setApiKey(e.target.value)}
-          placeholder={state.apiKeyMasked ? `Stored (${state.apiKeyMasked}) — leave blank to keep` : "sk-..."}
+          placeholder={state.apiKeyMasked ? "Stored key · leave blank to keep on this exact endpoint" : "Enter provider API key"}
           className="w-full rounded-lg border border-dark-200 bg-white px-3 py-2 text-sm text-dark-900 placeholder:text-dark-300 focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500 transition-all"
         />
         <p className="mt-1 text-[11px] text-dark-400">
-          Stored server-side in a service-role-only table. Never exposed to the browser.
+          Stored behind the protected backend. A saved key is never loaded into this input.
         </p>
       </div>
 
@@ -260,7 +261,9 @@ type Blocked = "none" | "auth" | "undeployed" | "error";
 
 export function AiSettingsTab() {
   const perms = useAdminPermissions();
-  const canEdit = allowed(perms, "aiKeys");
+  const [ownerVerified, setOwnerVerified] = useState(false);
+  const [secureEditor, setSecureEditor] = useState(false);
+  const canEdit = !perms.loading && !perms.checksFailed && (perms.isSuperAdmin || perms.grants.has("manage_roles")) && ownerVerified;
   const [global, setGlobal] = useState({ baseUrl: "", model: "", apiKeyMasked: "", configured: false });
   const [tasks, setTasks] = useState<Record<string, TaskView>>({});
   const [isLoading, setIsLoading] = useState(true);
@@ -274,16 +277,18 @@ export function AiSettingsTab() {
     // carries CORS headers, so supabase-js reports it as a fetch failure and
     // every screen shows a misleading "could not reach" message. Catch the
     // common case here: no live session → say exactly that and stop.
-    const { data: sess } = await supabase.auth.getSession();
-    if (!sess?.session) {
-      setBlocked("auth");
-      setNotice("Your admin session has expired. Sign in again and reopen this page.");
-      return;
-    }
+    setOwnerVerified(false);
+    setSecureEditor(false);
     try {
+      const { data: sess } = await supabase.auth.getSession();
+      if (!sess?.session) {
+        setBlocked("auth");
+        setNotice("Your admin session has expired. Sign in again and reopen this page.");
+        return;
+      }
       // Status-aware read: edgeFetch swallows the HTTP code, so use the
       // functions client, which surfaces it on error.context.status.
-      const { data, error } = await supabase.functions.invoke<ProviderView>("ai-settings");
+      const { data, error } = await supabase.functions.invoke<ProviderView>("ai-settings", { method: "GET", timeout: 8000 });
       const status = (error as unknown as { context?: { status?: number } } | null)?.context?.status;
 
       if (status === 404) {
@@ -297,11 +302,13 @@ export function AiSettingsTab() {
       } else if (error) {
         setBlocked("error");
         setNotice("Could not reach the AI settings service. Check your connection and try again.");
-      } else if (!data || (data as ProviderView).error) {
+      } else if (!data || ((data as ProviderView).error && (data as ProviderView).error !== "not_configured")) {
         setBlocked("error");
         setNotice((data as ProviderView)?.error ?? "The AI settings service returned no data.");
       } else {
         const view = data as ProviderView;
+        setSecureEditor(view.secure_key_editor === true);
+        setOwnerVerified(view.can_manage === true);
         setGlobal({
           baseUrl: view.base_url || "",
           model: view.model || "",
@@ -326,10 +333,7 @@ export function AiSettingsTab() {
   const saveGlobal = async (v: { baseUrl: string; model: string; apiKey: string }) => {
     const data = await edgeFetch<{ ok: boolean; message?: string; errors?: string[]; error?: string }>("ai-settings", {
       method: "POST",
-      // api_key omitted entirely when unchanged: the global path requires a
-      // fresh key and does not special-case a masked placeholder, so sending
-      // one would corrupt the stored secret. A blank box now correctly fails
-      // with "api_key_too_short" instead of silently overwriting.
+      // The server retains the key only when the saved endpoint is unchanged.
       body: { base_url: v.baseUrl, model: v.model, ...(v.apiKey ? { api_key: v.apiKey } : {}) },
     });
     if (data.ok) { await load(); return { ok: true, message: "Global provider saved." }; }
@@ -376,21 +380,14 @@ export function AiSettingsTab() {
   }
 
   const taskList = Object.keys(TASK_META);
-  const showEditor = blocked === "none" && canEdit;
+  const showEditor = blocked === "none" && canEdit && secureEditor;
 
   return (
     <div className="space-y-6">
-      {/* RBAC affordance banners — a UI gate only; server RLS stays coarse.
-          Three states, never collapsed into one another: nothing seeded (fail
-          open + tell the operator), your role lacks the grant, or the check
-          itself could not be read (fail closed + say so and offer a retry). */}
-      {!perms.loading && !perms.configured && !perms.checksFailed && (
-        <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300">
-          Permissions not configured — any signed-in staff member can edit AI provider keys until you seed the permission tables.
+      {!perms.loading && !canEdit && !perms.checksFailed && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-800">
+          Only active super admins and staff granted Manage Roles can save, rotate or test provider credentials.
         </div>
-      )}
-      {!perms.loading && perms.configured && !canEdit && (
-        <PermissionNotice required={`${PERMISSIONS.aiKeys.resource}:${PERMISSIONS.aiKeys.action}`} />
       )}
       {!canEdit && permissionCheckFailureNotice(perms) && (
         <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300">
@@ -412,6 +409,18 @@ export function AiSettingsTab() {
         </div>
       )}
 
+      {blocked === "none" && !showEditor && (
+        <div className="space-y-3 rounded-2xl border border-dark-100/50 bg-[var(--admin-surface)] p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-bold text-[var(--admin-text)]">Global provider status</h3>
+            <span className="admin-btn-outline">{global.configured ? "Configured · not tested" : "Not configured"}</span>
+          </div>
+          <p className="text-sm text-[var(--admin-text-muted)]">{global.model ? "Model: " + global.model : "No confirmed model."}</p>
+          <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-800">
+            {secureEditor ? "Provider status is read-only for your role. Ask a manager to update credentials." : "New credential entry is paused until the protected credential service is ready. Stored provider settings are unchanged."} No paid test request will be sent.
+          </div>
+        </div>
+      )}
       {showEditor && (
         <>
           {/* Global default provider */}

@@ -1,166 +1,37 @@
-// ChinaSuuq — Test AI provider connection (admin-triggered).
-// POST { base_url?, api_key?, model?, task? }
-// Attempts a minimal GET <base_url>/models to verify credentials, then reports
-// whether the requested model is actually served.
-//
-// WHY THE OPTIONAL FIELDS (fixed 2026-10-04): the Mission Control AI tab shows
-// the stored key as a mask and tells the operator "leave blank to keep" — but
-// this function used to answer a blank key with 422 missing_fields, so
-// "Test connection" could never succeed for an already-saved provider. Now a
-// blank key/base_url/model resolve to the STORED config server-side, per task
-// (task → global fallback), exactly like the functions that make the calls.
-//
-// EXFIL TRAP: resolving a secret from the table means a caller could send
-// base_url=https://attacker.example with a blank key and ask us to attach the
-// real secret. The stored key is therefore only ever used when the effective
-// base_url has the SAME host as the stored provider (or base_url was omitted).
-
-import { corsHeaders } from "../_shared/cors.ts";
-import { requireStaffOrAdmin, unauthorized } from "../_shared/auth.ts";
-import {
-  validateProviderBaseUrl,
-  loadAiProviderConfig,
-  loadAiProviderForTask,
-  type AiProviderConfig,
-  type AiTask,
-} from "../_shared/ai-provider.ts";
-import { createClient } from "jsr:@supabase/supabase-js@2";
-
-const VALID_TASKS: AiTask[] = ["copilot", "translation", "vision", "extraction"];
-
-function sameHost(a: string, b: string): boolean {
-  try {
-    return new URL(a).host === new URL(b).host;
-  } catch {
-    return false;
-  }
+import {createClient} from 'jsr:@supabase/supabase-js@2';
+import {corsHeaders} from '../_shared/cors.ts';
+import {credentialAccess,cleanEndpoint,cleanSecret,endpointApproved} from '../_shared/ai-credentials-access.ts';
+const TASKS=['copilot','translation','vision','extraction','image'];
+const json=(status:number,body:unknown)=>Response.json(body,{status,headers:{...corsHeaders,'Cache-Control':'private, no-store'}});
+const fail=(status:number,error:string,extra:Record<string,unknown>={})=>json(status,{ok:false,error,...extra});
+async function smallJson(response:Response):Promise<any>{
+ const reader=response.body?.getReader();if(!reader)throw Error('invalid_response');
+ const decoder=new TextDecoder();let bytes=0,text='';try{while(true){const {done,value}=await reader.read();if(done)break;bytes+=value.byteLength;if(bytes>1048576){await reader.cancel();throw Error('response_limit');}text+=decoder.decode(value,{stream:true});}return JSON.parse(text+decoder.decode());}finally{reader.releaseLock();}
 }
-
-export async function handler(req: Request) {
-  if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
-  if (req.method !== "POST") return json({ ok: false, error: "method_not_allowed" }, 405);
-
-  // SECURITY: this endpoint performs server-side requests to arbitrary
-  // base_urls with caller-supplied credentials — an open SSRF/abuse probe if
-  // left anonymous. Restrict to verified staff/admins. (requireAdmin 401'd
-  // every staff account because the live role enum has no 'admin' variant.)
-  const admin = await requireStaffOrAdmin(req);
-  if (!admin) return unauthorized("staff_required");
-
-  try {
-    const body = await req.json().catch(() => ({} as Record<string, unknown>));
-    const rawBaseUrl = String((body as Record<string, unknown>)?.base_url || "").trim();
-    const baseUrlArg = rawBaseUrl ? rawBaseUrl.replace(/\/+$/, "") : "";
-    const api_key = String((body as Record<string, unknown>)?.api_key || "").trim();
-    const modelArg = String((body as Record<string, unknown>)?.model || "").trim();
-    const taskRaw = String((body as Record<string, unknown>)?.task || "").trim();
-    const task = VALID_TASKS.includes(taskRaw as AiTask) ? (taskRaw as AiTask) : null;
-    if (taskRaw && !task) {
-      return json({ ok: false, error: "unknown_task", detail: "task must be one of " + VALID_TASKS.join(", ") }, 422);
-    }
-
-    // Stored provider for this task (task row → global row). Service role:
-    // both tables deny anon/authenticated.
-    const supabase = createClient(
-      Deno.env.get("SUPABASE_URL")!,
-      Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
-      { auth: { persistSession: false } }
-    );
-    const stored: AiProviderConfig | null = task
-      ? await loadAiProviderForTask(supabase, task)
-      : await loadAiProviderConfig(supabase);
-
-    const base_url = baseUrlArg || stored?.baseUrl || "";
-    const model = modelArg || stored?.model || "";
-    let key = api_key;
-
-    if (!key) {
-      if (!stored) {
-        return json({
-          ok: false,
-          error: "no_stored_provider",
-          detail: "No saved provider to test" + (task ? " for " + task : "") + " — paste an API key first.",
-        }, 200);
-      }
-      if (baseUrlArg && !sameHost(baseUrlArg, stored.baseUrl)) {
-        // Refuse to hand the stored secret to a different host.
-        return json({
-          ok: false,
-          error: "api_key_required",
-          detail: "That base URL is not the stored provider's host, so the saved key cannot be reused here. Paste the key for this endpoint.",
-        }, 200);
-      }
-      key = stored.apiKey;
-    }
-
-    if (!base_url || !key || !model) {
-      const missing = [!base_url && "base_url", !key && "api_key", !model && "model"].filter(Boolean).join(", ");
-      return json({
-        ok: false,
-        error: "missing_fields",
-        detail: missing + " could not be resolved from the request or the stored provider",
-      }, 422);
-    }
-
-    // SSRF guard: this function fetches a caller-supplied URL server-side, so it
-    // must satisfy the same rules as the stored provider config. Without this an
-    // admin token could probe https://169.254.169.254/ (cloud metadata) or any
-    // internal host.
-    const urlError = validateProviderBaseUrl(base_url);
-    if (urlError) {
-      return json({ ok: false, error: urlError, detail: "base_url must be https with a public host and no credentials or port" }, 422);
-    }
-
-    const modelsUrl = base_url + "/models";
-
-    const resp = await fetch(modelsUrl, {
-      method: "GET",
-      headers: {
-        "Authorization": "Bearer " + key,
-        "Content-Type": "application/json",
-      },
-      signal: AbortSignal.timeout(15000),
-    });
-
-    if (resp.status === 401) {
-      return json({ ok: false, error: "unauthorized", detail: "API key is invalid or expired" }, 200);
-    }
-    if (resp.status === 403) {
-      return json({ ok: false, error: "forbidden", detail: "API key lacks required permissions" }, 200);
-    }
-    if (!resp.ok) {
-      const text = await resp.text().catch(() => "");
-      return json({ ok: false, error: "http_" + resp.status, detail: text.slice(0, 500) }, 200);
-    }
-
-    const data = await resp.json();
-    const models = Array.isArray(data?.data) ? data.data.map((m: any) => m.id || m.name).filter(Boolean) : [];
-    const modelFound = models.some((m: string) => m.toLowerCase() === model.toLowerCase());
-
-    return json({
-      ok: true,
-      models_available: models.length,
-      model_found: modelFound,
-      model_requested: model,
-      note: modelFound
-        ? "Connection successful" + (api_key ? "" : " with the stored key") + ". Model is available."
-        : "Connection successful but model '" + model + "' not found in available models. Models: " + models.slice(0, 10).join(", "),
-    }, 200);
-  } catch (e) {
-    const msg = (e as Error).message || "unknown";
-    if (msg.includes("timeout")) {
-      return json({ ok: false, error: "timeout", detail: "Connection timed out after 15s — check base URL" }, 200);
-    }
-    return json({ ok: false, error: "connection_failed", detail: msg }, 200);
-  }
+export async function handler(req:Request){
+ if(req.method==='OPTIONS')return new Response('ok',{headers:corsHeaders});if(req.method!=='POST')return fail(405,'method_not_allowed');
+ const access=await credentialAccess(req);if(!access.ok)return fail(access.status,access.error);if(!access.canManage)return fail(403,'manage_roles_required');
+ try{
+  const body=await req.json().catch(()=>null);if(!body||typeof body!=='object'||Array.isArray(body))return fail(400,'invalid_body');
+  const task=body.task;if(task!==undefined&&(typeof task!=='string'||!TASKS.includes(task)))return fail(422,'invalid_task');
+  for(const field of ['base_url','model','api_key'])if(body[field]!==undefined&&typeof body[field]!=='string')return fail(422,'invalid_fields');
+  const db=createClient(Deno.env.get('SUPABASE_URL')!,Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,{auth:{persistSession:false,autoRefreshToken:false}});
+  const fields='base_url,model,api_key,is_configured';
+  const global=await db.from('ai_provider_config').select(fields).eq('id',1).maybeSingle();if(global.error)return fail(503,'settings_read_failed');
+  const local=task?await db.from('ai_provider_tasks').select(fields).eq('task',task).maybeSingle():{data:null,error:null};if(local.error)return fail(503,'settings_read_failed');
+  const stored=local.data?.is_configured&&local.data?.api_key?local.data:global.data?.is_configured&&global.data?.api_key?global.data:null;
+  const base=cleanEndpoint(body.base_url?.trim()||stored?.base_url);const model=(body.model?.trim()||stored?.model||'').trim();
+  if(!base||!model||model.length>200||/[\u0000-\u001f\u007f]/.test(model))return fail(422,'invalid_endpoint_or_model');
+  const hasNew=typeof body.api_key==='string'&&body.api_key.trim()!=='';
+  let key=hasNew?cleanSecret(body.api_key):null;
+  if(hasNew&&!key)return fail(422,'invalid_api_key');
+  if(!hasNew){if(!stored?.api_key)return fail(422,'api_key_required');if(cleanEndpoint(stored.base_url)!==base)return fail(422,'api_key_required_for_changed_endpoint');key=stored.api_key;}
+  if(!endpointApproved(base,[local.data?.is_configured?local.data.base_url:null,global.data?.is_configured?global.data.base_url:null]))return fail(422,'provider_endpoint_not_approved');
+  const response=await fetch(base+'/models',{method:'GET',headers:{Authorization:'Bearer '+key,Accept:'application/json'},redirect:'error',cache:'no-store',signal:AbortSignal.timeout(12000)});
+  if(!response.ok){await response.body?.cancel().catch(()=>{});return fail(200,response.status===401?'provider_unauthorized':response.status===403?'provider_forbidden':response.status===429?'provider_rate_limited':'provider_http_error',{provider_status:response.status});}
+  const data=await smallJson(response);if(!Array.isArray(data?.data))return fail(200,'model_list_unverified');
+  const found=data.data.some((entry:any)=>typeof(entry?.id??entry?.name)==='string'&&(entry.id??entry.name).toLowerCase()===model.toLowerCase());
+  return json(200,{ok:found,reachable:true,model_found:found,models_available:data.data.length,...(found?{note:'Connection accepted; requested model is listed.'}:{error:'model_not_listed',detail:'Provider responded, but the requested model was not verified.'})});
+ }catch(e){return fail(200,(e instanceof Error&&['TimeoutError','AbortError'].includes(e.name))?'provider_timeout':'connection_failed');}
 }
-
-function json(body: unknown, status = 200) {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { ...corsHeaders, "Content-Type": "application/json" },
-  });
-}
-
-
-Deno.serve(handler);
+Deno.serve(req=>handler(req));

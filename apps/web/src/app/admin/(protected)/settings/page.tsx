@@ -10,6 +10,8 @@ import { z } from "zod";
 import { androidDownload } from "@/lib/androidDownload";
 import { checkoutFreight, estimateLine } from "./checkoutFreight";
 import { AiSettingsTab } from "@/components/admin/AiSettingsTab";
+import { PlatformBanner, PlatformControls, PlatformHealth, ApiConnectionsIntro } from "./PlatformControls";
+import { MarketplaceCredentials } from "./MarketplaceCredentials";
 import { PageHeader, SectionCard, Field } from "@/components/admin/ui";
 import { adminErrorMessage, saveExchangeRate } from "@/lib/admin/supabase-data";
 import {
@@ -21,7 +23,7 @@ import {
   normalizeCnyPerUsd,
 } from "@/lib/fx";
 
-const tabs = ["General", "Currency", "Shipping", "System Health", "AI Provider"] as const;
+const tabs = ["App & Website", "General", "Currency", "Shipping", "System Health", "API Provider"] as const;
 
 // ONE number to manage: how many yuan make one dollar. The shilling rate is not
 // an owner setting — the checkout display keeps using the fixed 530 SOS per $1
@@ -44,7 +46,7 @@ const shippingMethods = [
 ];
 
 export default function SettingsPage() {
-  const [activeTab, setActiveTab] = useState<string>("General");
+  const [activeTab, setActiveTab] = useState<string>("App & Website");
   const [isSaving, setIsSaving] = useState(false);
   const feedback = useRef<HTMLDivElement>(null);
   const [saveMessage, setSaveMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
@@ -80,56 +82,10 @@ export default function SettingsPage() {
 
   // AI Provider settings are managed by <AiSettingsTab /> (edge functions).
 
-  // System Health
-  const [health, setHealth] = useState<{
-    latencyMs: number | null;
-    sessionEmail: string | null;
-    lastSignIn: string | null;
-    counts: Record<string, number | "err">;
-  }>({ latencyMs: null, sessionEmail: null, lastSignIn: null, counts: {} });
-  const [isCheckingHealth, setIsCheckingHealth] = useState(false);
+  // Account security (never mixed with health results).
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [isUpdatingPassword, setIsUpdatingPassword] = useState(false);
-
-  const runHealthCheck = async () => {
-    setIsCheckingHealth(true);
-    const t0 = performance.now();
-    try {
-      const countsRes = await Promise.all(
-        (
-          [
-            ["Orders", "admin_orders_view"],
-            ["Products", "source_products"],
-            ["Sourcing", "sourcing_requests"],
-            ["Shipments", "shipments"],
-            ["Payments", "payments"],
-            ["Customers", "admin_customers_view"],
-            ["Notifications", "notifications"],
-            ["Marketplaces", "marketplaces"],
-          ] as const
-        ).map(async ([label, table]) => {
-          const { count, error } = await supabase
-            .from(table)
-            .select("id", { count: "exact", head: true });
-          return [label, error ? ("err" as const) : (count ?? 0)] as const;
-        })
-      );
-      const session = await supabase.auth.getSession();
-      setHealth({
-        latencyMs: Math.round(performance.now() - t0),
-        sessionEmail: session.data.session?.user?.email ?? null,
-        lastSignIn: session.data.session?.user?.last_sign_in_at ?? null,
-        counts: Object.fromEntries(countsRes),
-      });
-    } finally {
-      setIsCheckingHealth(false);
-    }
-  };
-
-  useLoaderEffect(() => {
-    if (activeTab === "System Health") return runHealthCheck();
-  }, [activeTab]);
 
   const handlePasswordChange = async () => {
     if (newPassword.length < 8) {
@@ -172,7 +128,7 @@ export default function SettingsPage() {
       window.location.replace(tab.toLowerCase() === "staff" ? "/admin/staff/" : "/admin/market-search/");
       return;
     }
-    const match = tabs.find((t) => t.toLowerCase() === (tab ?? "").toLowerCase());
+    const match = tabs.find((t) => t.toLowerCase() === (tab?.toLowerCase() === "ai provider" ? "api provider" : (tab ?? "").toLowerCase()));
     if (match) {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- one honour of ?tab= on mount
       setActiveTab(match);
@@ -436,7 +392,8 @@ export default function SettingsPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Settings" subtitle="Platform configuration and preferences" />
+      <PageHeader title="Settings" subtitle="Unified Market · Platform and service controls" />
+      <PlatformBanner />
 
       {/* Tabs */}
       <div className="admin-segment flex-wrap" role="group" aria-label="Settings sections">
@@ -449,7 +406,7 @@ export default function SettingsPage() {
               setActiveTab(tab);
               setSaveMessage(null);
               const url = new URL(window.location.href);
-              if (tab === "General") url.searchParams.delete("tab");
+              if (tab === "App & Website") url.searchParams.delete("tab");
               else url.searchParams.set("tab", tab.toLowerCase());
               window.history.replaceState(null, "", url);
             }}
@@ -477,6 +434,8 @@ export default function SettingsPage() {
           <span>{saveMessage.text}</span>
         </div>
       )}
+
+      {activeTab === "App & Website" && <PlatformControls />}
 
       {/* General Settings */}
       {activeTab === "General" && (
@@ -763,77 +722,7 @@ export default function SettingsPage() {
       {/* System Health */}
       {activeTab === "System Health" && (
         <>
-          <SectionCard
-            title="System Health"
-            subtitle="Live database diagnostics and session status"
-            bodyClassName="space-y-5"
-            actions={
-              <button
-                onClick={runHealthCheck}
-                disabled={isCheckingHealth}
-                className="admin-btn-outline h-8 px-3 text-xs"
-              >
-                <RefreshCw className={cn("h-3.5 w-3.5", isCheckingHealth && "animate-spin")} />
-                Re-run check
-              </button>
-            }
-          >
-            <div className="grid gap-3 sm:grid-cols-3">
-              <div className="rounded-2xl border border-dark-900/[0.06] bg-warm-50 p-4">
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-dark-900/40">DB Latency</p>
-                <p className="mt-1 text-xl font-bold text-dark-900">
-                  {health.latencyMs === null ? "—" : `${health.latencyMs} ms`}
-                </p>
-                <p className="mt-0.5 text-[11px] text-dark-900/40">
-                  {health.latencyMs !== null && health.latencyMs < 800 ? "Healthy" : health.latencyMs !== null ? "Slow — check network" : "Run a check"}
-                </p>
-              </div>
-              <div className="rounded-2xl border border-dark-900/[0.06] bg-warm-50 p-4">
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-dark-900/40">Signed in as</p>
-                <p className="mt-1 truncate text-sm font-bold text-dark-900">{health.sessionEmail ?? "—"}</p>
-                <p className="mt-0.5 text-[11px] text-dark-900/40">
-                  {health.lastSignIn ? `Last sign-in ${new Date(health.lastSignIn).toLocaleString()}` : ""}
-                </p>
-              </div>
-              <div className="rounded-2xl border border-dark-900/[0.06] bg-warm-50 p-4">
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-dark-900/40">Connection</p>
-                <p className="mt-1 inline-flex items-center gap-1.5 text-sm font-bold text-success">
-                  <CheckCircle2 className="h-4 w-4" />
-                  Supabase reachable
-                </p>
-                <p className="mt-0.5 text-[11px] text-dark-900/40">8 tables head-counted</p>
-              </div>
-            </div>
-
-            <div className="overflow-hidden rounded-2xl border border-dark-900/[0.06]">
-              <table data-mobile-rows className="admin-table w-full">
-                <thead>
-                  <tr>
-                    <th>Table</th>
-                    <th>Rows</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-dark-900/[0.04]">
-                  {Object.entries(health.counts).length === 0 ? (
-                    <tr>
-                      <td colSpan={2} className="text-center text-sm text-dark-900/40">
-                        {isCheckingHealth ? "Counting rows…" : "No data — run a check."}
-                      </td>
-                    </tr>
-                  ) : (
-                    Object.entries(health.counts).map(([label, count]) => (
-                      <tr key={label}>
-                        <td data-label="Table" className="font-medium text-dark-900">{label}</td>
-                        <td data-label="Rows" className={cn("font-bold", count === "err" ? "text-error" : "text-dark-900")}>
-                          {count === "err" ? "unavailable" : (count as number).toLocaleString()}
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </SectionCard>
+          <PlatformHealth />
 
           <SectionCard
             title="Security — Admin Password"
@@ -877,7 +766,7 @@ export default function SettingsPage() {
       )}
 
       {/* AI Provider Settings */}
-      {activeTab === "AI Provider" && <AiSettingsTab />}
+      {activeTab === "API Provider" && <> <ApiConnectionsIntro /> <MarketplaceCredentials /> <AiSettingsTab /> </>}
     </div>
   );
 }
