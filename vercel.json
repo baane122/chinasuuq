@@ -80,6 +80,27 @@
       ]
     },
     {
+      "source": "/app/ios/:preview/:path*",
+      "headers": [
+        { "key": "X-Robots-Tag", "value": "noindex, nofollow, noarchive" }
+      ]
+    },
+    {
+      "source": "/app/ios/:preview/manifest.json",
+      "headers": [
+        { "key": "expo-protocol-version", "value": "0" },
+        { "key": "expo-sfv-version", "value": "0" },
+        { "key": "Cache-Control", "value": "private, max-age=0, must-revalidate" }
+      ]
+    },
+    {
+      "source": "/app/ios/:preview/main.ios.bundle",
+      "headers": [
+        { "key": "Content-Type", "value": "application/javascript" },
+        { "key": "Content-Disposition", "value": "attachment" }
+      ]
+    },
+    {
       "source": "/app/chinasuuq.apk",
       "headers": [
         {
