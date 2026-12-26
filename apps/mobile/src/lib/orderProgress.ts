@@ -59,3 +59,14 @@ export function paymentLabel(status: string, so: boolean) {
     default: return status?.replace(/_/g, " ") || "—";
   }
 }
+
+// Only submitted orders have a recorded order value. A pending payment must
+// neither inflate the paid total nor make the value of the basket look zero.
+export const activeStages = stages.slice(0, -1).map(([key]) => key) as readonly string[];
+export function openOrderValue(rows: Pick<LocalOrder, "status" | "synced" | "total_usd">[]) {
+  return rows.reduce((cents, order) => {
+    const amount = Number(order.total_usd);
+    return order.synced && activeStages.includes(order.status) && Number.isFinite(amount) && amount >= 0
+      ? cents + Math.round(amount * 100) : cents;
+  }, 0) / 100;
+}

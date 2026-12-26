@@ -1,202 +1,149 @@
-import { GlassPressable } from "@/components/ui/Glass";
 import React, { useState } from "react";
-import { View, Text, StyleSheet, Pressable, LayoutAnimation, Platform, UIManager } from "react-native";
-import { ChevronDown, ChevronRight, Ship, Plane } from "lucide-react-native";
+import { View, Text, StyleSheet, Pressable } from "react-native";
+import { ChevronDown, ArrowRight, ChevronUp, Ship, Plane, Wallet } from "lucide-react-native";
+import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
 import * as Haptics from "expo-haptics";
-import { COLORS, SPACING, RADIUS, FONTS } from "@/lib/theme";
+import { GlassPressable } from "@/components/ui/Glass";
+import { FadeIn } from "@/components/animations/FadeIn";
+import { COLORS, FONTS } from "@/lib/theme";
 import type { LocalOrder } from "@/db";
 import { useI18n } from "@/lib/i18n";
+import { orderLabel, paymentLabel } from "@/lib/orderProgress";
+import { formatUSD } from "@/lib/utils";
 import { OrderInsights } from "./OrderInsights";
+import { OrderLine } from "./OrderTicket";
 
-if (Platform.OS === "android" && UIManager.setLayoutAnimationEnabledExperimental) {
-  UIManager.setLayoutAnimationEnabledExperimental(true);
-}
-
-interface ActiveOrderCardProps {
-  order: LocalOrder;
-  index: number;
-}
-
-export function ActiveOrderCard({ order, index }: ActiveOrderCardProps) {
+export function ActiveOrderCard({ order, index }: { order: LocalOrder; index: number }) {
   const router = useRouter();
   const so = useI18n().locale === "so";
-  const [expanded, setExpanded] = useState(index === 0); // first order expanded by default
-  const method = order.shipping_method === "sea" ? "sea" : "air";
-  const MethodIcon = method === "air" ? Plane : Ship;
-  const itemCount = order.items.reduce((sum, i) => sum + i.quantity, 0);
-  const date = new Date(order.created_at).toLocaleDateString("en-US", {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  });
-
-  const toggle = () => {
-    Haptics.selectionAsync();
-    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-    setExpanded((e) => !e);
-  };
-
+  const [expanded, setExpanded] = useState(index === 0);
+  const air = order.shipping_method === "air";
+  const Mode = air ? Plane : Ship;
+  const Chevron = expanded ? ChevronUp : ChevronDown;
+  const date = new Date(order.created_at);
+  const day = Number.isFinite(date.valueOf())
+    ? date.toLocaleDateString(so ? "so-SO" : "en-US", {
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+      })
+    : "";
   return (
-    <View style={styles.card}>
-      <Pressable accessibilityRole="button" accessibilityState={{ expanded }} onPress={toggle}
-        style={({ pressed }) => [styles.header, pressed && styles.cardPressed]}>
-        <View style={styles.headerLeft}>
-          <View style={[styles.refIcon, { backgroundColor: method === "air" ? COLORS.air + "1A" : COLORS.sea + "1A" }]}>
-            <MethodIcon color={method === "air" ? COLORS.air : COLORS.sea} size={20} />
+    <View style={s.card}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded }}
+        onPress={() => {
+          Haptics.selectionAsync();
+          setExpanded(!expanded);
+        }}
+        style={({ pressed }) => pressed && s.pressed}
+      >
+        <LinearGradient
+          colors={["#FFFAF3", "#FFE2C4", "#FFCB96"]}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={s.head}
+        >
+          <View style={s.row}>
+            <View style={s.grow}>
+              <Text style={s.ref}>{order.reference}</Text>
+              <Text style={s.date}>{expanded ? day : orderLabel(order, so)}</Text>
+            </View>
+            <View style={s.toggle}>
+              <Chevron size={19} color={COLORS.black} />
+            </View>
           </View>
-          <View style={styles.headerInfo}>
-            <Text style={styles.reference}>{order.reference}</Text>
-            <Text style={styles.date}>{date} · {method === "air" ? (so ? "Hawada" : "Air") : (so ? "Badda" : "Sea")}</Text>
-          </View>
-        </View>
-        <View style={styles.toggleWrap}>
-          {expanded ? (
-            <ChevronDown size={20} color={COLORS.primary} />
-          ) : (
-            <ChevronRight size={20} color={COLORS.primary} />
+          {expanded && !!order.city && (
+            <View style={s.lane}>
+              <Text style={s.port}>{so ? "Shiinaha" : "China"}</Text>
+              <View style={s.path} />
+              <Mode color={COLORS.primaryDark} size={21} strokeWidth={2.2} />
+              <View style={s.path} />
+              <Text style={s.port}>{order.city}</Text>
+            </View>
           )}
-        </View>
+        </LinearGradient>
       </Pressable>
-
-      {/* Collapsible body */}
       {expanded && (
-        <View style={styles.body}>
+        <FadeIn duration={240} fromY={5} style={s.body}>
+          <OrderLine order={order} simple />
           <OrderInsights order={order} />
-
-          <View style={styles.summaryRow}>
-            <View style={styles.summaryBlock}>
-              <Text style={styles.summaryLabel}>{so ? "Alaab" : "Items"}</Text>
-              <Text style={styles.summaryValue}>{itemCount}</Text>
-            </View>
-            <View style={styles.summaryDivider} />
-            <View style={styles.summaryBlock}>
-              <Text style={styles.summaryLabel}>{so ? "Goobta" : "Destination"}</Text>
-              <Text style={styles.summaryValue}>{order.city || "—"}</Text>
-            </View>
-            <View style={styles.summaryDivider} />
-            <View style={styles.summaryBlock}>
-              <Text style={styles.summaryLabel}>{so ? "Wadarta" : "Total"}</Text>
-              <Text style={[styles.summaryValue, styles.summaryTotal]}>
-                ${order.total_usd.toFixed(2)}
+          <View style={s.summary}>
+            <View style={s.money}>
+              <Wallet size={16} color={COLORS.textSecondary} />
+              <Text style={s.pay}>
+                {so ? "Lacag bixinta" : "Payment"} · {paymentLabel(order.payment_status, so)}
               </Text>
             </View>
+            <Text style={s.total}>{formatUSD(order.total_usd)}</Text>
           </View>
-
-          {/* Actions */}
-          <View style={styles.actions}>
-            <GlassPressable accessibilityRole="button"
-              style={({ pressed }) => [styles.detailBtn, pressed && { opacity: 0.8 }]}
-              onPress={() => {
-                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                router.push(`/orders/${order.id}`);
-              }}
-            >
-              <Text style={styles.detailBtnText}>{so ? "Faahfaahinta dalabka" : "View order details"}</Text>
-            </GlassPressable>
-          </View>
-        </View>
+          <GlassPressable
+            tone="primary"
+            style={s.action}
+            onPress={() => router.push(`/orders/${order.id}`)}
+          >
+            <Text style={s.actionText}>{so ? "Faahfaahinta dalabka" : "View order details"}</Text>
+            <ArrowRight size={18} color={COLORS.black} />
+          </GlassPressable>
+        </FadeIn>
       )}
     </View>
   );
 }
 
-const styles = StyleSheet.create({
+const s = StyleSheet.create({
   card: {
     backgroundColor: COLORS.white,
-    borderRadius: RADIUS.lg,
-    padding: SPACING.lg,
-    marginBottom: SPACING.md,
+    borderRadius: 24,
+    marginBottom: 14,
     borderWidth: 1,
     borderColor: COLORS.border,
-    shadowColor: COLORS.black,
-    shadowOpacity: 0.04,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 2 },
+    shadowColor: "#713100",
+    shadowOffset: { width: 0, height: 5 },
+    shadowRadius: 14,
+    shadowOpacity: 0.065,
     elevation: 2,
   },
-  cardPressed: { opacity: 0.9 },
-  header: {
+  head: { padding: 16, borderRadius: 23, gap: 16 },
+  row: { flexDirection: "row", gap: 8, alignItems: "center" },
+  grow: { flex: 1, gap: 3 },
+  ref: { fontSize: 16, fontFamily: FONTS.bold, letterSpacing: -0.3, color: COLORS.black },
+  date: { fontSize: 12, fontFamily: FONTS.medium, color: COLORS.textSecondary },
+  toggle: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: "#FFFFFFBA",
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  lane: { flexDirection: "row", alignItems: "center", gap: 7 },
+  path: { height: 1, flex: 1, minWidth: 10, backgroundColor: "#DD873D" },
+  port: { fontFamily: FONTS.bold, color: "#673012", fontSize: 15, flexShrink: 1, maxWidth: "49%" },
+  body: { paddingHorizontal: 16, paddingBottom: 16 },
+  summary: {
+    marginVertical: 17,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
+    flexWrap: "wrap",
+    gap: 8,
   },
-  headerLeft: { flexDirection: "row", alignItems: "center", flex: 1 },
-  refIcon: {
-    width: 44,
-    height: 44,
-    borderRadius: 12,
-    alignItems: "center",
-    justifyContent: "center",
-    marginRight: SPACING.md,
-  },
-  headerInfo: { flex: 1 },
-  reference: {
-    fontSize: 15,
-    fontFamily: FONTS.bold,
-    color: COLORS.black,
-  },
-  date: {
-    fontSize: 12,
-    fontFamily: FONTS.regular,
-    color: COLORS.textSecondary,
-    marginTop: 2,
-  },
-  toggleWrap: {
-    width: 32,
-    height: 32,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  body: {
-    marginTop: SPACING.md,
-  },
-  summaryRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: COLORS.warmWhite,
-    borderRadius: RADIUS.md,
-    padding: SPACING.md,
-    marginTop: SPACING.sm,
-  },
-  summaryBlock: { flex: 1, alignItems: "center" },
-  summaryDivider: {
-    width: 1,
-    height: 24,
-    backgroundColor: COLORS.border,
-  },
-  summaryLabel: {
-    textAlign: "center",
-    fontSize: 11,
-    fontFamily: FONTS.medium,
-    color: COLORS.textSecondary,
-    marginBottom: 3,
-  },
-  summaryValue: {
-    textAlign: "center",
-    fontSize: 14,
-    fontFamily: FONTS.semibold,
-    color: COLORS.black,
-  },
-  summaryTotal: {
-    color: COLORS.black,
-    fontFamily: FONTS.bold,
-  },
-  actions: {
-    flexDirection: "row",
-    marginTop: SPACING.md,
-  },
-  detailBtn: {
-    flex: 1,
+  money: { flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 1 },
+  pay: { fontFamily: FONTS.medium, color: COLORS.textSecondary, fontSize: 13, flexShrink: 1 },
+  total: { fontFamily: FONTS.bold, color: COLORS.black, fontSize: 19, letterSpacing: -0.5 },
+  action: {
     minHeight: 48,
-    borderRadius: RADIUS.md,
-    backgroundColor: COLORS.primary,
+    borderRadius: 24,
+    paddingHorizontal: 16,
+    paddingVertical: 9,
+    flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
+    gap: 9,
   },
-  detailBtnText: {
-    color: COLORS.black,
-    fontSize: 14,
-    fontFamily: FONTS.bold,
-  },
+  actionText: { fontFamily: FONTS.bold, color: COLORS.black, fontSize: 14, flexShrink: 1 },
+  pressed: { opacity: 0.83 },
 });

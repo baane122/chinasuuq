@@ -1,10 +1,10 @@
 {
-  "id": "ce628cba-d70d-460e-9b51-8eb94a3b7462",
-  "createdAt": "2026-12-26T08:20:09.469Z",
+  "id": "1847829d-756f-498c-92c9-10083fc67e37",
+  "createdAt": "2026-12-26T08:33:46.781Z",
   "runtimeVersion": "exposdk:58.0.0",
   "launchAsset": {
-    "key": "bundle-540e145a014b0f48cf20081ccde42841c577253d318105d0399d0b9fa291fefc",
-    "hash": "VA4UWgFLD0jPIAgczeQoQcV3JT0xgQXQOZ0Ln6KR_vw",
+    "key": "bundle-185d30bc7db18c317f216f40bf9c2d1f86b0b58e3c788f5877976bb40b39f4ce",
+    "hash": "GF0wvH2xjDF_IW9Av5wtH4awtY48eI9Yd5drtAs59M4",
     "contentType": "application/javascript",
     "url": "https://chinasuuq.com/app/ios/edff1c494cd0e3c56be1256c/main.ios.bundle"
   },
@@ -731,11 +731,11 @@
       "url": "https://chinasuuq.com/app/ios/edff1c494cd0e3c56be1256c/a/85858afbc050d26f669891d8fd6fc8a7.webp"
     },
     {
-      "key": "399705479bac80d652cb57bb32151151",
-      "hash": "HyHkBCQMZJuZgL8HWCg_86DrdCYZUt9pRXuj_xSUaxI",
+      "key": "383cf700f64843e8d9f1b0bfa71f0b0a",
+      "hash": "gk8HLiaHHfY4bY6YvsrGvCrVstgICbPpc9PnJfk-MzA",
       "fileExtension": ".webp",
       "contentType": "image/webp",
-      "url": "https://chinasuuq.com/app/ios/edff1c494cd0e3c56be1256c/a/399705479bac80d652cb57bb32151151.webp"
+      "url": "https://chinasuuq.com/app/ios/edff1c494cd0e3c56be1256c/a/383cf700f64843e8d9f1b0bfa71f0b0a.webp"
     },
     {
       "key": "62e86db929187225c2c49f12c6583cff",
@@ -743,6 +743,13 @@
       "fileExtension": ".webp",
       "contentType": "image/webp",
       "url": "https://chinasuuq.com/app/ios/edff1c494cd0e3c56be1256c/a/62e86db929187225c2c49f12c6583cff.webp"
+    },
+    {
+      "key": "399705479bac80d652cb57bb32151151",
+      "hash": "HyHkBCQMZJuZgL8HWCg_86DrdCYZUt9pRXuj_xSUaxI",
+      "fileExtension": ".webp",
+      "contentType": "image/webp",
+      "url": "https://chinasuuq.com/app/ios/edff1c494cd0e3c56be1256c/a/399705479bac80d652cb57bb32151151.webp"
     },
     {
       "key": "b51bbec56dc3e6fd87da7c10ab8976eb",
@@ -892,13 +899,6 @@
       "url": "https://chinasuuq.com/app/ios/edff1c494cd0e3c56be1256c/a/caa9cbd4cf936451036bd3ebade53ea7.webp"
     },
     {
-      "key": "383cf700f64843e8d9f1b0bfa71f0b0a",
-      "hash": "gk8HLiaHHfY4bY6YvsrGvCrVstgICbPpc9PnJfk-MzA",
-      "fileExtension": ".webp",
-      "contentType": "image/webp",
-      "url": "https://chinasuuq.com/app/ios/edff1c494cd0e3c56be1256c/a/383cf700f64843e8d9f1b0bfa71f0b0a.webp"
-    },
-    {
       "key": "fd30646ae43822fa2cdad46f043196a5",
       "hash": "ymYXwXMe75YiiSK5xL_x1CEnLdQyiCICRw5ZvK66DcQ",
       "fileExtension": ".webp",
@@ -1041,7 +1041,7 @@
   ],
   "metadata": {},
   "extra": {
-    "scopeKey": "@anonymous/chinasuuq-mobile-ce628cba-d70d-460e-9b51-8eb94a3b7462",
+    "scopeKey": "@anonymous/chinasuuq-mobile-460cb2af-992e-493e-bd3e-6b51118a1a69",
     "expoClient": {
       "name": "ChinaSuuq",
       "slug": "chinasuuq-mobile",

@@ -1,9 +1,14 @@
 // Runs offline against the same model used by the order detail and tracking routes.
 import { mutedNotificationTypes, notificationKey, parseNotificationSettings, subscribeUnreadBadge, refreshUnreadBadge } from "../src/lib/notificationPreferences.ts";
 import assert from "node:assert/strict";
-import { buildOrderProgress, paidOrderTotal, paymentLabel } from "../src/lib/orderProgress.ts";
+import { buildOrderProgress, openOrderValue, paidOrderTotal, paymentLabel } from "../src/lib/orderProgress.ts";
 
 const order = { synced: true, payment_status: "pending", status: "purchasing", total_usd: 30 };
+const pending = { ...order, status: "pending", total_usd: 95.55 };
+assert.equal(paidOrderTotal([pending]), 0);
+assert.equal(openOrderValue([pending, {...pending, synced:false}, {...pending, status:"delivered"},
+  {...pending, status:"cancelled"}, {...pending, status:"unrecognized"}]), 95.55);
+assert.equal(openOrderValue([pending, {...order, status:"shipped", total_usd:0.15}]), 95.7);
 const status = (next, so = false) => buildOrderProgress({ ...order, ...next }, so);
 const progress = status({});
 assert.equal(paymentLabel("confirmed", false), "Paid");
