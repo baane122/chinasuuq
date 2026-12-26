@@ -1,3 +1,5 @@
+import { tier } from "./order-profit";
+
 // Keep calculations in cents. A draft contains no payment or pre-verified funds.
 export type EntryLine = { key: number; name: string; qty: string; price: string };
 
@@ -21,7 +23,7 @@ export function orderAmounts(lines: EntryLine[], freight: string, service: strin
     return { product_name: name.trim(), quantity, unit_price: unit / 100 };
   });
   const shipping = cents(freight || "0");
-  const fee = cents(service || "0");
+  const fee = service === "" ? (tier(subtotal)?.commission ?? 0) : cents(service);
   const total = subtotal + shipping + fee;
   if (!Number.isSafeInteger(total)) throw new Error("Order total is too large.");
   return { items, subtotal_usd: subtotal / 100, shipping_estimate_usd: shipping / 100,

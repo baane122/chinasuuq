@@ -23,7 +23,7 @@ import EmptyCart from "@/components/cart/EmptyCart";
 import { readAddresses } from "@/db";
 import { readShippingPref } from "@/lib/prefs";
 import { refreshFx, useFx } from "@/lib/exchange";
-import { destination, reviewedCheckout, type Destination, type FreightMode } from "@/lib/basketPricing";
+import { destination, type Destination, type FreightMode } from "@/lib/basketPricing";
 import { reviewBasket } from "@/lib/basketReview";
 import { BasketFigures, BasketReviewSheet, DeliveryPicker } from "@/components/cart/BasketReview";
 import type { Marketplace } from "@/types";
@@ -79,10 +79,10 @@ function CartScreenContent() {
   const sideBySide = width >= 640 && fontScale <= 1.2;
   const tab = useSegments()[0] === "(tabs)";
   const so = locale === "so";
-  const { cnyPerUsd, serviceFeeRate } = useFx();
+  const { cnyPerUsd } = useFx();
   const [suggestedCity, setSuggestedCity] = useState<Destination>(() => {
     const initial = destination(user?.city);
-    return initial && (reviewedCheckout || initial !== "Djibouti City") ? initial : "Hargeisa";
+    return initial ? initial : "Hargeisa";
   });
   const [chosenCity, setCity] = useState<Destination>();
   const [suggestedMode, setSuggestedMode] = useState<FreightMode>("air");
@@ -96,7 +96,7 @@ function CartScreenContent() {
     void readAddresses(user.id).then(({ addresses }) => {
       const preferred = addresses.find(row => row.user_id === user.id && row.is_default);
       const saved = destination(preferred?.city);
-      if (active && saved && (reviewedCheckout || saved !== "Djibouti City")) setSuggestedCity(saved);
+      if (active && saved) setSuggestedCity(saved);
     }).catch(() => {});
     void readShippingPref().then(value => {
       if (active && value) setSuggestedMode(value);
@@ -104,8 +104,8 @@ function CartScreenContent() {
     return () => { active = false; };
   }, [user?.id, !!items.length]);
   const [sharing, setSharing] = useState(false);
-  const review = useMemo(() => reviewBasket(items, cnyPerUsd, city, mode, locale, serviceFeeRate),
-    [items, cnyPerUsd, city, mode, locale, serviceFeeRate]);
+  const review = useMemo(() => reviewBasket(items, cnyPerUsd, city, mode, locale),
+    [items, cnyPerUsd, city, mode, locale]);
 
   // Opening the cart precedes money decisions: pull the live rate
   // (non-blocking — a failure keeps the last good cached value).
@@ -175,7 +175,7 @@ function CartScreenContent() {
   }, [items, lines]);
 
   const canReview = items.length > 0 && !blockedLines && !review.invalidQuantity && review.basket.kind !== "short";
-  const canCheckout = canReview && review.basket.kind === "ready" && (!reviewedCheckout || !review.quote);
+  const canCheckout = canReview && review.basket.kind === "ready";
   useEffect(() => {
     if (!canReview) setSharing(false);
   }, [canReview]);

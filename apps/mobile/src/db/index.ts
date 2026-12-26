@@ -8,6 +8,7 @@
 // This is the single source of truth for the screens — they never touch
 // supabase or AsyncStorage directly.
 
+import { hasReviewedBasket } from "@/lib/basketPricing";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { supabase, SUPABASE_URL, withDeadline, RPC_DEADLINE_MS } from "@/lib/supabase";
 import { getCachedCnyPerUsdSync, subscribeFx } from "@/lib/exchange";
@@ -172,6 +173,7 @@ export interface LocalOrderItem {
   product_name: string;
   quantity: number;
   price_usd: number;
+  line_total_usd?: number;
   /** Which app the customer was actually browsing. Discarding this is why
    *  Mission Control cannot say what was bought where. */
   marketplace?: string;
@@ -206,11 +208,11 @@ export interface LocalOrder {
   synced: boolean;
   /** A definite server policy rejection is not a network failure. Keep the
    * original selection locally and require the customer to review it. */
-  sync_issue?: "minimum_cart";
+  sync_issue?: "minimum_cart" | "price_changed";
+  pricing_version?: 2;
   /** Original local receipt identity, retained on successful reconciliation. */
   local_id?: string;
-  /** Server-decided breakdown (submit_mobile_order echo / orders row).
-   *  Absent on queued offline orders, which only carry the client preview. */
+  /** Server receipt once synced. For unsent v2 drafts, the reviewed estimate. */
   subtotal_usd?: number;
   service_fee_usd?: number;
 }
@@ -265,7 +267,7 @@ const ORDER_COLUMNS =
 
 /** Real `order_items` columns, shared by the single-order and list reads. */
 const ORDER_ITEM_COLUMNS =
-  "id, order_id, product_id, product_name, quantity, unit_price, unit_price_cny, exchange_rate, moq_at_purchase, variant, variant_name, marketplace_key, source_url, image_url";
+  "id, order_id, product_id, product_name, quantity, unit_price, total_price, unit_price_cny, exchange_rate, moq_at_purchase, variant, variant_name, marketplace_key, source_url, image_url";
 
 /**
  * Optional out-param that says WHY nothing came back.
@@ -558,14 +560,11 @@ function buildRpcItems(order: LocalOrder) {
   }));
 }
 
-/** One submit path, used by createOrder and by the offline retry queue.
- *  p_service_fee_pct is accepted by the RPC and IGNORED — since migration
- *  202610030008 the fee comes from the admin's setting and every CNY line is
- *  priced at the server's own live rate. We send null rather than a made-up
- *  5% so the wire never claims the phone chose the fee. */
+/** Only older, already queued drafts use the legacy fee contract. A v2
+ * order must never fall through to the scalar endpoint, even on timeout. */
 async function submitMobileOrderRpc(
   order: LocalOrder, owner: string
-): Promise<{ id: string | null; error: string | null; totals: ServerTotals; minimumRejected?: boolean }> {
+): Promise<{ id: string | null; error: string | null; totals: ServerTotals; minimumRejected?: boolean; priceRejected?: boolean }> {
   const session = await orderSession();
   if (!session || session.user.id !== owner) {
     return { id: null, error: "Order session changed", totals: {} };
@@ -574,21 +573,34 @@ async function submitMobileOrderRpc(
   // between building the RPC and dispatching the request.
   // A placed order must resolve: without a deadline a stalled socket leaves
   // checkout on "Placing order…" with the customer's money already committed.
+  const tiered = order.pricing_version === 2;
+  if (tiered && !hasReviewedBasket(order)) {
+    return { id: null, error: "ChinaSuuq: basket price changed, review before submitting", totals: {}, priceRejected: true };
+  }
+  const payload = {
+    p_reference: order.reference,
+    p_shipping_method: order.shipping_method || null,
+    p_delivery_address: order.address || null,
+    p_destination_city: order.city || null,
+    p_notes: order.notes || null,
+    p_items: buildRpcItems(order),
+  };
+  const rpc = tiered
+    ? supabase.rpc("submit_mobile_order_v2", {
+        ...payload,
+        p_expected_goods_cents: Math.round(order.subtotal_usd! * 100),
+        p_expected_fee_cents: Math.round(order.service_fee_usd! * 100),
+        p_expected_total_cents: Math.round(order.total_usd * 100),
+      })
+    : supabase.rpc("submit_mobile_order", { ...payload, p_service_fee_pct: null });
   const { data, error } = await withDeadline(
-    supabase.rpc("submit_mobile_order", {
-      p_reference: order.reference,
-      p_shipping_method: order.shipping_method || null,
-      p_delivery_address: order.address || null,
-      p_destination_city: order.city || null,
-      p_notes: order.notes || null,
-      p_service_fee_pct: null,
-      p_items: buildRpcItems(order),
-    }).setHeader("Authorization", `Bearer ${session.access_token}`),
+    rpc.setHeader("Authorization", `Bearer ${session.access_token}`),
     RPC_DEADLINE_MS,
-    "submit_mobile_order"
+    tiered ? "submit_mobile_order_v2" : "submit_mobile_order"
   );
   if (error) return {
     id: null, error: error.message || "Could not place the order.", totals: {},
+    priceRejected: tiered && error.code === "22023" && error.message?.includes("review before submitting"),
     minimumRejected: error.code === "22023" && error.message === "ChinaSuuq: minimum merchandise cart is $150 USD, excluding fees and shipping",
   };
   const id = (data as any)?.id;
@@ -610,6 +622,9 @@ export async function createOrder(
 ): Promise<CreateOrderResult> {
   if (!userId || (await orderSession())?.user.id !== userId) {
     return { ok: false, error: "Sign in again to place this order." };
+  }
+  if (draft.pricing_version !== 2 || !hasReviewedBasket(draft)) {
+    return { ok: false, error: "ChinaSuuq: basket price changed, review before submitting" };
   }
   if (await isBackendOnline()) {
     const order: LocalOrder = { ...draft, id: "", synced: true };
@@ -677,21 +692,24 @@ export function syncPendingOrders(userId: string): Promise<number> {
     const pending = (await readOrders(userId)).filter((o) => !o.synced && !o.sync_issue && o.status !== "cancelled");
     if (pending.length === 0) return 0;
     const synced = new Map<string, { id: string; totals: ServerTotals; status?: string; payment_status?: string }>();
-    const review = new Set<string>();
+    const review = new Map<string, LocalOrder["sync_issue"]>();
     for (const order of pending) {
       try {
         // submitMobileOrderRpc already carries its own deadline, so one stalled
         // socket can no longer hold the rest of the queue behind it.
-        const existing = await reconcilePendingReference(order, userId);
+        // v2 locks the reference and verifies the complete request before
+        // returning a stored result, even if the exchange rate has moved.
+        const existing = order.pricing_version === 2 ? null : await reconcilePendingReference(order, userId);
         if (existing === undefined) continue;
         if (existing) { synced.set(order.id, existing); continue; }
-        const { id, error, totals, minimumRejected } = await submitMobileOrderRpc(order, userId);
+        const { id, error, totals, minimumRejected, priceRejected } = await submitMobileOrderRpc(order, userId);
+        if (priceRejected) { review.set(order.id, "price_changed"); continue; }
         if (minimumRejected) {
           // A previous attempt may have reached the server before the minimum
           // went live. Check again before marking the draft unsent/terminal.
           const accepted = await reconcilePendingReference(order, userId);
           if (accepted) synced.set(order.id, accepted);
-          else if (accepted === null) review.add(order.id);
+          else if (accepted === null) review.set(order.id, "minimum_cart");
           continue;
         }
         if (!id || error) continue;
@@ -708,7 +726,7 @@ export function syncPendingOrders(userId: string): Promise<number> {
           ...row, local_id: row.local_id ?? row.id, id: saved.id, synced: true, sync_issue: undefined,
           status: saved.status ?? row.status, payment_status: saved.payment_status ?? row.payment_status,
         }, saved.totals));
-        else if (review.has(row.id) && !row.synced && row.status !== "cancelled") row.sync_issue = "minimum_cart";
+        else if (review.has(row.id) && !row.synced && row.status !== "cancelled") row.sync_issue = review.get(row.id);
       }
     });
     return synced.size;

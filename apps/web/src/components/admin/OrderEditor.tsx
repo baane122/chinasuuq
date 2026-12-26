@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
+import { FeePreview } from "./FeePreview";
 import { RecordPicker } from "./RecordPicker";
 import { SidePanel } from "./ui";
 import { supabase } from "@/lib/supabase";
@@ -96,8 +97,9 @@ export function OrderEditor({ existing, close, saved }: {
           </section>
           <div className="grid grid-cols-2 gap-3">
             <label>Shipping estimate<input inputMode="decimal" placeholder="0.00" value={freight} onChange={e => setFreight(e.target.value)} /></label>
-            <label>Service fee<input inputMode="decimal" placeholder="0.00" value={fee} onChange={e => setFee(e.target.value)} /></label>
+            <label>Service fee<input inputMode="decimal" placeholder="Auto" value={fee} onChange={e => setFee(e.target.value)} /></label>
           </div>
+          {preview && <FeePreview goods={preview.subtotal_usd} manual={fee} reset={() => setFee("")} />}
         </>}
         <div className="grid grid-cols-2 gap-3">
           <label>Shipping method<select value={method} onChange={e => setMethod(e.target.value)}>

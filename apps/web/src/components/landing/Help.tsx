@@ -9,12 +9,16 @@ import { useSupportLink } from "@/lib/whatsappPublished";
 
 const questions = [
   {
-    en: ["Can I buy a single item or order in bulk?", "Both. Some suppliers set a minimum order quantity. We’ll confirm it in your quote and can combine purchases from different sellers into one shipment."],
-    so: ["Hal shay ama jumlo ma iibsan karaa?", "Haa. Iibiyeyaasha qaar waxay leeyihiin tiro ugu yar. Waan kuu xaqiijineynaa marka aan qiimaha kuu soo dirno. Alaabta iibiyeyaasha kala duwan hal mar ayaan kuu soo rari karnaa."],
+    en: ["Can I buy a single item or order in bulk?", "Yes. The minimum is $150 in goods across your cart. You can combine items from different sellers. We’ll confirm each supplier’s minimum quantity in your quote."],
+    so: ["Hal shay ama jumlo ma iibsan karaa?", "Haa. Qiimaha guud ee alaabtu waa inuu gaaro ugu yaraan $150. Waxaad isku dari kartaa alaab iibiyeyaal kala duwan ka timid. Waxaan kuu xaqiijin doonnaa tirada ugu yar ee iibiye kastaa kaa rabo."],
   },
   {
     en: ["How do I pay?", "Requesting a quote is free. Once you approve the price, you can pay by ZAAD, EVC Plus, Sahal or bank transfer. Ask us on WhatsApp about other methods available in your city."],
     so: ["Sideen u bixiyaa lacagta?", "Codsiga qiimuhu waa bilaash. Markaad oggolaato qiimaha, ku bixi ZAAD, EVC Plus, Sahal ama bangi. WhatsApp naga weydii hababka kale ee magaaladaada laga isticmaalo."],
+  },
+  {
+    en: ["How much is the service fee?", "We apply one rate to all the goods in your cart. It’s 8% for $150–$500, 6% for $500.01–$2,000 and 5% above $2,000. We calculate freight separately."],
+    so: ["Waa imisa khidmadda adeeggu?", "Hal boqolley ayaan ku xisaabinnaa wadarta qiimaha alaabta. Khidmaddu waa 8% haddii qiimuhu yahay $150–$500, 6% haddii uu yahay $500.01–$2,000 iyo 5% haddii uu ka badan yahay $2,000. Rarista si gaar ah ayaan u xisaabinnaa."],
   },
   {
     en: ["What if something is wrong with my order?", "We check your items in China and contact you about any issues before shipping. If you spot a problem after delivery, send us photos and your order number within seven days so we can review your options."],

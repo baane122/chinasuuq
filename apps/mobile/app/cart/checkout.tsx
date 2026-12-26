@@ -38,8 +38,8 @@ import { createOrder, getSavedPaymentMethods, readAddresses, type SavedAddress, 
 import { validateCartRemote } from "@/lib/cartValidateRemote";
 import { resolveMoq } from "@/lib/moqIngest";
 import { SmartRoute } from "@/components/orders/SmartRoute";
-import { destination, estimateFreight, priceBasket, priceCurrentBasket, reviewedCheckout } from "@/lib/basketPricing";
-import { releaseShipping, basketNotice, PAYMENT_METHODS } from "@/lib/basketReview";
+import { priceBasket } from "@/lib/basketPricing";
+import { releaseShipping, basketNotice } from "@/lib/basketReview";
 import { getFxSync, refreshFx, useFx } from "@/lib/exchange";
 import { readPaymentPref, readShippingPref, writePaymentPref, writeShippingPref } from "@/lib/prefs";
 
@@ -70,7 +70,6 @@ const CITIES = [
   "Bosaso",
   "Mandera",
   "Nairobi",
-  ...(reviewedCheckout ? ["Djibouti City"] : []),
 ];
 
 export default function CheckoutScreen() {
@@ -118,6 +117,9 @@ function CheckoutScreenContent() {
   // submit the order twice (the customer would be charged twice).
   const [submitting, setSubmitting] = useState(false);
   const submittingRef = useRef(false);
+  // A timeout can occur after the order commits. Retry the same unchanged
+  // selection with its original reference, never a second order number.
+  const attempt = useRef<{ key: string; reference: string } | null>(null);
   const [showCityDropdown, setShowCityDropdown] = useState(false);
 
   // Step 1 — Contact
@@ -181,7 +183,7 @@ function CheckoutScreenContent() {
       if (!active) return;
       if (ship && !pickedShipping.current) setShippingMethod(ship);
       const mapped = pay ? PREF_TO_CHECKOUT_METHOD[pay] : undefined;
-      if (mapped && (!reviewedCheckout || PAYMENT_METHODS.some(item => item.id === mapped && item.supported))) setPaymentMethod((cur) => cur || mapped);
+      if (mapped) setPaymentMethod((cur) => cur || mapped);
     })();
     return () => {
       active = false;
@@ -215,21 +217,12 @@ function CheckoutScreenContent() {
   // Cost calculation — auto-calculate shipping based on cart items
   // Note: Domestic shipping within China is included in product price
   // Customer pays international shipping (air/sea) when goods arrive in Somalia
-  const { serviceFeeRate: configuredRate, cnyPerUsd } = useFx();
-  const basket = useMemo(() => reviewedCheckout ? priceBasket(cartItems, cnyPerUsd)
-    : priceCurrentBasket(cartItems, configuredRate), [cartItems, cnyPerUsd, configuredRate]);
+  const { cnyPerUsd } = useFx();
+  const basket = useMemo(() => priceBasket(cartItems, cnyPerUsd), [cartItems, cnyPerUsd]);
   const subtotal = basket.goods / 100;
   const serviceFeeRate = basket.kind === "ready" ? basket.percent / 100 : 0;
   const serviceFee = basket.kind === "ready" ? basket.fee / 100 : 0;
-  const shippingQuotes = useMemo(() => {
-    if (!reviewedCheckout) return releaseShipping(cartItems);
-    const quote = (method: "air" | "sea") => {
-      const amount = estimateFreight(cartItems, city, method);
-      return amount === null ? null : amount / 100;
-    };
-    return { air: quote("air"), sea: quote("sea") };
-  }, [cartItems, city]);
-
+  const shippingQuotes = useMemo(() => releaseShipping(cartItems), [cartItems]);
   // The method the customer actually picked — what the order summary quotes.
   const estimatedShipping = shippingQuotes[shippingMethod];
 
@@ -332,11 +325,6 @@ function CheckoutScreenContent() {
       return;
     }
     if (basket.kind !== "ready") return;
-    if (reviewedCheckout && (!destination(city) || estimatedShipping === null ||
-      !PAYMENT_METHODS.some(method => method.id === paymentMethod && method.supported))) {
-      Alert.alert(reviewTitle, so ? "Ka codso qiime dambiishaada." : "Request a quote from your basket.");
-      return;
-    }
     // One resolution per line: it is the number the customer was shown, the
     // number the offline gate below tests, and the number the order keeps.
     const resolutions = cartItems.map((it) => resolveMoq(it.product));
@@ -394,36 +382,43 @@ function CheckoutScreenContent() {
 
     // refreshFx was already pulled in parallel with the cart validation above.
     const latest = getFxSync();
-    const current = reviewedCheckout ? priceBasket(cartItems, latest.cnyPerUsd)
-      : priceCurrentBasket(cartItems, latest.serviceFeeRate);
+    const current = priceBasket(cartItems, latest.cnyPerUsd);
     if (useAuthStore.getState().user?.id !== user.id || useCartStore.getState().items !== cartItems ||
         current.kind !== "ready" || current.goods !== basket.goods || current.fee !== basket.fee ||
-        current.units.some((price, index) => price !== basket.units[index])) {
+        current.unitUSD.some((price, index) => price !== basket.unitUSD[index])) {
       setAcceptedTerms(false);
       Alert.alert(reviewTitle, so ? "Hubi wadarta cusub." : "Your basket changed. Review the new total.");
       return;
     }
+    const key = JSON.stringify([user.id, cartItems.map(x => [x.id, x.quantity, x.selected_options, x.price_cny_snapshot]),
+      current.unitUSD, current.total, shippingMethod, city, address, notes]);
+    if (attempt.current?.key !== key) {
+      attempt.current = { key, reference: generateOrderRef() + "-" + Date.now().toString(36).toUpperCase() };
+    }
     const result = await createOrder({
-      reference: generateOrderRef(),
+      reference: attempt.current.reference,
+      pricing_version: 2,
       status: "pending",
       items: cartItems.map((it, i) => ({
         id: it.id,
         product_id: it.product_id ?? it.product?.id,
         product_name: it.product.title_english || it.product.title_original,
         quantity: it.quantity,
-        price_usd: reviewedCheckout ? basket.units[i] / 100 : it.price_usd_estimated,
+        price_usd: current.unitUSD[i],
+        line_total_usd: current.amounts[i] / 100,
         marketplace: it.product.marketplace,
         source_url: it.product.source_url,
         image_url: it.product.images?.[0],
         price_cny: it.price_cny_snapshot,
-        exchange_rate: it.exchange_rate,
+        exchange_rate: latest.cnyPerUsd,
         // What the customer was actually held to, not the raw column: a
         // supplier minimum the parser read off the page never reaches this
         // row unless the cart enforced it.
         moq: resolutions[i]?.displayMoq ?? it.product.moq,
         variant: describeCartOptions(it) || undefined,
       })),
-      ...(reviewedCheckout ? { subtotal_usd: subtotal, service_fee_usd: serviceFee } : {}),
+      subtotal_usd: subtotal,
+      service_fee_usd: serviceFee,
       total_usd: grandTotal,
       shipping_method: shippingMethod,
       payment_status: "pending",
@@ -442,6 +437,12 @@ function CheckoutScreenContent() {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
       if (result.error?.includes("minimum merchandise cart")) {
         Alert.alert(reviewTitle, so ? "Qiimaha alaabta dambiishu waa inuu ugu yaraan noqdaa $150. Rarista iyo khidmadaha kuma jiraan." : "Your cart must contain at least $150 in merchandise. Fees and freight do not count.");
+      } else if (result.error?.includes("review before submitting")) {
+        setAcceptedTerms(false);
+        attempt.current = null;
+        Alert.alert(reviewTitle, so ? "Hubi qiimaha iyo dalabyadaada ka hor intaadan mar kale isku dayin." : "Check your orders and review the latest prices before trying again.");
+      } else if (result.error?.includes("submit_mobile_order_v2")) {
+        Alert.alert(reviewTitle, so ? "Dalabka weli ma diri karno. Dambiishaada waa la hayaa. Codso qiime WhatsApp." : "Checkout is temporarily unavailable. Your basket is saved. You can request a quote on WhatsApp.");
       } else orderError();
       return;
     }
@@ -553,8 +554,8 @@ function CheckoutScreenContent() {
       <PaymentMethodCard icon={Smartphone} name="ZAAD" description={so ? "Lacag ku dir taleefanka" : "Mobile money transfer"} selected={paymentMethod === "zaad"} onSelect={() => pickPayment("zaad")} />
       <PaymentMethodCard icon={Wallet} name="eDahab" description={so ? "Ku bixi taleefanka" : "Mobile wallet payment"} selected={paymentMethod === "edahab"} onSelect={() => pickPayment("edahab")} />
       <PaymentMethodCard icon={Phone} name="EVC Plus" description={so ? "Lacag ku dir taleefanka" : "Mobile money transfer"} selected={paymentMethod === "evc"} onSelect={() => pickPayment("evc")} />
-      {!reviewedCheckout && <PaymentMethodCard icon={Wallet} name="Premier Wallet" description={so ? "Ku bixi taleefanka" : "Mobile wallet payment"} selected={paymentMethod === "premier"} onSelect={() => pickPayment("premier")} />}
-      {!reviewedCheckout && <PaymentMethodCard icon={Wallet} name="Sahal" description={so ? "Lacag ku dir taleefanka" : "Mobile money transfer"} selected={paymentMethod === "sahal"} onSelect={() => pickPayment("sahal")} />}
+      <PaymentMethodCard icon={Wallet} name="Premier Wallet" description={so ? "Ku bixi taleefanka" : "Mobile wallet payment"} selected={paymentMethod === "premier"} onSelect={() => pickPayment("premier")} />
+      <PaymentMethodCard icon={Wallet} name="Sahal" description={so ? "Lacag ku dir taleefanka" : "Mobile money transfer"} selected={paymentMethod === "sahal"} onSelect={() => pickPayment("sahal")} />
       <PaymentMethodCard icon={Landmark} name={so ? "Xawaaladda bangiga" : "Bank Transfer"} description={so ? "Lacag ku shub bangiga" : "Direct bank deposit"} selected={paymentMethod === "bank"} onSelect={() => pickPayment("bank")} />
       <PaymentMethodCard icon={MessageCircle} name={t("checkout.payOnWhatsApp")} description={so ? "Nagula heshii habka lacag bixinta" : "Arrange payment via chat"} selected={paymentMethod === "whatsapp"} onSelect={() => pickPayment("whatsapp")} />
 
@@ -604,7 +605,7 @@ function CheckoutScreenContent() {
               <Text style={styles.summaryItemName}>{item.quantity} × {(so && item.product.title_somali) || item.product.title_english || item.product.title_original}</Text>
               {!!describeCartOptions(item) && <Text style={styles.addressSummary}>{describeCartOptions(item)}</Text>}
             </View>
-            <Text style={styles.summaryItemPrice}>{formatUSD((reviewedCheckout ? basket.units[index] / 100 : item.price_usd_estimated) * item.quantity)}</Text>
+            <Text style={styles.summaryItemPrice}>{formatUSD(basket.amounts[index] / 100)}</Text>
           </View>
         ))}
         {cartItems.length === 0 && (
@@ -624,7 +625,7 @@ function CheckoutScreenContent() {
         <View style={styles.summaryRow}><Text style={styles.summaryLabel}>{t("checkout.subtotal")} ({so ? "qiyaas" : "estimate"})</Text><Text style={styles.summaryValue}>{formatUSD(subtotal)}</Text></View>
         <View style={styles.summaryRow}><Text style={styles.summaryLabel}>{t("checkout.serviceFee")} ({so ? "qiyaas" : "est."} {Number((serviceFeeRate * 100).toFixed(2))}%)</Text><Text style={styles.summaryValue}>{formatUSD(serviceFee)}</Text></View>
         <View style={styles.divider} />
-        <View style={styles.summaryRow}><Text style={styles.totalLabel}>{so ? "Wadarta qiyaasta ah" : "Estimated total"}</Text><Text style={styles.totalValue}>{formatUSD(grandTotal)}</Text></View>
+        <View style={styles.summaryRow}><Text style={styles.totalLabel}>{so ? "Ka hor rarista" : "Before freight"}</Text><Text style={styles.totalValue}>{formatUSD(grandTotal)}</Text></View>
         <View style={styles.shippingNote}><Text style={styles.shippingNoteText}>{t("checkout.shipping")} · {shippingMethod === "air" ? t("checkout.airFreight") : t("checkout.seaFreight")} · {shippingQuoteText(estimatedShipping)} · {arrival}</Text></View>
       </View>
       <View style={styles.infoSummary}>

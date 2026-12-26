@@ -333,7 +333,7 @@ function OrderDetailScreenContent() {
     );
   }
 
-  const needsReview = !order.synced && order.sync_issue === "minimum_cart" && order.status !== "cancelled";
+  const needsReview = !order.synced && !!order.sync_issue && order.status !== "cancelled";
   const itemCount = order.items.reduce((sum, i) => sum + i.quantity, 0);
   const { events: timeline, current: statusLabel } = buildOrderProgress(order, so);
 
@@ -351,7 +351,7 @@ function OrderDetailScreenContent() {
       <ScrollView style={styles.content} showsVerticalScrollIndicator={false}>
         {needsReview && <View style={styles.section}>
           <Text style={styles.sectionTitle}>{tt("Review cart", "Hubi dambiisha")}</Text>
-          <Text style={styles.notFoundText}>{tt("This saved cart was not submitted because merchandise was below $150 after server pricing. Your selections are kept below. Reopen the products at current prices and add enough goods before placing a new order. No payment is requested.", "Dambiishan lama dirin sababtoo ah qiimaha alaabtu wuxuu ka hooseeyay $150. Alaabtii aad dooratay hoos ayay ku kaydsan tahay. Dib u fur alaabta qiimaha hadda jira oo ku dar alaab ku filan ka hor dalab cusub. Lacag laguma weydiin.")}</Text>
+          <Text style={styles.notFoundText}>{order.sync_issue === "price_changed" ? tt("Review the latest prices and check your orders before ordering again. This draft is saved and no payment is due.", "Dib u hubi qiimaha iyo dalabyadaada ka hor dalab cusub. Dambiisha waa la kaydiyey. Lacag lagama rabo.") : tt("This saved cart was not submitted because merchandise was below $150 after server pricing. Your selections are kept below. Reopen the products at current prices and add enough goods before placing a new order. No payment is requested.", "Dambiishan lama dirin sababtoo ah qiimaha alaabtu wuxuu ka hooseeyay $150. Alaabtii aad dooratay hoos ayay ku kaydsan tahay. Dib u fur alaabta qiimaha hadda jira oo ku dar alaab ku filan ka hor dalab cusub. Lacag laguma weydiin.")}</Text>
           <GlassPressable tone="primary" style={styles.primaryButtonSM} onPress={() => router.push("/cart")}>
             <Text style={styles.primaryButtonTextSmall}>{tt("Open current basket", "Fur dambiisha hadda")}</Text>
           </GlassPressable>
@@ -379,7 +379,7 @@ function OrderDetailScreenContent() {
                   <Text style={{color:COLORS.primary,fontFamily:FONTS.semibold,marginTop:5}}>{tt("Find item again","Mar kale raadi")}</Text>
                 </Pressable>}
               </View>
-              <Text style={styles.itemPrice}>${(item.price_usd * item.quantity).toFixed(2)}</Text>
+              <Text style={styles.itemPrice}>${(item.line_total_usd ?? item.price_usd * item.quantity).toFixed(2)}</Text>
             </View>
           ))}
         </View>
@@ -394,7 +394,7 @@ function OrderDetailScreenContent() {
                   {item.product_name} × {item.quantity}
                 </Text>
                 <Text style={styles.summaryValue}>
-                  ${(item.price_usd * item.quantity).toFixed(2)}
+                  ${(item.line_total_usd ?? item.price_usd * item.quantity).toFixed(2)}
                 </Text>
               </View>
             ))}

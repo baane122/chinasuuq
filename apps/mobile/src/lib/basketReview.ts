@@ -1,8 +1,9 @@
 import type { CartItem, Locale } from "@/types";
+import { listingMedia } from "@/lib/somaliaPicks";
 import { getShippingEstimates, knownWeightKg } from "@/lib/shipping";
 import { formatUSD, WHATSAPP_NUMBER } from "@/lib/utils";
 import {
-  estimateFreight, priceBasket, priceCurrentBasket, reviewedCheckout, type Destination, type FreightMode, type Basket,
+  priceBasket, type Destination, type FreightMode, type Basket,
 } from "@/lib/basketPricing";
 
 export const PAYMENT_METHODS = [
@@ -36,10 +37,6 @@ export function basketNotice(basket: Basket, so: boolean): string {
     return so ? "Qiimaha alaabta waa in la hubiyaa. Codso qiime."
       : "Please request a price check. Some items have no reliable price.";
   }
-  if (basket.kind === "quote") {
-    return so ? "Dalab ka bilaabma $2,000 wuxuu u baahan yahay qiime gaar ah. Khidmadda waa 4–5% marka la isla oggolaado."
-      : "Orders of $2,000 or more need a quote. The 4–5% fee is agreed separately.";
-  }
   return so ? "Khidmadda waxaa lagu xisaabiyaa alaabta oo keliya. Rarista waxaa la bixiyaa marka alaabtu timaaddo."
     : "The fee applies to goods only. Freight is paid on arrival.";
 }
@@ -61,13 +58,12 @@ export function releaseShipping(items: readonly CartItem[]) {
   return { air: quote(air), sea: quote(sea) };
 }
 
-export function reviewBasket(items: readonly CartItem[], rate: number, city: Destination, mode: FreightMode, locale: Locale, feeRate: number) {
+export function reviewBasket(items: readonly CartItem[], rate: number, city: Destination, mode: FreightMode, locale: Locale) {
   const so = locale === "so";
   const l = (en: string, somali: string) => so ? somali : en;
-  const basket = reviewedCheckout ? priceBasket(items, rate) : priceCurrentBasket(items, feeRate);
-  const current = reviewedCheckout ? null : releaseShipping(items)[mode];
-  const freight = reviewedCheckout ? estimateFreight(items, city, mode)
-    : current === null ? null : Math.round(current * 100);
+  const basket = priceBasket(items, rate);
+  const current = releaseShipping(items)[mode];
+  const freight = current === null ? null : Math.round(current * 100);
   const invalidQuantity = items.some(it => !Number.isSafeInteger(it.quantity) || it.quantity < 1 || it.quantity > 100_000);
   const quote = basket.kind !== "ready" || freight === null;
   const unknown = l("By quote", "Qiime sug");
@@ -78,19 +74,32 @@ export function reviewBasket(items: readonly CartItem[], rate: number, city: Des
       || l("Product", "Alaab");
     const options = Object.entries(item.selected_options ?? {}).map(([k,v]) => clean(k) + " · " + clean(v));
     const variant = clean(options.join(", ") || item.variant?.name, 100);
-    const source = clean(p.marketplace, 30);
-    const unit = basket.units[i] ?? (reviewedCheckout ? priceBasket([item], rate)
-      : priceCurrentBasket([item], feeRate)).units[0];
+    const marketplace = clean(p.marketplace, 30);
+    const names: Record<string, string> = { "1688": "1688", taobao: "Taobao", alibaba: "Alibaba.com", yiwugo: "YiwuGo", chinagoods: "ChinaGoods" };
+    const source = Object.hasOwn(names, marketplace) ? names[marketplace] : marketplace;
+    const priced = basket.kind === "invalid" ? priceBasket([item], rate) : basket;
+    const idx = basket.kind === "invalid" ? 0 : i;
+    const unit = priced.units[idx];
     const quantity = Number.isSafeInteger(item.quantity) && item.quantity > 0 && item.quantity <= 100_000 ? item.quantity : 0;
-    const src = p.images?.[0];
-    const image = typeof src === "string" && /^https:\/\//i.test(src) ? src : "";
+    // Match the cart: use supplier images first, followed by a known local
+    // listing illustration. Never hand local file paths to a message link.
+    const { photos, pick } = listingMedia(p);
+    const imageOptions: Array<string | number> = photos.filter(uri => {
+      try {
+        const url = new URL(uri);
+        return url.protocol === "https:" && !url.username && !url.password && !url.port && uri.length <= 2048;
+      } catch { return false; }
+    }).slice(0, 3);
+    if (pick) imageOptions.push(pick.image);
+    const image = imageOptions[0] ?? "";
     return {
-      id: item.id, title, variant, source, image, quantity,
+      id: item.id, title, variant, source, image, imageOptions, quantity,
       each: unit && quantity ? usd(unit) : unknown,
-      amount: unit && quantity ? reviewedCheckout ? usd(unit * quantity) : formatUSD(item.price_usd_estimated * quantity) : unknown,
+      approximate: unit != null && unit * quantity !== priced.amounts[idx],
+      amount: unit && quantity ? usd(priced.amounts[idx]) : unknown,
     };
   });
-  const rateText = basket.kind === "ready" ? ` · ${basket.percent}%` : basket.kind === "quote" ? " · 4–5%" : "";
+  const rateText = basket.kind === "ready" ? ` · ${basket.percent}%` : "";
   const rows = [
     [l("Goods", "Alaabta"), basket.kind === "invalid" ? unknown : usd(basket.goods)],
     [l("Service fee", "Khidmadda") + rateText, basket.kind === "ready" ? usd(basket.fee) : unknown],
@@ -99,6 +108,9 @@ export function reviewBasket(items: readonly CartItem[], rate: number, city: Des
   ];
   return {
     basket, city, mode, method, freight, lines, rows, quote, so, invalidQuantity,
+    pieces: lines.reduce((sum, line) => sum + line.quantity, 0),
+    subtotalWithFee: basket.kind === "ready" ? usd(basket.total) : "",
+    payment: "",
     title: quote ? l("Quote request","Codsi qiime") : l("Basket estimate","Qiyaasta dalabka"),
     note: l("Unpaid draft. Please confirm stock, prices and freight.", "Dalab aan la bixin. Fadlan hubi kaydka, qiimaha iyo rarista."),
     notice: basketNotice(basket, so),
@@ -114,21 +126,45 @@ export function requestPayment(review: BasketReview, methodId: string): BasketRe
   const message = review.so
     ? `Waxaan doorbidayaa ${label}. Fadlan xaqiiji in habkan la heli karo.`
     : `I prefer ${label}. Please confirm whether this payment method is available.`;
-  return { ...review, note: message + " " + review.note };
+  return { ...review, payment: label, note: message + " " + review.note };
 }
 
-// The public chat link carries no customer identifier, contact details or wallet numbers.
-export function basketLink(review: BasketReview, reference: string) {
-  const { so, lines, city, method, rows, title, note } = review;
+// Staff may customize the greeting and item placement. Reference, payment
+// status, charges and destination remain under the customer's control.
+export function publishedBasketCopy(value: unknown, so: boolean): string | undefined {
+  if (!value || typeof value !== "object") return;
+  const config = value as { version?: unknown; basket?: { en?: unknown; so?: unknown } };
+  const copy = config.basket?.[so ? "so" : "en"];
+  if (config.version !== 1 || typeof copy !== "string" || Array.from(copy).length > 600 ||
+      !copy.includes("{items}") || /[{}]/.test(copy.replace(/\{(?:items|total)\}/g, "")) ||
+      /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u202a-\u202e\u2066-\u2069\ud800-\udfff]/u.test(copy)) return;
+  return copy.trim();
+}
+
+export function basketLink(review: BasketReview, reference: string, template?: string) {
+  const { so, lines, city, method, rows, title, note, pieces, subtotalWithFee, freight } = review;
   const prefix = `https://wa.me/${WHATSAPP_NUMBER}?text=`;
-  const build = (body: string) => prefix + encodeURIComponent([
-    `*ChinaSuuq · ${title}*`, reference, `${city} · ${method}`, "",
-    body, "", ...rows.map(pair => pair.join("  ")), "", note,
-  ].join("\n"));
-  const full = build(lines.map(({title, quantity, amount, variant, source}) =>
-    `${quantity} × ${title} (${[source,variant].filter(Boolean).join(" · ")}) — ${amount}`
-  ).join("\n"));
-  if (full.length <= 1850) return { url: full, shortened: false };
-  const prompt = so ? "Waxaan PDF ku soo diri karaa liiska oo dhan." : "I can share the complete item list as a PDF.";
+  const itemText = lines.map(({ title, quantity, amount, variant, source }, i) =>
+    `${i + 1}. *${quantity} × ${title}* · ${amount}` +
+    ([source, variant].filter(Boolean).length ? "\n    " + [source, variant].filter(Boolean).join(" · ") : "")
+  ).join("\n");
+  const total = subtotalWithFee || (so ? "Qiime sug" : "By quote");
+  const build = (items: string, copy?: string) => {
+    const body = copy?.replace(/\{(items|total)\}/g, (_, name) => name === "items" ? items : total) || items;
+    const text = [
+      `*ChinaSuuq · ${title}*`, reference,
+      `${city} · ${method} · ${pieces} ${so ? "xabbo" : pieces === 1 ? "piece" : "pieces"}`,
+      "", body, "", rows[0].join("  "), rows[1].join("  "),
+      `*${so ? "Ka hor rarista" : "Before freight"}  ${total}*`, rows[2].join("  "),
+      ...(freight === null ? [] : [rows[3].join("  ")]), "", note,
+    ].join("\n");
+    return prefix + encodeURIComponent(text);
+  };
+  // Never include image URLs, delivery addresses, account numbers or phone numbers.
+  for (const copy of [template, undefined]) {
+    const url = build(itemText, copy);
+    if (url.length <= 1850) return { url, shortened: false };
+  }
+  const prompt = so ? "Liiska oo dhan ayaan PDF ku wadaagi karaa." : "I can share the full item list as a PDF.";
   return { url: build(`${lines.length} ${so ? "nooc" : "lines"} · ${prompt}`), shortened: true };
 }

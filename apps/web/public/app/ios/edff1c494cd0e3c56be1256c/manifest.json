@@ -1,10 +1,10 @@
 {
-  "id": "460cb2af-992e-493e-bd3e-6b51118a1a69",
-  "createdAt": "2026-12-26T07:35:14.569Z",
+  "id": "ce628cba-d70d-460e-9b51-8eb94a3b7462",
+  "createdAt": "2026-12-26T08:20:09.469Z",
   "runtimeVersion": "exposdk:58.0.0",
   "launchAsset": {
-    "key": "bundle-22e635e677d2b365e7195899a79e2779ba4a9a1dc99333955ea014f919ae2cf2",
-    "hash": "IuY15nfSs2XnGViZp54nebpKmh3JkzOVXqAU-RmuLPI",
+    "key": "bundle-540e145a014b0f48cf20081ccde42841c577253d318105d0399d0b9fa291fefc",
+    "hash": "VA4UWgFLD0jPIAgczeQoQcV3JT0xgQXQOZ0Ln6KR_vw",
     "contentType": "application/javascript",
     "url": "https://chinasuuq.com/app/ios/edff1c494cd0e3c56be1256c/main.ios.bundle"
   },
@@ -612,6 +612,13 @@
       "url": "https://chinasuuq.com/app/ios/edff1c494cd0e3c56be1256c/a/c62021777a7a326ba6e7b05cabf5e35b.webp"
     },
     {
+      "key": "cd39dc7cd16f29afc71467f7de9bb1f4",
+      "hash": "gF_3odfx7hbCbwihtF0UQ5yl4ExKfCWB13i4oWYtj_4",
+      "fileExtension": ".png",
+      "contentType": "image/png",
+      "url": "https://chinasuuq.com/app/ios/edff1c494cd0e3c56be1256c/a/cd39dc7cd16f29afc71467f7de9bb1f4.png"
+    },
+    {
       "key": "d6f101c4cb5f109e716cad32f843465d",
       "hash": "9NRvgcC1_FwMDAy2SUg1v7dserf65EtHGkatcIadm0Q",
       "fileExtension": ".webp",
@@ -1034,7 +1041,7 @@
   ],
   "metadata": {},
   "extra": {
-    "scopeKey": "@anonymous/chinasuuq-mobile-460cb2af-992e-493e-bd3e-6b51118a1a69",
+    "scopeKey": "@anonymous/chinasuuq-mobile-ce628cba-d70d-460e-9b51-8eb94a3b7462",
     "expoClient": {
       "name": "ChinaSuuq",
       "slug": "chinasuuq-mobile",

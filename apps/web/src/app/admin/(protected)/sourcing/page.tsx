@@ -34,6 +34,8 @@ import { RowCapNotice } from "@/components/admin/RowCapNotice";
 import { RowWindowBar } from "@/components/admin/RowWindowBar";
 import { useRowWindow } from "@/lib/admin/useRowWindow";
 import { useLiveVersion } from "@/lib/admin/live-store";
+import { automaticFeeUsd } from "@/lib/admin/order-profit";
+import { FeePreview } from "@/components/admin/FeePreview";
 import { roundCents, normalizeCnyPerUsd, useFx, usdFromCny } from "@/lib/fx";
 import { motion, AnimatePresence } from "framer-motion";
 
@@ -499,6 +501,7 @@ function SourcingPageContent() {
           status: "draft",
           total_cny: totalCny,
           total_usd: totalUsd,
+          service_fee: automaticFeeUsd(totalUsd),
           // The rate this quote was priced at, so a later Settings change cannot
           // silently rewrite what the customer was told.
           exchange_rate: quoteRate,
@@ -1181,11 +1184,11 @@ function SourcingPageContent() {
           </div>
           <div className="rounded-xl border border-dark-100 p-3 text-sm">
             <div className="flex justify-between">
-              <span className="text-dark-500">Total (CNY)</span>
+              <span className="text-dark-500">Goods (CNY)</span>
               <span className="font-semibold text-dark-900">{formatCNY(quoteTotalCny)}</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-dark-500">Total (USD)</span>
+              <span className="text-dark-500">Goods (USD)</span>
               <span className="font-semibold text-dark-900">{quoteRate === null ? "—" : `≈ ${formatUSD(quoteTotalUsd)}`}</span>
             </div>
             <p className="mt-1 text-[10px] text-dark-400">
@@ -1201,6 +1204,7 @@ function SourcingPageContent() {
               )}
             </p>
           </div>
+          <FeePreview goods={quoteTotalUsd} />
         </div>
       </SidePanel>
 

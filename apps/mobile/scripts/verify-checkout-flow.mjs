@@ -35,7 +35,7 @@ async function verify(width) {
       viewport: { width, height: 760 }, hasTouch: true, isMobile: true, serviceWorkers: "block",
     });
     page.setDefaultTimeout(8000);
-    const errors = [], orders = [];
+    const errors = [], orders = [], legacy = [];
     page.on("pageerror", error => errors.push(error.message));
     await page.routeWebSocket("**/*", () => {});
     await page.addInitScript(item => {
@@ -75,9 +75,16 @@ async function verify(width) {
           city: "Hargeisa", address_line1: "12 Sample Road", phone: "+252612222222" }];
       } else if (endpoint.endsWith("/customer_payment_methods")) {
         json = [{ id: "wallet", method: "sahal", identifier: "+252613333333", is_default: true }];
+      } else if (endpoint.endsWith("/rpc/fx_rates")) {
+        // The stale scalar must never override this merchandise tier.
+        json = { cny_per_usd: 6.66, sos_per_usd: 530, service_fee_pct: 0.05 };
       } else if (endpoint.endsWith("/rpc/submit_mobile_order") && request.method() === "POST") {
+        legacy.push(request.postDataJSON());
+        return route.fulfill({ status: 400, json: { message: "Unexpected legacy checkout" } });
+      } else if (endpoint.endsWith("/rpc/submit_mobile_order_v2") && request.method() === "POST") {
         orders.push(request.postDataJSON());
-        json = { id: "00000000-0000-4000-8000-000000000888", total_usd: 165.53, subtotal_usd: 157.65, service_fee_usd: 7.88 };
+        // 3 × ¥350 ÷ 6.66 rounds once to $157.66. Freight is separate.
+        json = { id: "00000000-0000-4000-8000-000000000888", total_usd: 170.27, subtotal_usd: 157.66, service_fee_usd: 12.61 };
       }
       return route.fulfill({ json });
     });
@@ -86,7 +93,8 @@ async function verify(width) {
     const tap = value => text(value).click();
     await page.goto("https://shop.invalid/home");
     await text("Shop by category").waitFor();
-    assert.deepEqual(await page.locator("[role=tab]").allInnerTexts(), ["Home", "Categories", "Basket", "Orders", "Account"]);
+    const categoryTab = width === 320 ? "Browse" : "Categories";
+    assert.deepEqual(await page.locator("[role=tab]").allInnerTexts(), ["Home", categoryTab, "Basket", "Orders", "Account"]);
     for (const market of ["1688", "Alibaba.com", "YiwuGo", "ChinaGoods"]) await text(market).waitFor();
     await page.getByRole("button", { name: "Soomaali" }).click();
     await text("Qaybaha alaabta").waitFor();
@@ -98,23 +106,21 @@ async function verify(width) {
     await tap("Save draft");
     await text("Saved on this device. Nothing was sent.").waitFor();
     await tap("Remove saved draft");
-    await page.getByRole("button", { name: "Close" }).last().click();
-    await tap("Categories");
+    await page.getByRole("button", { name: "Back", exact: true }).last().click();
+    await tap(categoryTab);
     await text("Shop a market").waitFor();
     await tap("Alibaba.com");
-    await text("Find a product").waitFor();
-    await tap("Paste link");
-    await page.locator("input:visible").last().fill("https://www.alibaba.com/product-detail/test_123456789.html");
+    await page.getByLabel("Search or paste a link", { exact: true }).last().fill("https://www.alibaba.com/product-detail/test_123456789.html");
     await tap("Draft a request");
     await text("Quote draft").waitFor();
-    await page.getByRole("button", { name: "Back" }).last().click();
-    await page.getByRole("button", { name: "Close" }).last().click();
+    await page.getByRole("button", { name: "Back", exact: true }).last().click();
+    await page.getByRole("button", { name: "Back", exact: true }).last().click();
     await tap("Basket");
     await text("Your cart is empty").waitFor();
     await tap("Orders");
     await text("My Orders").waitFor();
     await tap("Account");
-    await text("Sign In").waitFor();
+    await text(/^Sign in$/i).waitFor();
     assert.equal(orders.length, 0);
     assert.deepEqual(errors, []);
     console.log("Unified app navigation passed at " + width + "px");
@@ -128,13 +134,18 @@ async function verify(width) {
     await tap("Sign in to buy");
     await page.locator("input[type=email]:visible").last().fill(user.email);
     await page.locator("input[type=password]:visible").last().fill("only-a-test");
-    await tap("Sign In");
+    await tap(/^Sign in$/i);
     await tap("Buy Now");
     await tap("Review WhatsApp & PDF");
     await text("Print or save PDF").waitFor();
-    await text("Open WhatsApp").waitFor();
+    await text("WhatsApp text").waitFor();
+    await text("Share your basket").waitFor();
+    const artwork = page.getByTestId("quote-artwork");
+    await artwork.getByText("Service fee · 8%", { exact: true }).waitFor();
+    await artwork.getByText("$12.61", { exact: true }).waitFor();
+    await artwork.getByText("$157.66", { exact: true }).first().waitFor();
     await text("Basket estimate").waitFor();
-    await page.getByRole("button", { name: "Close" }).last().click();
+    await page.getByRole("button", { name: "Close", exact: true }).last().click();
     assert.equal(orders.length, 0);
     await tap(/^(Proceed to )?Checkout/i);
     await text(/Home · Hargeisa/).waitFor();
@@ -145,6 +156,9 @@ async function verify(width) {
     await tap("Continue");
     await text("Color: Navy").waitFor();
     await text(/Payment · SAHAL/).waitFor();
+    await text(/service fee .*8%/i).waitFor();
+    await text("$12.61").waitFor();
+    await text("$170.27").waitFor();
     await page.getByRole("checkbox").last().click();
     await tap("Place Order");
     await text("Order placed!").waitFor();
@@ -153,11 +167,17 @@ async function verify(width) {
     assert.equal(order.p_destination_city, "Hargeisa");
     assert.equal(order.p_delivery_address, "12 Sample Road");
     assert.match(order.p_notes, /SAHAL.*613333333/);
-    assert.equal(order.p_service_fee_pct, null);
+    assert.equal(legacy.length, 0);
+    assert.equal(Object.hasOwn(order, "p_service_fee_pct"), false);
+    assert.equal(order.p_expected_goods_cents, 15766);
+    assert.equal(order.p_expected_fee_cents, 1261);
+    assert.equal(order.p_expected_total_cents, 17027);
     assert.equal(order.p_items.length, 1);
     assert.equal(order.p_items[0].variant, "Color: Navy");
     assert.equal(order.p_items[0].quantity, 3);
     assert.equal(order.p_items[0].unit_price_cny, 350);
+    assert.equal(order.p_items[0].exchange_rate, 6.66);
+    assert.equal(order.p_items[0].unit_price_usd, 350 / 6.66);
     assert.deepEqual(errors, []);
     console.log("Checkout flow passed at " + width + "px");
   } finally {

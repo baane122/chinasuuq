@@ -78,10 +78,22 @@ test("a bilingual draft survives reload, validates, publishes only after confirm
   await expect(page.getByText("Include {items} in this message.")).toBeVisible();
   await expect(publish).toBeDisabled();
   await page.getByRole("button", { name: /items/ }).click();
-  await expect(page.getByRole("region", { name: "Message preview" })).toContainText("Tote bag");
+  const preview = page.getByRole("region", { name: "Message preview" });
+  const card = preview.getByRole("figure", { name: "Basket photo example" });
+  await expect(card).toContainText("Solar garden lights");
+  await expect(card).toContainText("Service fee · 8%");
+  await expect(card).toContainText("$22.04");
+  await expect(card).toContainText("$297.49");
+  await expect(preview).toContainText("Review 20 × Solar garden lights");
+  await card.scrollIntoViewIfNeeded();
+  await expect.poll(() => card.locator('img[src*="/images/picks/"]').evaluateAll(
+    photos => photos.filter(img => (img as HTMLImageElement).naturalWidth > 0).length
+  )).toBe(3);
   await page.getByRole("button", { name: "Soomaali", exact: true }).click();
   await field.fill("Hubi {items} {total}");
-  await expect(page.getByRole("region", { name: "Message preview" })).toContainText("$30.00");
+  await expect(preview).toContainText("Hubi 20 × Nalalka beerta");
+  await expect(preview).toContainText("$26.97 $297.49");
+  await expect(card).toContainText("Khidmadda · 8%");
   expect(await page.locator(".admin-body").evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
   await page.reload();
   await page.getByRole("button", { name: "Resume draft" }).click();

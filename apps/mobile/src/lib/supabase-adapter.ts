@@ -109,6 +109,7 @@ export function unadaptOrderItem(it: any): LocalOrderItem {
     product_name: it.product_name || "",
     quantity: it.quantity ?? 1,
     price_usd: Number(it.unit_price) || 0,
+    line_total_usd: positiveNumber(it.total_price),
     marketplace: it.marketplace_key || undefined,
     source_url: it.source_url || undefined,
     image_url: it.image_url || undefined,

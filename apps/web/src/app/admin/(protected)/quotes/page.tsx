@@ -2,6 +2,8 @@
 
 import { OperationsRail } from "../OperationsRail";
 
+import { automaticFeeUsd } from "@/lib/admin/order-profit";
+import { FeePreview } from "@/components/admin/FeePreview";
 import { RecordPicker } from "@/components/admin/RecordPicker";
 
 import { mutate } from "@/lib/admin/mutations";
@@ -247,12 +249,13 @@ export default function QuotesPage() {
   /** Shared body → row mapping for create and edit. */
   const quoteRowFromForm = (f: typeof EMPTY_FORM, rate: number) => {
     const totalCny = Number(f.total_cny) || 0;
+    const totalUsd = roundCents(usdFromCny(totalCny, rate));
     return {
       request_id: f.request_id.trim() || null,
       total_cny: totalCny,
-      total_usd: roundCents(usdFromCny(totalCny, rate)),
+      total_usd: totalUsd,
       exchange_rate: rate,
-      service_fee: Number(f.service_fee) || 0,
+      service_fee: f.service_fee === "" ? automaticFeeUsd(totalUsd) : Number(f.service_fee),
       freight_estimate: Number(f.freight_estimate) || 0,
       discount: Number(f.discount) || 0,
       deposit_percent: clampPercent(Number(f.deposit_percent)),
@@ -505,8 +508,8 @@ export default function QuotesPage() {
                   <tr>
                     <th>Reference</th>
                     <th>Customer</th>
-                    <th>Total CNY</th>
-                    <th>Total USD</th>
+                    <th>Goods (CNY)</th>
+                    <th>Goods (USD)</th>
                     <th>Rate</th>
                     <th>Fees</th>
                     <th>Freight</th>
@@ -533,10 +536,10 @@ export default function QuotesPage() {
                           {quote.user_id ? quote.user_id.slice(0, 8) : "—"}
                         </span>
                       </td>
-                      <td data-label="Total CNY">
+                      <td data-label="Goods (CNY)">
                         <span className="text-dark-600">{formatCNY(Number(quote.total_cny) || 0)}</span>
                       </td>
-                      <td data-label="Total USD">
+                      <td data-label="Goods (USD)">
                         <span className="font-semibold text-dark-900">
                           {formatUSD(Number(quote.total_usd) || 0)}
                         </span>
@@ -599,7 +602,7 @@ export default function QuotesPage() {
                             className="admin-icon-btn" onClick={() => {
                               setForm({
                                 ...EMPTY_FORM, user_id: quote.user_id ?? "", request_id: quote.request_id ?? "",
-                                total_cny: String(quote.total_cny ?? ""), service_fee: String(quote.service_fee ?? ""),
+                                total_cny: String(quote.total_cny ?? ""),
                                 freight_estimate: String(quote.freight_estimate ?? ""), discount: String(quote.discount ?? ""),
                                 deposit_percent: String(quote.deposit_percent ?? 50), valid_until: defaultValidUntil(),
                               });
@@ -669,7 +672,7 @@ export default function QuotesPage() {
           />
           <div className="grid grid-cols-2 gap-4">
             <FormInput
-              label="Total CNY"
+              label="Goods (CNY)"
               name="total_cny"
               type="number"
               step={0.01}
@@ -679,19 +682,19 @@ export default function QuotesPage() {
               placeholder="0.00"
               required
             />
-            {usdBox("Total USD", createPreview.totalUsd)}
+            {usdBox("Goods (USD)", createPreview.totalUsd)}
           </div>
           <p className="-mt-2 text-[11px] text-dark-900/45 tabular-nums">{rateHint}</p>
           <div className="grid grid-cols-2 gap-4">
             <FormInput
-              label="Service Fee"
+              label="Service fee (USD)"
               name="service_fee"
               type="number"
               step={0.01}
               min={0}
               value={form.service_fee}
               onChange={(v) => setForm((f) => ({ ...f, service_fee: v }))}
-              placeholder="0.00"
+              placeholder="Auto"
             />
             <FormInput
               label="Freight Estimate"
@@ -704,6 +707,8 @@ export default function QuotesPage() {
               placeholder="0.00"
             />
           </div>
+          <FeePreview goods={createPreview.totalUsd} manual={form.service_fee}
+            reset={() => setForm(f => ({ ...f, service_fee: "" }))} />
           <div className="grid grid-cols-2 gap-4">
             <FormInput
               label="Discount"
@@ -772,7 +777,7 @@ export default function QuotesPage() {
           />
           <div className="grid grid-cols-2 gap-4">
             <FormInput
-              label="Total CNY"
+              label="Goods (CNY)"
               name="total_cny"
               type="number"
               step={0.01}
@@ -780,16 +785,17 @@ export default function QuotesPage() {
               value={editForm.total_cny}
               onChange={(v) => setEditForm((f) => ({ ...f, total_cny: v }))}
             />
-            {usdBox("Total USD", editPreview.totalUsd)}
+            {usdBox("Goods (USD)", editPreview.totalUsd)}
           </div>
           <p className="-mt-2 text-[11px] text-dark-900/45 tabular-nums">{rateHint}</p>
           <div className="grid grid-cols-2 gap-4">
             <FormInput
-              label="Service Fee"
+              label="Service fee (USD)"
               name="service_fee"
               type="number"
               step={0.01}
               min={0}
+              placeholder="Auto"
               value={editForm.service_fee}
               onChange={(v) => setEditForm((f) => ({ ...f, service_fee: v }))}
             />
@@ -803,6 +809,8 @@ export default function QuotesPage() {
               onChange={(v) => setEditForm((f) => ({ ...f, freight_estimate: v }))}
             />
           </div>
+          <FeePreview goods={editPreview.totalUsd} manual={editForm.service_fee}
+            reset={() => setEditForm(f => ({ ...f, service_fee: "" }))} />
           <div className="grid grid-cols-2 gap-4">
             <FormInput
               label="Discount"

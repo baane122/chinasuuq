@@ -16,8 +16,13 @@ export function cents(value: unknown): number | null {
 export function tier(goods: number | null) {
   if (goods === null || !Number.isSafeInteger(goods) || goods < 15000) return null;
   const rate = goods <= 50000 ? 8 : goods <= 200000 ? 6 : 5;
-  const weighted = goods * rate;
-  return { rate, commission: Math.floor((weighted + 50) / 100) };
+  // Split whole dollars and cents so multiplying large valid totals stays exact.
+  const commission = Math.floor(goods / 100) * rate + Math.floor(((goods % 100) * rate + 50) / 100);
+  return { rate, commission };
+}
+
+export function automaticFeeUsd(goods: number) {
+  return (tier(cents(goods))?.commission ?? 0) / 100;
 }
 export function orderProfit(order: FinanceOrder, record?: Costs) {
   // Base table uses explicit USD columns. Null is unknown, not a zero cost.

@@ -23,7 +23,7 @@ const stages = [
 type State = Pick<LocalOrder, "status" | "synced" | "sync_issue">;
 export function orderLabel(order: State, so: boolean) {
   if (order.status === "cancelled") return so ? "La joojiyay" : "Cancelled";
-  if (order.synced === false && order.sync_issue === "minimum_cart") return so ? "Hubi dambiisha" : "Review cart";
+  if (order.synced === false && !!order.sync_issue) return so ? "Hubi dambiisha" : "Review cart";
   if (order.synced === false) return so ? "Sugaya dirista" : "Waiting to send";
   const stage = stages.find(([key]) => key === order.status);
   return stage ? stage[so ? 2 : 1] : (so ? "Xaalad aan la aqoon" : "Status unavailable");

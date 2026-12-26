@@ -48,12 +48,19 @@ const supabase = {
   },
   rpc: (name, params) => ({
     setHeader: async (key, value) => {
-      assert.equal(name, "submit_mobile_order");
+      if (["first","stale","third"].includes(params.p_reference)) {
+        assert.equal(name, "submit_mobile_order_v2");
+        assert.equal(params.p_expected_goods_cents,27545);
+        assert.equal(params.p_expected_fee_cents,2204);
+        assert.equal(params.p_expected_total_cents,29749);
+        assert.equal(params.p_service_fee_pct, undefined);
+        if (params.p_reference==="stale") return {data:null,error:{code:"22023",message:"ChinaSuuq: basket price changed, review before submitting"}};
+      } else assert.equal(name, "submit_mobile_order");
       assert.equal(key, "Authorization");
       writes.push([value, params.p_reference]);
       if(definiteMinimum.has(params.p_reference)) return {data:null,error:minimumError};
       if(uncertain.has(params.p_reference)) throw new Error("Transport timeout");
-      return { data: { id: "server-" + params.p_reference, total_usd: "19.30" }, error: null };
+      return { data: { id: "server-" + params.p_reference, total_usd: "297.49", subtotal_usd: "275.45", service_fee_usd: "22.04" }, error: null };
     },
   }),
 };
@@ -82,7 +89,9 @@ assert.equal((await db.markAllNotificationsRead("a")).ok, false);
 assert.equal(await db.getUnreadNotificationCount("a"), 2, "a failed write must not erase offline unread indicators");
 console.log("  ok   offline notification badges stay private and reflect confirmed read status");
 
-const draft = { reference: "first", items: [{ quantity: 1 }], total_usd: 11, shipping_method: "air" };
+const draft = { pricing_version:2, reference: "first", items: [{ quantity: 1, price_usd:275.45, product_name:"Goods" }], subtotal_usd:275.45,service_fee_usd:22.04,total_usd:297.49, shipping_method:"air" };
+assert.equal((await db.createOrder({...draft,pricing_version:undefined}, "a")).ok,false);
+assert.equal((await db.createOrder({...draft,service_fee_usd:13.77}, "a")).ok,false);
 
 assert.deepEqual(await db.getOrders(), [], "unowned records must stay private");
 const cancelled = await db.createOrder({ ...draft, reference: "discard" }, "a");
@@ -126,13 +135,19 @@ assert.equal(await db.syncPendingOrders("a"), 0);
 assert.deepEqual(writes, [["Bearer test-a", "first"]]);
 const [row] = await db.getOrders();
 assert.equal(row.id, "server-first");
-assert.equal(row.total_usd, 19.3);
+assert.equal(row.total_usd, 297.49);
+assert.equal(row.service_fee_usd,22.04);
 assert.equal(row.synced, true);
 console.log("  ok   storage failures preserve existing orders and concurrent sync sends once");
 
+storage.set(cacheKey,JSON.stringify([{...draft,reference:"stale",id:"local-stale",synced:false,status:"pending"}]));
+assert.equal(await db.syncPendingOrders("a"),0);
+assert.equal((await db.getOrders())[0].sync_issue,"price_changed");
+assert.equal(await db.syncPendingOrders("a"),0);
+assert(!lookups.includes("stale"),"tiered prices are never replayed through the legacy endpoint");
 // Reconnected old drafts: definite minimum rejects stop; unknown transport or
 // unknown read stays retryable; an accepted reference keeps ORIGINAL money.
-const mkDraft=(id,reference,price)=>({...draft,id,reference,status:"pending",synced:false,items:[{id:"item",product_name:"Saved goods",quantity:1,price_usd:price}],total_usd:price});
+const mkDraft=(id,reference,price)=>({pricing_version:undefined,shipping_method:"air",id,reference,status:"pending",synced:false,items:[{id:"item",product_name:"Saved goods",quantity:1,price_usd:price}],total_usd:price});
 const queuedRows=[mkDraft("local-min","minimum",149.99),mkDraft("local-fx","fxchanged",150),mkDraft("local-unknown","uncertain",200),mkDraft("local-old","accepted",91),mkDraft("local-look","lookupfailed",170)];
 definiteMinimum.add("minimum"); definiteMinimum.add("fxchanged");
 uncertain.add("uncertain");failedLookup.add("lookupfailed");

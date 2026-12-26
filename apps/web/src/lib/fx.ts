@@ -21,9 +21,6 @@ import { supabase } from "@/lib/supabase";
  *  admin differently from the server. */
 export const DEFAULT_CNY_PER_USD = 6.66;
 export const DEFAULT_SOS_PER_USD = 530;
-/** Matches the NULL-row fallback inside public.fx_rates(). */
-export const DEFAULT_SERVICE_FEE_PCT = 0.05;
-
 export interface FxRates {
   /** CNY per 1 USD. Divide a CNY amount by this to get USD. */
   cnyPerUsd: number;
@@ -31,13 +28,6 @@ export interface FxRates {
   usdPerCny: number;
   /** SOS per 1 USD. Multiply a USD amount by this to get SOS. */
   sosPerUsd: number;
-  /**
-   * Service fee as a fraction (0.05 = 5%), read from `service_fee_pct` in the
-   * fx_rates() RPC. Only for estimates: when an order row carries its own
-   * stored service_fee_pct / server-stamped service_fee_usd, that is the
-   * authority and this is the fallback for a row with neither.
-   */
-  serviceFeePct: number;
   /**
    * True only when `cnyPerUsd` came back from an active ('CNY','USD') row we
    * actually read. Anything else — unreachable table, empty table, an
@@ -65,10 +55,9 @@ export const SOS_PER_USD_MAX = 5000;
 function buildRates(
   cnyPerUsd: number,
   sosPerUsd: number,
-  serviceFeePct: number,
   fromLiveRow = false
 ): FxRates {
-  return { cnyPerUsd, usdPerCny: 1 / cnyPerUsd, sosPerUsd, serviceFeePct, fromLiveRow };
+  return { cnyPerUsd, usdPerCny: 1 / cnyPerUsd, sosPerUsd, fromLiveRow };
 }
 
 function positiveNumber(raw: unknown): number | null {
@@ -101,8 +90,7 @@ export const fxRatesUnavailableMessage =
 
 let lastGood: FxRates = buildRates(
   DEFAULT_CNY_PER_USD,
-  DEFAULT_SOS_PER_USD,
-  DEFAULT_SERVICE_FEE_PCT
+  DEFAULT_SOS_PER_USD
 );
 let cached: Promise<FxRates> | null = null;
 const subscribers = new Set<(fx: FxRates) => void>();
@@ -148,20 +136,10 @@ async function loadRates(): Promise<{ rates: FxRates; reachedDb: boolean }> {
     const cnyPerUsd = liveCnyPerUsd ?? lastGood.cnyPerUsd;
     const sosPerUsd = sosRaw === null ? lastGood.sosPerUsd : (normalizeSosPerUsd(sosRaw) ?? lastGood.sosPerUsd);
 
-    // The fee percentage has no column in exchange_rates — fx_rates() is its
-    // only reader (it normalizes the historical 5-vs-0.05 shapes), so take it
-    // from that RPC payload. Unreachable RPC keeps the last known fee; the
-    // rates themselves already came back above.
-    const { data: fxPayload, error: rpcError } = await supabase.rpc("fx_rates");
-    const rpcFee = rpcError
-      ? null
-      : positiveNumber((fxPayload as { service_fee_pct?: number | string | null } | null)?.service_fee_pct);
-    const serviceFeePct = rpcFee ?? lastGood.serviceFeePct;
-
     // `fromLiveRow` is only true when an active CNY→USD row was actually read and
     // survived the band check. A default or last-known number is fine to show,
     // never to price a customer with.
-    lastGood = buildRates(cnyPerUsd, sosPerUsd, serviceFeePct, liveCnyPerUsd !== null);
+    lastGood = buildRates(cnyPerUsd, sosPerUsd, liveCnyPerUsd !== null);
     return { rates: lastGood, reachedDb: true };
   } catch {
     return { rates: { ...lastGood, fromLiveRow: false }, reachedDb: false };

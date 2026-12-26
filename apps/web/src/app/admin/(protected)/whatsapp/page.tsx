@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useRef, useState } from "react";
 import {
   Check, CircleAlert, CornerDownRight, Headphones, LockKeyhole, MessageCircle, Package,
@@ -10,6 +11,8 @@ import { PageHeader } from "@/components/admin/ui";
 import { mayPublish } from "@/lib/admin/landingStudio";
 import { useAdminPermissions } from "@/lib/admin/permissions";
 import { loadMessageDraft, publishTemplates, saveMessageDraft } from "@/lib/admin/whatsappStudio";
+import { tier } from "@/lib/admin/order-profit";
+import { formatUSD } from "@/lib/utils";
 import { androidDownload } from "@/lib/androidDownload";
 import { supabase } from "@/lib/supabase";
 import { useLoaderEffect } from "@/lib/useLoaderEffect";
@@ -31,12 +34,56 @@ const languageNames = { en: "English", so: "Soomaali" };
 const variants = messageKinds.flatMap(kind => languages.map(lang => ({ kind, lang })));
 const same = (a: WhatsAppTemplates, b: WhatsAppTemplates) => variants.every(({ kind, lang }) => a[kind][lang] === b[kind][lang]);
 
+// Fixed public catalogue examples. Message drafts and customer records never supply a URL.
+const examples = [
+  { image: "solar-lights", en: "Solar garden lights", so: "Nalalka beerta ee qorraxda", qty: 20, cents: 11515 },
+  { image: "utensils", en: "Silicone utensil set", so: "Qalabka jikada ee silikoonka", qty: 16, cents: 13333 },
+  { image: "earbuds", en: "Wireless Earbuds Pro", so: "Sameecadaha bilaa fiilada ah", qty: 2, cents: 2697 },
+];
+const goods = examples.reduce((sum, item) => sum + item.cents, 0);
+const pieces = examples.reduce((sum, item) => sum + item.qty, 0);
+const fee = tier(goods)!;
+const currency = (cents: number) => formatUSD(cents / 100);
+const beforeFreight = currency(goods + fee.commission);
+
+function PhotoSample({ lang, basket }: { lang: Language; basket: boolean }) {
+  const so = lang === "so";
+  return (
+    <figure className={s.photo} lang={lang} aria-label={basket ? "Basket photo example" : "Product photo example"}>
+      <figcaption>
+        <Image src="/apple-touch-icon.png" width={34} height={34} alt="" />
+        <div>
+          <strong>China<span>Suuq</span></strong>
+          <small>{basket ? so ? "Codsi qiime" : "Quote request" : so ? "Alaab" : "Product enquiry"}</small>
+        </div>
+        {basket && <b>{pieces} {so ? "xabbo" : "pcs"}</b>}
+      </figcaption>
+      {(basket ? examples : examples.slice(0, 1)).map(item =>
+        <div className={s.sampleLine} key={item.image}>
+          <Image src={"/images/picks/" + item.image + ".webp"} alt="" width={58} height={58} />
+          <div>
+            <strong>{item[lang]}</strong>
+            {basket && <small>{so ? "Tirada" : "Qty"} · {item.qty}</small>}
+          </div>
+          {basket && <b>{currency(item.cents)}</b>}
+        </div>
+      )}
+      {basket && <dl className={s.totals}>
+        <div><dt>{so ? "Alaabta" : "Goods"}</dt><dd>{currency(goods)}</dd></div>
+        <div><dt>{so ? "Khidmadda" : "Service fee"} · {fee.rate}%</dt><dd>{currency(fee.commission)}</dd></div>
+        <div><dt>{so ? "Rarista ka hor" : "Before freight"}</dt><dd>{beforeFreight}</dd></div>
+      </dl>}
+    </figure>
+  );
+}
+
 function Preview({ text, lang, kind }: { text: string; lang: Language; kind: MessageKind }) {
   const so = lang === "so";
+  const showPhoto = kind === "basket" || kind === "product";
   const rendered = fillMessage(text, {
-    items: so ? "2 × Boorso — $18.00\n1 × Saacad — $12.00" : "2 × Tote bag — $18.00\n1 × Watch — $12.00",
-    product: so ? "Boorso" : "Canvas tote bag",
-    total: "$30.00", reference: "CS-1024", status: statusText("shipped", lang),
+    items: examples.map(item => `${item.qty} × ${item[lang]} — ${currency(item.cents)}`).join("\n"),
+    product: examples[0][lang],
+    total: beforeFreight, reference: "CS-1024", status: statusText("shipped", lang),
   });
   return (
     <section className={"admin-card " + s.preview} aria-label="Message preview">
@@ -47,11 +94,14 @@ function Preview({ text, lang, kind }: { text: string; lang: Language; kind: Mes
           <div><strong>{kind === "order" ? "Sample customer" : "ChinaSuuq"}</strong>
             <small>{languageNames[lang]} · {labels[kind].name}</small></div>
         </div>
+        {showPhoto && <PhotoSample lang={lang} basket={kind === "basket"} />}
         <div className={s.bubble} lang={lang}>
           {rendered || <em>{so ? "Qor farriin…" : "Write a message…"}</em>}
         </div>
       </div>
-      <p><Send size={15} aria-hidden />The sender reviews the message and chooses when to send it in WhatsApp.</p>
+      <p><Send size={15} aria-hidden />{showPhoto
+        ? "The template controls the text. The sender chooses whether to share a picture separately in WhatsApp."
+        : "The sender reviews the message and chooses when to send it in WhatsApp."}</p>
     </section>
   );
 }
@@ -212,6 +262,7 @@ export default function WhatsAppEditor() {
               </button>
             ))}
           </div>}
+          {kind === "basket" && <p className={s.hint}>{"{total}"} includes goods and the service fee before freight.</p>}
           <p className={s.hint}>Published templates are public. Keep personal information and payment details out of the text.</p>
           <div className={s.line}>
             <button type="button" className={s.restore} disabled={!editing || text === defaults[kind][lang]}

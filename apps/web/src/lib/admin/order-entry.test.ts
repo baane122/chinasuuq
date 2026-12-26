@@ -19,3 +19,19 @@ describe("staff order entry", () => {
     expect(() => orderAmounts([item], "", "3e5")).toThrow();
   });
 });
+
+describe("whole-cart service fees for staff drafts", () => {
+  it.each([
+    ["149.99", 0], ["150.00", 12], ["275.45", 22.04], ["500.00", 40],
+    ["500.01", 30], ["2000.00", 120], ["2000.01", 100], ["2000.10", 100.01],
+  ] as const)("computes the automatic fee on %s in goods", (price, expected) => {
+    expect(orderAmounts([{ ...item, qty: "1", price }], "999", "").service_fee_usd).toBe(expected);
+  });
+  it("combines lines before selecting a tier and keeps an explicit zero override", () => {
+    const lines = [item, { ...item, qty: "1", price: "499.71" }];
+    expect(orderAmounts(lines, "10", "")).toMatchObject({
+      subtotal_usd: 500.01, service_fee_usd: 30, total_usd: 540.01, balance_due_usd: 540.01,
+    });
+    expect(orderAmounts(lines, "10", "0").service_fee_usd).toBe(0);
+  });
+});

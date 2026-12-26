@@ -83,7 +83,7 @@ export default function ProductReviewSheet({
   const [qty, setQty] = useState(initialQuantity);
   const [selectedVariantId, setSelectedVariantId] = useState<string | null>(null);
   const [selectedOptions, setSelectedOptions] = useState<Record<string, string>>(initialOptions);
-  const { serviceFeeRate } = useFx();
+  useFx();
   /** A minimum the reviewer accepted or typed: wins over every machine reading. */
   const [manualMoq, setManualMoq] = useState<{ moq: number; raw: string | null } | null>(null);
 
@@ -166,7 +166,7 @@ export default function ProductReviewSheet({
 
   const suggestedQty = useMemo<number[]>(() => (rules ? getSuggestedQuantities(rules) : []), [rules]);
 
-  // serviceFeeRate comes from `settings`/default above (ChinaSuuq service fee, share of goods)
+  // The whole-cart tier cannot be inferred from a single listing.
 
   /** Section 4 cost lines. Domestic shipping is known only when the product carries a real value;
    *  international shipping needs weight/volume → pending; duties depend on destination rules → pending. */
@@ -181,11 +181,11 @@ export default function ProductReviewSheet({
         amountCny: hasDomestic ? product.domestic_shipping_cny : null,
         status: hasDomestic ? "known" : "pending",
       },
-      { label: ts("reviewSheet.serviceFee", "ChinaSuuq service fee"), amountCny: goods * serviceFeeRate, status: "known" },
+      { label: ts("reviewSheet.serviceFee", "ChinaSuuq service fee") + (locale === "so" ? " · 5–8% dambiisha" : " · 5–8% in cart"), amountCny: null, status: "pending" },
       { label: ts("reviewSheet.internationalShipping", "International shipping"), amountCny: null, status: "pending" },
       { label: ts("reviewSheet.duties", "Duties & destination charges"), amountCny: null, status: "pending" },
     ];
-  }, [product, unitPriceCny, qty, locale, serviceFeeRate]);
+  }, [product, unitPriceCny, qty, locale]);
 
   /** Only charges with real numbers go into "payable now" — pending lines are excluded, never guessed */
   const amountPayableNow = useMemo(

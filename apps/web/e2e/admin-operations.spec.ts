@@ -53,6 +53,27 @@ test("warehouse receives, edits and deletes an audited package on mobile", async
   expect(ops).toEqual(["insert", "update", "delete"]);
 });
 
+test("order draft uses one goods tier, excludes freight and supports an explicit staff amount", async ({ page }) => {
+  await page.goto("/admin/orders/?new=1");
+  const panel = page.getByRole("dialog", { name: "New order" });
+  await panel.getByLabel("Product 1").fill("Basket");
+  const input = panel.getByLabel("Unit price");
+  await input.fill("275.45");
+  await panel.getByLabel("Shipping estimate").fill("500");
+  await expect(panel.getByText("Service fee · 8%")).toBeVisible();
+  await expect(panel.getByText("$22.04", { exact: true })).toBeVisible();
+  await expect(panel.getByText("$297.49", { exact: true })).toBeVisible();
+  await expect(panel.getByText("$797.49", { exact: true })).toBeVisible();
+  await input.fill("500.01");
+  await expect(panel.getByText("Service fee · 6%")).toBeVisible();
+  await input.fill("2000.01");
+  await expect(panel.getByText("Service fee · 5%")).toBeVisible();
+  await panel.getByLabel("Service fee", { exact: true }).fill("0");
+  await expect(panel.getByText("Manual fee")).toBeVisible();
+  await panel.getByRole("button", { name: /Use 5% on goods/ }).click();
+  await expect(panel.getByText("$100.00", { exact: true })).toBeVisible();
+});
+
 test("staff create order preserves a rejected draft and retries the same reference", async ({ page }) => {
   const writes: Record<string, unknown>[] = [];
   await page.route("**/rest/v1/profiles?*role=eq.customer*is_active=eq.true*", r => r.fulfill({ json: [{ id, full_name: "Customer sample", city: "Hargeisa" }] }));

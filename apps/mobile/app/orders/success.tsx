@@ -75,7 +75,7 @@ function OrderSuccessScreenContent() {
   }, [params.id]);
 
   const cancelled = order?.status === "cancelled";
-  const needsReview = order?.sync_issue === "minimum_cart" && !order.synced && !cancelled;
+  const needsReview = !!order?.sync_issue && !order.synced && !cancelled;
   const serverSubtotal = Number(order?.subtotal_usd) || 0;
   const serverFee = Number(order?.service_fee_usd) || 0;
   /** The fee's share is read OFF the two server-stamped amounts shown next to it,
@@ -209,7 +209,9 @@ function OrderSuccessScreenContent() {
             </Text>
             <Text style={styles.queuedText}>
               {needsReview
-                ? (locale === "en" ? "Your saved cart is below the $150 merchandise minimum. It was not sent and will not retry automatically. Review your saved selections; no payment is due." : "Dambiisha kaydsan waxay ka yar tahay $150. Lama dirin, si toos ahna looma diri doono. Hubi alaabtii aad dooratay; lacag lagama rabo.")
+                ? order?.sync_issue === "price_changed"
+                  ? (locale === "en" ? "This draft needs a new price review. Check your saved items and current orders. No payment is due." : "Qiimaha dambiisha dib u hubi. Eeg alaabta kaydsan iyo dalabyadaada. Lacag lagama rabo.")
+                  : (locale === "en" ? "Your saved cart is below the $150 merchandise minimum. It was not sent and will not retry automatically. Review your saved selections; no payment is due." : "Dambiisha kaydsan waxay ka yar tahay $150. Lama dirin, si toos ahna looma diri doono. Hubi alaabtii aad dooratay; lacag lagama rabo.")
                 : (locale === "en"
                   ? "Your order has not reached us yet. Stay signed in and open My Orders when you are online to send it. Signing out clears unsent orders."
                   : "Weli ma aanan helin dalabkaaga. Markaad internet hesho fur Dalabyadayda si aad u dirto. Haddii aad ka baxdo akoonka, dalabka aan la dirin wuu tirmayaa.")}
