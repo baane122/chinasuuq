@@ -256,20 +256,67 @@
 .sf-faq button { font-size: clamp(16px,1.28vw,19px); padding-block: 21px; }
 .sf-faq > div:first-child { border-top: 1px solid var(--line); }
 .sf-faq p { margin-left: 0; max-width: 38em; }
-.sf-shipping { background: var(--paper); }
-.sf-methods > div, .sf-methods dt { display: flex; gap: 21px; align-items: center; }
-.sf-methods > div { justify-content: space-between; padding-block: 28px; }
-.sf-methods > div:first-child { padding-top: 0; border-bottom: 1px solid #eadcd0; }
-.sf-methods > div:last-child { padding-bottom: 0; }
-.sf-methods dt, .sf-methods dd {
-  font-size: clamp(19px,1.72vw,25px);
-  font-weight: 680;
-  letter-spacing: -.04em;
-  line-height: 1.2;
+/* Freight selector pairs both estimates with one route illustration. */
+.storefront .sf-shipping { background:#faf8f5 }
+.sf-freight { display:grid; grid-template-columns:minmax(0, .94fr) minmax(0,1.08fr); gap:30px 7%; align-items:center }
+.sf-freight-intro { align-self:end }
+.sf-freight-photo {
+  grid-area:1 / 2 / 3 / 3;
+  border-radius:32px;
+  position:relative;
+  height:100%;
+  min-height:410px;
+  overflow:hidden;
+  isolation:isolate;
+  background:#4a7388;
 }
-.sf-methods dt svg { flex-shrink: 0; width: 32px; height: 32px; color: var(--orange); stroke-width: 1.7; }
-.sf-methods small { display: block; margin-top: 7px; font-size: 15px; font-weight: 440; letter-spacing: -.012em; line-height: 1.45; color: var(--copy); }
-.sf-methods dd { flex-shrink: 0; max-width: 41%; text-align: right; font-variant-numeric: tabular-nums; }
+.sf-freight-photo img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; transition:transform .95s var(--ease), opacity .48s }
+.sf-freight-photo[data-method=air] img:nth-child(2), .sf-freight-photo[data-method=sea] img:first-child { opacity:0; transform:scale(1.08) }
+.sf-freight-photo>div {
+  position:absolute; inset:auto 0 0;
+  background:linear-gradient(transparent,#0e1428a6);
+  padding:23% 7% 6%; color:white;
+}
+.sf-freight-photo span { display:block; font:750 clamp(36px,3.5vw,60px)/1.2 var(--font-display),sans-serif; letter-spacing:-.05em }
+.sf-freight-photo small { display:block; font:620 16px/1.55 var(--font-inter),sans-serif; letter-spacing:-.02em }
+.sf-choices { align-self:start; min-width:0 }
+.sf-choices button {
+  width:100%; display:flex; align-items:center; gap:15px; text-align:left;
+  border:1px solid #e4dfd8; border-radius:21px;
+  padding:19px; background:#ffffff80; transition:box-shadow .24s,border-color .24s,background .24s;
+  font-size:clamp(17px,1.35vw,21px); letter-spacing:-.035em; font-weight:690;
+}
+.sf-choices button + button { margin-top:11px }
+.sf-choices button[aria-pressed=true] { background:white; border-color:#ff7e39; box-shadow:0 8px 24px -12px #c34c142e,inset 0 0 0 .5px #ff7e39 }
+.sf-choices button:hover { border-color:var(--orange) }
+.sf-choices svg { flex-shrink:0 }
+.sf-choices button svg:first-child { width:45px; height:45px; padding:10px; border-radius:14px; background:#efeeec; stroke-width:1.7 }
+.sf-choices button[aria-pressed=true] svg:first-child { background:#fff1e7; color:var(--orange) }
+.sf-choices button svg:last-child { margin-left:auto; color:var(--orange); width:21px }
+.sf-choices button[aria-pressed=false] svg:last-child { opacity:0 }
+.sf-choices b { display:inline-block; font-size:.81em; font-variant-numeric:tabular-nums; margin-left:.38em; color:#9c3b0c; letter-spacing:-.025em }
+.sf-choices small { display:block; font-size:14px; font-weight:450; line-height:1.45; letter-spacing:-.012em; color:var(--copy); margin-top:3px }
+@media (prefers-reduced-motion:no-preference) {
+  .sf-freight-photo span { animation:sf-in .48s var(--ease) both }
+}
+@media(max-width:1024px) {
+  .sf-freight { gap:24px 4%; grid-template-columns:1fr 1fr }
+  .sf-choices button { gap:10px; padding:15px }
+  .sf-choices button svg:first-child { width:39px; height:39px; padding:8px }
+  .sf-choices button svg:last-child { display:none }
+}
+@media(max-width:768px) {
+  .sf-freight { display:flex; flex-direction:column; align-items:stretch; gap:19px }
+  .sf-freight-intro { align-self:start }
+  .sf-freight-photo { min-height:0; aspect-ratio:1.56; height:auto; order:1; border-radius:22px }
+  .sf-freight-photo small { font-size:13px }
+  .sf-freight-photo span { font-size:30px }
+  .sf-choices { width:100%; order:2 }
+  .sf-choices button { padding:13px; border-radius:17px }
+  .sf-choices small { font-size:13px }
+  .sf-choices b { margin-left:0 }
+}
+
 .sf-download { background: var(--type); color: white; overflow: hidden; }
 .sf-download .sf-wrap {
   display: grid;
@@ -321,9 +368,6 @@
   .sf-answer p { margin-left: 0; font-size: 15px; }
   .sf-foot-links nav, .sf-foot-links div { gap: 12px; }
   .sf-footer { font-size: 14px; }
-  .sf-methods > div { flex-wrap: wrap; gap: 12px; }
-  .sf-methods dt { gap: 15px; }
-  .sf-methods dd { margin-left: 47px; text-align: left; max-width: none; }
 }
 @media (max-width: 48rem) {
   .sf-columns, .sf-story { display: flex; flex-direction: column; gap: 29px; align-items: stretch; }
@@ -333,9 +377,6 @@
   .storefront .sf-title { font-size: clamp(33px,8.6vw,43px); }
   .storefront .sf-body { margin-top: 14px; }
   .sf-text-link { margin-top: 13px; }
-  .sf-methods dt svg { width: 26px; height: 26px; }
-  .sf-methods dd { margin-left: 41px; }
-  .sf-methods > div { padding-block: 20px; }
   .sf-foot-links { display: grid; justify-items: start; gap: 15px; }
   .sf-foot-links nav, .sf-foot-links div { gap: 0 18px; }
   .sf-bottom { font-size: 12px; padding-block: 14px; }
@@ -383,3 +424,77 @@
 }
 
 /* The aircraft rises as the customer scrolls past the opening scene. */
+
+/* A specular edge on the rounded controls remains visible without backdrop blur. */
+.storefront :is(.sf-btn, .cs-preview, .sf-menu, .sf-lang, .market-transport button) {
+  -webkit-tap-highlight-color:transparent;
+  touch-action:manipulation;
+}
+.storefront :is(.market-primary, .sf-orange):not(.sf-download *) {
+  color:#211307;
+  background:linear-gradient(177deg,#ff8642 0%,#ff6a1e 45%,var(--orange) 88%);
+  border:1px solid #f15c1370;
+  box-shadow:inset 0 2px 2px #fffc, inset 0 -2px 3px #ca410235, 0 7px 18px -6px #df50084d;
+}
+.storefront :is(.market-primary,.sf-orange):not(.sf-download *):hover { transform:translateY(-2px); box-shadow:inset 0 2px 2px #fffb, inset 0 -2px 2px #ca410255, 0 11px 22px -6px #e9560566 }
+.storefront :is(.sf-outline,.cs-preview,.sf-lang,.sf-menu) {
+  background:linear-gradient(178deg,#fff,#ffffffc9 40%,#f5f4f2a8);
+  border:1px solid #241d131f;
+  box-shadow:inset 0 2px 2px #fff, inset 0 -1px 2px #49392c08, 0 3px 8px #25130408;
+}
+.storefront .sf-ink {
+  background:linear-gradient(178deg,#353432,#161513 82%);
+  box-shadow:inset 0 2px 1px #ffffff42, inset 0 -2px 1px #0003,0 3px 6px #1e181013;
+}
+.storefront :is(.sf-lang,.sf-menu) { padding-inline:14px; border-radius:99px }
+.storefront .sf-menu { margin:0; padding:0 }
+.storefront .sf-menu svg { width:21px }
+.storefront .sf-tools { gap:10px }
+.storefront .sf-tools :is(a,button) { min-height:44px }
+.storefront :is(a,button,summary):focus-visible { outline:3px solid #ae3600; outline-offset:4px }
+.storefront :is(.sf-btn,.cs-preview,.market-transport button,.sf-lang,.sf-menu):active { scale:.97 }
+@media(max-width:768px) {
+  .storefront .sf-lang { padding-inline:11px }
+  .storefront .sf-tools { gap:7px }
+}
+
+/* Shared public pages */
+.sf-story .sf-frame { position:relative; aspect-ratio:1.1; border-radius:35px 35px 110px 35px }
+.sf-story .sf-frame::after { content:""; position:absolute; inset:0; border:1px solid #1b170916; border-radius:inherit; box-shadow:inset 0 1px 2px #fff5 }
+.sf-story .sf-frame:hover img { transform:scale(1.04) }
+.sf-story .sf-title { font-size:clamp(42px,4.5vw,72px) }
+#help .sf-faq { margin-top:0 }
+#help .sf-faq > div:first-child { border-top:0 }
+#help .sf-faq > div { padding-inline:16px; border:1px solid var(--line); border-radius:18px; transition:background .3s var(--ease) }
+#help .sf-faq > div + div { margin-top:10px }
+#help .sf-faq > div:has([aria-expanded=true]) { background:var(--paper); border-color:#ffcfb1 }
+#help .sf-faq button { padding-block:16px; font-weight:630 }
+#help .sf-faq button svg { width:30px; height:30px; padding:6px; color:#37332c; border-radius:50%; background:#14100a0a }
+#help .sf-faq button[aria-expanded=true] svg { background:var(--orange); color:#25150c }
+#help .sf-faq p { margin:0 0 20px; font-size:16px }
+.sf-request, .sf-tracking { background:radial-gradient(ellipse at 8% 7%,#fff2e3,transparent 55%),#fbfaf9 }
+.sf-request form { box-shadow:0 20px 50px -26px #64300828,inset 0 2px 0 white; border-radius:28px }
+.sf-request summary, .storefront dialog form summary { padding-block:8px }
+.sf-request form :is(textarea,select,input:not([aria-hidden])), .storefront dialog form :is(textarea,select,input:not([aria-hidden])) {
+  background:#fcfbfa; border-color:#ddd9d5; border-radius:14px; font-size:16px;
+}
+.sf-request form :is(textarea,select,input):focus, .storefront dialog form :is(textarea,select,input):focus { border-color:var(--orange); background:white }
+.sf-search { border-color:#e4dfda; box-shadow:0 6px 10px -6px #53210e0c,0 23px 42px -22px #56311630 }
+.sf-track-intro { padding-bottom:clamp(68px,9vw,143px); background:radial-gradient(ellipse at 50% 0,#fff,#fff0 80%) }
+.sf-track-art { margin-bottom:20px }
+.sf-footer .sf-foot-links a { min-height:44px }
+.sf-footer .sf-bottom { padding-bottom:max(20px,env(safe-area-inset-bottom)) }
+.sf-download .sf-btn { color:var(--type); background:white; box-shadow:inset 0 -3px 4px #29190616,0 6px 14px #0d070528 }
+@media (max-width:768px) {
+  .sf-story .sf-frame { aspect-ratio:1.46; border-radius:24px 24px 70px 24px }
+  .sf-request .sf-section { padding-top:31px; gap:20px }
+  .sf-request .sf-text-link, .sf-request .sf-quote-browse { margin-top:8px; min-height:44px; margin-right:12px; display:inline-flex; font-size:14px }
+  .sf-request form { padding:17px; border-radius:22px }
+  .sf-submit .sf-btn { width:100% }
+  #help .sf-faq p { font-size:15px }
+}
+@media(prefers-reduced-motion:no-preference) {
+  .storefront dialog[open] { animation:sf-in .32s var(--ease) both }
+  .sf-track-art path { animation:sf-dash 1.35s var(--ease) .18s backwards }
+}
+@keyframes sf-dash { from { stroke-dashoffset:150; opacity:0 } }

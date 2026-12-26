@@ -1,3 +1,4 @@
+import { GlassPressable } from "@/components/ui/Glass";
 import { type ComponentRef, useEffect, useRef, useState } from "react";
 import {
   View,
@@ -25,10 +26,10 @@ const DOT_STEP = 44;
 const SLIDES = [
   {
     id: "1",
-    title_en: "Shop China with one tap",
-    title_so: "Hal taabasho kaga dalbo Shiinaha",
-    subtitle_en: "Order from 1688, Taobao and YiwuGo, delivered to Somalia",
-    subtitle_so: "Ka dalbo 1688, Taobao iyo YiwuGo, laguugu keeno Soomaaliya",
+    title_en: "Shop from China",
+    title_so: "Ka dalbo Shiinaha",
+    subtitle_en: "Request products from 1688, Alibaba.com, YiwuGo and ChinaGoods.",
+    subtitle_so: "Ka codso alaab 1688, Alibaba.com, YiwuGo iyo ChinaGoods.",
     image: require("../assets/hargeisa/orbit.webp"),
   },
   {
@@ -114,14 +115,14 @@ export default function OnboardingScreen() {
           >
             China<Text style={styles.accent}>Suuq</Text>
           </Text>
-          <TouchableOpacity
+          <GlassPressable
             onPress={handleSkip}
             style={styles.skipBtn}
             accessibilityRole="button"
             accessibilityLabel={skip}
           >
             <Text style={styles.skipText}>{skip}</Text>
-          </TouchableOpacity>
+          </GlassPressable>
         </View>
 
         <ScrollView
@@ -167,7 +168,7 @@ export default function OnboardingScreen() {
               >
                 {english ? slide.title_en : slide.title_so}
               </Text>
-              <Text style={styles.subtitle}>
+              <Text style={[styles.subtitle, compact && styles.subtitleCompact]}>
                 {english ? slide.subtitle_en : slide.subtitle_so}
               </Text>
             </ScrollView>
@@ -237,6 +238,7 @@ const styles = StyleSheet.create({
     backgroundColor: "#FFFFFFC9",
   },
   skipText: {
+    textAlign: "center",
     fontSize: 14,
     fontFamily: FONTS.semibold,
     color: "#51483E",
@@ -294,6 +296,7 @@ const styles = StyleSheet.create({
     maxWidth: 390,
     marginTop: SPACING.md,
   },
+  subtitleCompact: { fontSize: 15, lineHeight: 21, marginTop: SPACING.sm },
   dots: {
     alignSelf: "center",
     flexDirection: "row",

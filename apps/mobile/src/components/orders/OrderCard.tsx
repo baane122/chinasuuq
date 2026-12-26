@@ -1,3 +1,4 @@
+import { GlassPressable } from "@/components/ui/Glass";
 import React from "react";
 import { View, Text, StyleSheet, Pressable } from "react-native";
 import { Image } from "expo-image";
@@ -66,7 +67,7 @@ export function OrderCard({ order }: OrderCardProps) {
           <Text style={styles.date}>{order.date}</Text>
         </View>
 
-        <Pressable
+        <GlassPressable
           style={({ pressed }) => [
             styles.trackButton,
             pressed && styles.trackButtonPressed,
@@ -76,7 +77,7 @@ export function OrderCard({ order }: OrderCardProps) {
         >
           <Text style={styles.trackButtonText}>Track</Text>
           <ChevronRight size={16} color={COLORS.primary} />
-        </Pressable>
+        </GlassPressable>
       </View>
     </Pressable>
   );

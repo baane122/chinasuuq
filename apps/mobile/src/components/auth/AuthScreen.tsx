@@ -1,3 +1,4 @@
+import { GlassPressable, GlassFace } from "@/components/ui/Glass";
 import { type ReactNode } from "react";
 import {
   ActivityIndicator,
@@ -41,16 +42,16 @@ export function AuthScreen({
   headerLeft,
   footer,
 }: AuthScreenProps) {
-  const { width, fontScale } = useWindowDimensions();
-  const compact = width < 360;
+  const { width, height, fontScale } = useWindowDimensions();
+  const compact = width < 360 || height < 630;
   const wide = showBrand && width >= 920 && fontScale < 1.4;
   const stackBrand = wide || fontScale > 1.22;
-  const artSize = wide ? Math.min(width * 0.29, 330) : Math.min(width * 0.385, 176);
+  const artSize = wide ? Math.min(width * 0.29, 330) : Math.min(width * 0.385, compact ? 100 : 176);
 
   return (
     <ErrorBoundary>
       <LinearGradient
-        colors={["#FFE6CC", "#FFF4E9", COLORS.warmWhite]}
+        colors={["#FFE1C3", "#FFF4E9", COLORS.warmWhite]}
         locations={[0, 0.38, 0.8]}
         style={styles.outer}
       >
@@ -76,7 +77,7 @@ export function AuthScreen({
                     wide && styles.brandWide,
                   ]}>
                     <SpringIn fromY={10} style={stackBrand ? styles.centerCopy : styles.brandCopy}>
-                      <View style={[styles.badge, stackBrand && { alignSelf: "center" }]}><BrandSignature /></View>
+                      <View style={[styles.badge, stackBrand && { alignSelf: "center" }]}><BrandSignature compact={compact && !wide} /></View>
                       {tagline ? (
                         <Text style={[
                           styles.brandTagline,
@@ -98,7 +99,10 @@ export function AuthScreen({
 
                 <View style={[styles.formColumn, wide && styles.formWide]}>
                   <SpringIn delay={showBrand ? 65 : 0} fromY={14} style={styles.cardWrap}>
-                    <View style={[styles.card, compact && styles.compactCard]}>{children}</View>
+                    <View style={[styles.card, compact && styles.compactCard]}>
+                      <GlassFace radius={compact ? RADIUS.xxl : 28} />
+                      {children}
+                    </View>
                   </SpringIn>
                   {footer ? (
                     <SpringIn delay={130} fromY={8} style={styles.footerWrap}>
@@ -158,10 +162,9 @@ interface AuthBackButtonProps {
 /** Keep the icon and translated label in a single touch target. */
 export function AuthBackButton({ label, onPress }: AuthBackButtonProps) {
   return (
-    <TouchableOpacity
+    <GlassPressable
       style={styles.backHit}
       onPress={onPress}
-      activeOpacity={0.7}
       accessibilityRole="button"
       accessibilityLabel={label}
     >
@@ -169,7 +172,7 @@ export function AuthBackButton({ label, onPress }: AuthBackButtonProps) {
         <ArrowLeft size={20} color={COLORS.gray700} />
       </View>
       <Text style={styles.backLabel}>{label}</Text>
-    </TouchableOpacity>
+    </GlassPressable>
   );
 }
 
@@ -255,24 +258,12 @@ const styles = StyleSheet.create({
     minHeight: 44,
     justifyContent: "center",
     alignSelf: "flex-start",
+    borderRadius: RADIUS.pill,
     paddingRight: SPACING.lg,
   },
-  backTile: {
-    width: 40,
-    height: 40,
-    borderRadius: RADIUS.md,
-    backgroundColor: COLORS.white,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    alignItems: "center",
-    justifyContent: "center",
-    shadowColor: COLORS.black,
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.04,
-    shadowRadius: 6,
-    elevation: 1,
-  },
+  backTile: { width: 36, height: 36, alignItems: "center", justifyContent: "center" },
   backLabel: {
+    flexShrink: 1,
     fontSize: 15,
     fontFamily: FONTS.medium,
     color: "#6D655E",
@@ -338,7 +329,7 @@ const styles = StyleSheet.create({
     paddingTop: SPACING.xxl,
     paddingBottom: SPACING.lg,
     borderWidth: 1,
-    borderColor: "#F5E8DC",
+    borderColor: "#FFFFFFC2",
     shadowColor: "#8C4E1D",
     shadowOffset: { width: 0, height: 9 },
     shadowOpacity: 0.08,
@@ -347,7 +338,7 @@ const styles = StyleSheet.create({
   },
   compactCard: {
     paddingHorizontal: SPACING.lg,
-    paddingTop: SPACING.xl,
+    paddingTop: SPACING.lg,
     paddingBottom: SPACING.md,
     borderRadius: RADIUS.xxl,
   },

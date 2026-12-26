@@ -1,3 +1,4 @@
+import { GlassPressable } from "@/components/ui/Glass";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ScreenHeader } from "@/components/ui/ScreenHeader";
 import React, { useState, useRef, useEffect, useMemo } from "react";
@@ -257,10 +258,12 @@ function CheckoutScreenContent() {
     return (
       <SafeAreaView style={styles.container}>
         <ScreenHeader fallback="/cart">{reviewTitle}</ScreenHeader>
-        <Text style={styles.shippingNoteText}>{basketNotice(basket, so)}</Text>
-        <TouchableOpacity accessibilityRole="button" style={styles.nextBtn} onPress={() => router.replace("/cart")}>
-          <Text>{so ? "Hubi dambiisha" : "Review basket"}</Text>
-        </TouchableOpacity>
+        <ScrollView contentContainerStyle={styles.reviewContent}>
+          <Text style={styles.reviewText}>{basketNotice(basket, so)}</Text>
+          <GlassPressable tone="primary" accessibilityRole="button" style={styles.nextBtn} onPress={() => router.replace("/cart")}>
+            <Text style={styles.nextBtnText}>{so ? "Hubi dambiisha" : "Review basket"}</Text>
+          </GlassPressable>
+        </ScrollView>
       </SafeAreaView>
     );
   }
@@ -471,11 +474,11 @@ function CheckoutScreenContent() {
         <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled"
           contentContainerStyle={{ gap: 10, paddingBottom: 15 }}>
           {savedAddresses.map((row, index) => (
-            <TouchableOpacity key={row.id ?? index} accessibilityRole="button" style={styles.addressChoice}
+            <GlassPressable tone="peach" key={row.id ?? index} accessibilityRole="button" style={styles.addressChoice}
               onPress={() => { touched.current = true; applyAddress(row); void Haptics.selectionAsync(); }}>
               <Text style={styles.addressLabel}>{row.label} · {row.city}</Text>
               <Text style={styles.addressSummary} numberOfLines={1}>{row.address_line1}</Text>
-            </TouchableOpacity>
+            </GlassPressable>
           ))}
         </ScrollView>
       )}
@@ -565,11 +568,11 @@ function CheckoutScreenContent() {
           {matchingMethods.length > 0 && (
             <ScrollView horizontal keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 8, paddingBottom: 10 }}>
               {matchingMethods.map(row => (
-                <TouchableOpacity key={row.id} accessibilityRole="button" accessibilityState={{ selected: paymentIdentifier === row.identifier }}
+                <GlassPressable tone="peach" key={row.id} accessibilityRole="button" accessibilityState={{ selected: paymentIdentifier === row.identifier }}
                   style={[styles.addressChoice, paymentIdentifier === row.identifier && {borderColor: COLORS.primary}]}
                   onPress={() => setPaymentIdentifier(row.identifier)}>
                   <Text style={styles.addressLabel}>{so ? "Isticmaal" : "Use saved"} · •••• {row.identifier.slice(-4)}</Text>
-                </TouchableOpacity>
+                </GlassPressable>
               ))}
             </ScrollView>
           )}
@@ -687,15 +690,14 @@ function CheckoutScreenContent() {
       <View style={styles.bottomBar}>
         <View style={styles.bottomRow}>
           {step > 0 && (
-            <TouchableOpacity disabled={submitting} accessibilityRole="button" style={styles.backBtn} onPress={() => { setStep(step - 1); Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); }} activeOpacity={0.7}>
+            <GlassPressable disabled={submitting} accessibilityRole="button" style={styles.backBtn} onPress={() => { setStep(step - 1); Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); }}>
               <Text style={styles.backBtnText}>{t("common.back")}</Text>
-            </TouchableOpacity>
+            </GlassPressable>
           )}
-          <TouchableOpacity
-            style={[styles.nextBtn, step === 0 && { flex: 1 }, (submitting || (step === 3 && cartItems.length === 0)) && styles.nextBtnDisabled]}
+          <GlassPressable tone="primary"
+            style={[styles.nextBtn, { flex: 1 }, (submitting || (step === 3 && cartItems.length === 0)) && styles.nextBtnDisabled]}
             accessibilityRole="button" accessibilityState={{ busy: submitting, disabled: submitting || (step === 3 && cartItems.length === 0) }}
           onPress={handleNext}
-            activeOpacity={0.8}
             disabled={submitting || (step === 3 && cartItems.length === 0)}
           >
             <Text style={styles.nextBtnText}>
@@ -707,7 +709,7 @@ function CheckoutScreenContent() {
                   : t("checkout.placeOrder")
                 : t("checkout.continue")}
             </Text>
-          </TouchableOpacity>
+          </GlassPressable>
         </View>
         {step < 3 && (
           <TouchableOpacity style={styles.whatsappLink} onPress={async () => {
@@ -734,12 +736,14 @@ function CheckoutScreenContent() {
 }
 
 const styles = StyleSheet.create({
-  addressChoice: { borderWidth: 1, borderColor: COLORS.border, backgroundColor: COLORS.softOrange, borderRadius: 14, padding: 12, gap: 4, maxWidth: 220 },
+  addressChoice: { justifyContent: "center", borderWidth: 1, borderColor: COLORS.border, backgroundColor: COLORS.softOrange, borderRadius: 14, padding: 12, gap: 4, maxWidth: 220 },
   addressLabel: { fontSize: 14, fontFamily: FONTS.semibold, color: COLORS.black },
   addressSummary: { fontSize: 12, fontFamily: FONTS.medium, color: COLORS.gray600 },
   container: { flex: 1, backgroundColor: COLORS.warmWhite },
   flex1: { flex: 1 },
-  scrollContent: { padding: SPACING.lg },
+  scrollContent: { width: "100%", maxWidth: 720, alignSelf: "center", padding: SPACING.lg },
+  reviewContent: { width: "100%", maxWidth: 620, alignSelf: "center", flexGrow: 1, justifyContent: "center", padding: SPACING.xl, gap: SPACING.lg },
+  reviewText: { fontFamily: FONTS.medium, fontSize: 15, lineHeight: 22, color: COLORS.textSecondary, textAlign: "center" },
   // Route preview
   routePreview: {
     backgroundColor: COLORS.white,
@@ -767,7 +771,7 @@ const styles = StyleSheet.create({
   dropdownText: { fontSize: 15, color: COLORS.black },
   placeholder: { color: COLORS.gray400 },
   dropdownList: { backgroundColor: COLORS.white, borderRadius: RADIUS.lg, borderWidth: 1, borderColor: COLORS.border, marginTop: SPACING.xs },
-  dropdownItem: { paddingHorizontal: SPACING.lg, paddingVertical: SPACING.md, borderBottomWidth: 1, borderBottomColor: COLORS.gray100 },
+  dropdownItem: { minHeight: 44, justifyContent: "center", paddingHorizontal: SPACING.lg, paddingVertical: SPACING.md, borderBottomWidth: 1, borderBottomColor: COLORS.gray100 },
   dropdownItemActive: { backgroundColor: COLORS.softOrange },
   dropdownItemText: { fontSize: 15, color: COLORS.black },
   dropdownItemTextActive: { color: COLORS.primary, fontFamily: FONTS.semibold },
@@ -806,10 +810,10 @@ const styles = StyleSheet.create({
   termsText: { fontSize: 13, color: COLORS.textSecondary, flex: 1 },
   // Bottom
   bottomBar: { padding: SPACING.lg, paddingBottom: SPACING.sm, backgroundColor: COLORS.white, borderTopWidth: 1, borderTopColor: COLORS.border },
-  bottomRow: { flexDirection: "row", gap: SPACING.sm },
-  backBtn: { minHeight: 50, paddingVertical: 8, borderRadius: RADIUS.lg, borderWidth: 1.5, borderColor: COLORS.border, justifyContent: "center", alignItems: "center", paddingHorizontal: SPACING.xl },
-  backBtnText: { fontSize: 16, fontFamily: FONTS.semibold, color: COLORS.black },
-  nextBtn: { minHeight: 50, paddingVertical: 8, borderRadius: RADIUS.lg, backgroundColor: COLORS.primary, justifyContent: "center", alignItems: "center", flex: 1 },
+  bottomRow: { width: "100%", maxWidth: 688, alignSelf: "center", flexDirection: "row", gap: SPACING.sm },
+  backBtn: { maxWidth: "42%", minHeight: 50, paddingVertical: 8, borderRadius: RADIUS.lg, borderWidth: 1.5, borderColor: COLORS.border, justifyContent: "center", alignItems: "center", paddingHorizontal: SPACING.xl },
+  backBtnText: { textAlign: "center", fontSize: 16, fontFamily: FONTS.semibold, color: COLORS.black },
+  nextBtn: { minHeight: 50, paddingVertical: 8, borderRadius: RADIUS.lg, backgroundColor: COLORS.primary, justifyContent: "center", alignItems: "center" },
   nextBtnDisabled: { opacity: 0.6 },
   emptyCartNotice: {
     backgroundColor: COLORS.warmWhite,

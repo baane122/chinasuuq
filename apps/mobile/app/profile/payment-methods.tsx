@@ -1,3 +1,4 @@
+import { GlassPressable } from "@/components/ui/Glass";
 import { SignInPrompt } from "@/components/ui/SignInPrompt";
 import { ScreenHeader } from "@/components/ui/ScreenHeader";
 import React, { useEffect, useState } from "react";
@@ -11,6 +12,9 @@ import {
   TextInput,
   Alert,
   Modal,
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Image } from "expo-image";
@@ -196,7 +200,7 @@ function PaymentMethodsContent() {
   };
 
   return (
-    <SafeAreaView style={styles.container} edges={["top"]}>
+    <SafeAreaView style={styles.container}>
       {/* Header */}
       <ScreenHeader>{locale === "en" ? "Payment Methods" : "Hababka Lacag Bixinta"}</ScreenHeader>
 
@@ -205,7 +209,7 @@ function PaymentMethodsContent() {
         detail={locale === "so" ? "Dooro habka aad lacagta ku bixiso oo eeg lacag bixintaadii hore." : "Save your preferred method and review past payments."} /> :
       <FlatList
         style={{ flex: 1 }}
-        contentContainerStyle={{ padding: SPACING.lg, paddingBottom: 80 }}
+        contentContainerStyle={styles.list}
         showsVerticalScrollIndicator={false}
         ListHeaderComponent={
           <View style={styles.heroWrap}>
@@ -248,7 +252,7 @@ function PaymentMethodsContent() {
                             : (locale === "en" ? "Mobile money" : "Lacagta taleefanka")}</Text>
                         </View>
                         <View style={[styles.radio, isSel && styles.radioSelected]}>
-                          {isSel && <Check size={13} color={COLORS.white} />}
+                          {isSel && <Check size={13} color={COLORS.black} />}
                         </View>
                       </Pressable>
                     </React.Fragment>
@@ -311,14 +315,14 @@ function PaymentMethodsContent() {
                 )}
                 <View style={styles.addMethodRow}>
                   {METHODS.map((m) => (
-                    <Pressable
+                    <GlassPressable tone="peach"
                       key={m.id}
                       style={styles.addMethodChip}
                       onPress={() => openAdd(m.id)}
                     >
                       <Plus size={14} color={COLORS.primary} />
                       <Text style={styles.addMethodChipText}>{m.name}</Text>
-                    </Pressable>
+                    </GlassPressable>
                   ))}
                 </View>
               </View>
@@ -365,58 +369,61 @@ function PaymentMethodsContent() {
 
       {/* Add method modal */}
       <Modal onRequestClose={() => setModalMethod(null)} visible={!!modalMethod} animationType="slide" transparent>
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalSheet}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>
-                {locale === "en" ? `Add ${METHODS.find((m) => m.id === modalMethod)?.name}` : `Ku dar ${METHODS.find((m) => m.id === modalMethod)?.name}`}
-              </Text>
-              <Pressable hitSlop={8} onPress={() => setModalMethod(null)}>
-                <X size={20} color={COLORS.black} />
-              </Pressable>
-            </View>
-            <Text style={styles.label}>
-              {locale === "en" ? "Phone or account number" : "Lambarka taleefanka ama akoonka"}
-            </Text>
-            <TextInput
-              style={styles.input}
-              placeholder="+252 61 234 5678"
-              placeholderTextColor={COLORS.gray400}
-              keyboardType="phone-pad"
-              value={phone}
-              onChangeText={setPhone}
-            />
-            <View style={styles.modalActions}>
-              <Pressable
-                style={styles.cancelBtn}
-                onPress={() => setModalMethod(null)}
-              >
-                <Text style={styles.cancelText}>
-                  {locale === "en" ? "Cancel" : "Jooji"}
+        <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={styles.modalBackdrop}>
+          <SafeAreaView style={styles.modalSheet} edges={["bottom", "left", "right"]}>
+            <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.modalContent}>
+              <View style={styles.modalHeader}>
+                <Text style={styles.modalTitle}>
+                  {locale === "en" ? `Add ${METHODS.find((m) => m.id === modalMethod)?.name}` : `Ku dar ${METHODS.find((m) => m.id === modalMethod)?.name}`}
                 </Text>
-              </Pressable>
-              <Pressable
-                style={[styles.saveBtn, saving && { opacity: 0.6 }]}
-                onPress={saveMethod}
-                disabled={saving}
-              >
-                {saving ? (
-                  <ActivityIndicator color={COLORS.white} />
-                ) : (
-                  <Text style={styles.saveText}>
-                    {locale === "en" ? "Save" : "Kaydi"}
+                <GlassPressable style={styles.close} accessibilityLabel={locale === "en" ? "Cancel" : "Jooji"} onPress={() => setModalMethod(null)}>
+                  <X size={20} color={COLORS.black} />
+                </GlassPressable>
+              </View>
+              <Text style={styles.label}>
+                {locale === "en" ? "Phone or account number" : "Lambarka taleefanka ama akoonka"}
+              </Text>
+              <TextInput
+                style={styles.input}
+                placeholder="+252 61 234 5678"
+                placeholderTextColor={COLORS.gray400}
+                keyboardType="phone-pad"
+                value={phone}
+                onChangeText={setPhone}
+              />
+              <View style={styles.modalActions}>
+                <GlassPressable
+                  style={styles.cancelBtn}
+                  onPress={() => setModalMethod(null)}
+                >
+                  <Text style={styles.cancelText}>
+                    {locale === "en" ? "Cancel" : "Jooji"}
                   </Text>
-                )}
-              </Pressable>
-            </View>
-          </View>
-        </View>
+                </GlassPressable>
+                <GlassPressable tone="primary"
+                  style={[styles.saveBtn, saving && { opacity: 0.6 }]}
+                  onPress={saveMethod}
+                  disabled={saving}
+                >
+                  {saving ? (
+                    <ActivityIndicator color={COLORS.black} />
+                  ) : (
+                    <Text style={styles.saveText}>
+                      {locale === "en" ? "Save" : "Kaydi"}
+                    </Text>
+                  )}
+                </GlassPressable>
+              </View>
+            </ScrollView>
+          </SafeAreaView>
+        </KeyboardAvoidingView>
       </Modal>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
+  list: { width: "100%", maxWidth: 720, alignSelf: "center", padding: SPACING.lg, paddingBottom: SPACING.xxl },
   container: { flex: 1, backgroundColor: COLORS.warmWhite },
   heroWrap: { alignItems: "center", marginBottom: SPACING.sm },
   heroImg: { width: 96, height: 96 },
@@ -453,26 +460,27 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.pill,
     backgroundColor: COLORS.softOrange,
   },
-  addMethodChipText: { fontSize: 12, fontFamily: FONTS.semibold, color: COLORS.primary },
+  addMethodChipText: { flexShrink: 1, fontSize: 13, fontFamily: FONTS.semibold, color: COLORS.primaryDark },
   modalBackdrop: {
     flex: 1,
     backgroundColor: "rgba(0,0,0,0.5)",
     justifyContent: "flex-end",
   },
   modalSheet: {
+    width: "100%", maxWidth: 540, maxHeight: "95%", alignSelf: "center",
     backgroundColor: COLORS.white,
     borderTopLeftRadius: RADIUS.xl,
     borderTopRightRadius: RADIUS.xl,
-    padding: SPACING.lg,
-    paddingBottom: SPACING.xxl,
   },
+  modalContent: { padding: SPACING.lg },
+  close: { width: 44, borderRadius: 22, justifyContent: "center", alignItems: "center" },
   modalHeader: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     marginBottom: SPACING.lg,
   },
-  modalTitle: { fontSize: 18, fontFamily: FONTS.bold, color: COLORS.black },
+  modalTitle: { flexShrink: 1, marginRight: SPACING.sm, fontSize: 18, fontFamily: FONTS.bold, color: COLORS.black },
   label: {
     fontSize: 13,
     fontFamily: FONTS.semibold,
@@ -492,7 +500,7 @@ const styles = StyleSheet.create({
   modalActions: { flexDirection: "row", gap: SPACING.sm, marginTop: SPACING.lg },
   cancelBtn: {
     flex: 1,
-    height: 50,
+    minHeight: 50,
     borderRadius: RADIUS.lg,
     borderWidth: 1.5,
     borderColor: COLORS.border,
@@ -502,11 +510,11 @@ const styles = StyleSheet.create({
   cancelText: { color: COLORS.textSecondary, fontSize: 15, fontFamily: FONTS.semibold },
   saveBtn: {
     flex: 2,
-    height: 50,
+    minHeight: 50,
     borderRadius: RADIUS.lg,
     backgroundColor: COLORS.primary,
     alignItems: "center",
     justifyContent: "center",
   },
-  saveText: { color: COLORS.white, fontSize: 15, fontFamily: FONTS.bold },
+  saveText: { color: COLORS.black, fontSize: 15, fontFamily: FONTS.bold },
 });

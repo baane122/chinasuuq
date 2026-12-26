@@ -158,7 +158,7 @@ export function DataTable<T extends { id: string }>({
 
       {/* Table */}
       <div className="overflow-x-auto">
-        <table data-mobile-rows className={cn("w-full text-left", density === "compact" ? "text-[12.5px]" : "text-[13px]")}>
+        <table data-mobile-rows data-density={density} className={cn("w-full text-left", density === "compact" ? "text-[12.5px]" : "text-[13px]")}>
           <thead>
             <tr className="border-b border-[var(--admin-border)] bg-[var(--admin-surface-2)]">
               {visibleColumns.map((col) => {

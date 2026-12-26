@@ -407,7 +407,7 @@ export default function StaffPage() {
       {/* Page header */}
       <PageHeader
         title="Staff & Roles"
-        subtitle="Manage your workforce and review the access that connects Mission Control and the mobile app"
+        subtitle="Review staff access to Mission Control and the mobile app."
         actions={
           <div className="flex flex-wrap items-center gap-2">
           <button onClick={fetchStaff} disabled={isLoading} className="admin-btn-outline"><RefreshCw className={cn("h-4 w-4", isLoading && "animate-spin")} /> Refresh</button>
@@ -488,18 +488,18 @@ export default function StaffPage() {
 
       {/* Access overview reflects the current caller's loaded permissions, never inferred per-role. */}
       <div className="grid gap-4 xl:grid-cols-[1.15fr_1fr]">
-        <section className="rounded-2xl border border-orange-200/80 bg-gradient-to-br from-orange-50 via-white to-white p-5 shadow-sm">
+        <section className="admin-card p-5">
           <div className="flex items-start gap-3">
             <div className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-orange-100 text-orange-700"><Shield className="h-5 w-5" /></div>
             <div className="min-w-0 flex-1">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-orange-800">Access review</p>
+              <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--action)]">Access review</p>
               <h2 className="mt-1 text-lg font-semibold text-dark-900">Your console permissions</h2>
               <p className="mt-1 text-sm text-dark-900/65">{perms.loading ? "Checking your access…" : perms.checksFailed ? "Permission checks could not finish." : perms.isSuperAdmin ? "Signed in with super-admin access." : `Current role: ${roleLabel(perms.role)}`}</p>
             </div>
           </div>
           <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-3">
             {([{ label: "Staff access", key: "deleteStaff" }, { label: "AI settings", key: "aiKeys" }, { label: "Payment confirmation", key: "confirmPayments" }] as const).map(({ label, key }) => (
-              <div key={key} className="rounded-xl border border-orange-100 bg-white px-3 py-2.5">
+              <div key={key} className="rounded-xl border border-[var(--admin-border)] bg-[var(--admin-surface-2)] px-3 py-2.5">
                 <p className="text-xs font-medium text-dark-900/70">{label}</p>
                 <p className="mt-1 text-sm font-semibold text-dark-900">{perms.loading ? "Checking" : perms.checksFailed && !perms.isSuperAdmin ? "Unverified" : !perms.configured && !perms.isSuperAdmin ? "Not configured" : allowed(perms, key) ? "UI allowed" : "UI restricted"}</p>
               </div>
@@ -511,7 +511,7 @@ export default function StaffPage() {
             <p className="mt-2">These are console UI controls, not a per-member permission editor. Backend policies remain unchanged.</p>
           </div>}
         </section>
-        <section className="rounded-2xl border border-dark-900/10 bg-white p-5 shadow-sm">
+        <section className="admin-card p-5">
           <div className="flex items-start gap-3">
             <div className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-warm-100 text-dark-900"><Smartphone className="h-5 w-5" /></div>
             <div><p className="text-[11px] font-bold uppercase tracking-wider text-dark-900/65">Connected operations</p><h2 className="mt-1 text-lg font-semibold text-dark-900">Web & mobile access</h2></div>
@@ -524,7 +524,7 @@ export default function StaffPage() {
           <p className="mt-4 flex items-start gap-2 rounded-xl bg-warm-100 p-3 text-xs leading-relaxed text-dark-900/70"><Clock className="h-4 w-4 shrink-0" /> Last active is the recorded timestamp, not a live online or device count.</p>
         </section>
       </div>
-      <section className="rounded-2xl border border-dark-900/10 bg-white p-4 shadow-sm sm:p-5">
+      <section className="admin-card p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div><h2 className="text-lg font-semibold text-dark-900">Team directory</h2><p className="mt-1 text-xs text-dark-900/65" aria-live="polite">{isLoading || error ? "Waiting for verified directory" : `${filteredStaff.length} of ${totalStaff} members`}</p></div>
           {isFiltered && <button type="button" onClick={clearFilters} className="admin-btn-outline">Clear filters</button>}

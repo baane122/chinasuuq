@@ -4,7 +4,7 @@ import {
   Text,
   ScrollView,
   FlatList,
-  TouchableOpacity,
+  useWindowDimensions,
   StyleSheet,
   Keyboard,
   Modal,
@@ -17,39 +17,49 @@ import {
   Sparkles,
   ArrowUpDown,
   RefreshCw,
+  ChevronDown,
+  Shapes,
+  ArrowUpNarrowWide,
+  ArrowDownWideNarrow,
+  Star,
+  TrendingUp,
 } from "lucide-react-native";
 import { COLORS, SPACING, RADIUS, FONTS } from "@/lib/theme";
-import { useRouter, useLocalSearchParams } from "expo-router";
+import { useLocalSearchParams } from "expo-router";
 import * as Haptics from "expo-haptics";
-import { getProducts } from "@/db";
-import { BrowseRow, browseRows } from "@/components/home/BrowseRow";
+import { getProductsResult } from "@/db";
+import { categoryIllustration } from "@/components/home/categoryIllustration";
+import { BrowseRow, browseRows, type BrowseItem } from "@/components/home/BrowseRow";
 import { pickIndex } from "@/components/home/SavedPicks";
 import { useFx } from "@/lib/exchange";
-import { CategoryChips } from "@/components/home/CategoryChips";
+import { GlassPressable } from "@/components/ui/Glass";
+import { usePrefersReduceMotion } from "@/lib/useReduceMotion";
 import { useBrowseCategories } from "@/components/home/useBrowseCategories";
-import { productInCategory } from "@/api/categories";
+import { categoryLabel, productInCategory } from "@/api/categories";
 import { useI18n } from "@/lib/i18n";
+import { useAuthStore } from "@/store/auth";
 import { LoadingSpinner } from "@/components/ui/LoadingSpinner";
 import { RouteErrorBoundary } from "@/components/ui/ErrorBoundary";
 import { Image } from "expo-image";
 import { aiRankProducts } from "@/lib/ai";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { SearchStudio, looksLikeLink } from "@/components/home/SearchStudio";
-import { isMarket, MarketLogo, names } from "@/components/home/SearchMarkets";
+import { isMarket, names, type Selection } from "@/components/home/SearchMarkets";
 import { apiConfigured } from "@/lib/marketApi";
 import type { Product } from "@/types";
 
 const EMPTY_SEARCH_IMG = require("../../assets/screens/empty_search.webp");
 
-// Derived filter chips from data (plus "All")
+const renderSearchRow = ({ item }: { item: BrowseItem[] }) => <BrowseRow items={item} search />;
+const rowKey = (row: BrowseItem[]) => row[0].id;
 type SortKey = "relevance" | "price-asc" | "price-desc" | "rating" | "sales";
 
-const SORTS: { key: SortKey; en: string; so: string }[] = [
-  { key: "relevance", en: "Relevance", so: "Ku habboon" },
-  { key: "price-asc", en: "Price: low to high", so: "Qiimaha ugu hooseeya" },
-  { key: "price-desc", en: "Price: high to low", so: "Qiimaha ugu sarreeya" },
-  { key: "rating", en: "Top rated", so: "Qiimeynta ugu sarreysa" },
-  { key: "sales", en: "Best selling", so: "Ugu iibka badan" },
+const SORTS: { key: SortKey; en: string; so: string; Icon: typeof ArrowUpDown }[] = [
+  { key: "relevance", Icon: ArrowUpDown, en: "Relevance", so: "Ku habboon" },
+  { key: "price-asc", Icon: ArrowUpNarrowWide, en: "Price: low to high", so: "Qiimaha ugu hooseeya" },
+  { key: "price-desc", Icon: ArrowDownWideNarrow, en: "Price: high to low", so: "Qiimaha ugu sarreeya" },
+  { key: "rating", Icon: Star, en: "Top rated", so: "Qiimeynta ugu sarreysa" },
+  { key: "sales", Icon: TrendingUp, en: "Best selling", so: "Ugu iibka badan" },
 ];
 
 function normalize(text: string): string {
@@ -65,16 +75,17 @@ const matchTargetCache = new WeakMap<Product, string>();
 function matchTarget(p: Product): string {
   let target = matchTargetCache.get(p);
   if (target === undefined) {
-    target = `${p.title_english} ${p.title_original} ${p.title_somali}`.toLowerCase();
+    target = [p.title_english, p.title_original, p.title_somali].filter(Boolean).join(" ").toLowerCase();
     matchTargetCache.set(p, target);
   }
   return target;
 }
 
-function matchesQuery(p: Product, tokens: string[]): boolean {
-  if (tokens.length === 0) return true;
-  const target = matchTarget(p);
-  return tokens.every((token) => target.includes(token));
+// Prefer a direct title hit over a broad category hit. For example, a search
+// for "bag" should put handbags ahead of sandals in the Shoes & Bags category.
+function titleScore(title: string, tokens: string[]) {
+  if (tokens.length === 0) return 0;
+  return tokens.every(token => title.includes(token)) ? 1 : 0;
 }
 
 /**
@@ -85,36 +96,47 @@ function matchesQuery(p: Product, tokens: string[]): boolean {
  * changing any of them.
  */
 export default function SearchScreen() {
+  const account = useAuthStore(state => state.user?.id ?? "guest");
+  const initialized = useAuthStore(state => state.initialized);
+  // Honour cold-start links once auth hydrates. An account change later should
+  // drop the entire active search, including the route's original product URL.
+  const [owner, setOwner] = useState<string | null>(null);
+  useEffect(() => {
+    if (initialized && owner === null) setOwner(account);
+  }, [account, initialized, owner]);
+
   return (
     <RouteErrorBoundary>
-      <SearchScreenContent />
+      <SearchScreenContent key={account} useRouteDefaults={owner === null || owner === account} />
     </RouteErrorBoundary>
   );
 }
 
-function SearchScreenContent() {
-  const router = useRouter();
-  const params = useLocalSearchParams<{ marketplace?: string; q?: string; photo?: string; mode?: string; category?: string }>();
+function SearchScreenContent({ useRouteDefaults }: { useRouteDefaults: boolean }) {
+  const route = useLocalSearchParams<{ marketplace?: string; q?: string; photo?: string; mode?: string; category?: string; tab?: string }>();
+  const params = useRouteDefaults ? route : {};
   const { locale } = useI18n();
   const somali = locale === "so";
   const l = (en: string, so: string) => (somali ? so : en);
   const searchText = typeof params.q === "string" ? params.q : "";
   const initialMode = params.photo === "1" || params.mode === "image" ? "image"
     : params.mode === "link" || looksLikeLink(searchText) ? "link" : "keyword";
-  const initialFilter = params.category ? "cat:" + params.category : params.marketplace || "all";
+  const initialMarket = isMarket(params.marketplace) ? params.marketplace : "auto";
+  const initialCategory = typeof params.category === "string" ? params.category : "all";
+  const reduced = usePrefersReduceMotion();
+  const { width, fontScale } = useWindowDimensions();
 
   const [query, setQuery] = useState(searchText);
   // Filtering (and therefore list re-layout) follows the settled query, not
   // every keystroke: while the customer is typing, the visible results only
   // recompute once input pauses for 250ms. No Supabase/DB fetch happens per
-  // keystroke at all — getProducts() runs once above and serves the local
+  // keystroke at all — getProductsResult() runs once and serves the local
   // cache — so this debounce is about JS-thread smoothness while typing.
   const [debouncedQuery, setDebouncedQuery] = useState(query);
-  const [marketplaceFilter, setMarketplaceFilter] = useState<string>(
-    initialFilter
-  );
+  const [marketplaceFilter, setMarketplaceFilter] = useState<Selection>(initialMarket);
+  const [category, setCategory] = useState(initialCategory);
   const [sort, setSort] = useState<SortKey>("relevance");
-  const [showSort, setShowSort] = useState(false);
+  const [panel, setPanel] = useState<"category" | "sort" | null>(null);
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
   // An unreadable catalogue is NOT an empty shop. Without this the customer
@@ -128,9 +150,11 @@ function SearchScreenContent() {
     let active = true;
     setLoading(true);
     setLoadFailed(false);
-    getProducts()
-      .then((data) => {
-        if (active) setProducts(data);
+    getProductsResult(reloadTick > 0)
+      .then(({ products: rows, source }) => {
+        if (!active) return;
+        setProducts(rows);
+        setLoadFailed(source === "unavailable");
       })
       .catch(() => {
         if (!active) return;
@@ -145,7 +169,8 @@ function SearchScreenContent() {
     };
   }, [reloadTick]);
 
-  useEffect(() => { setMarketplaceFilter(initialFilter); }, [initialFilter]);
+  useEffect(() => { setMarketplaceFilter(initialMarket); }, [initialMarket]);
+  useEffect(() => { setCategory(initialCategory); }, [initialCategory]);
   useEffect(() => { setQuery(searchText); }, [searchText]);
 
   useEffect(() => {
@@ -153,19 +178,19 @@ function SearchScreenContent() {
     return () => clearTimeout(id);
   }, [query]);
 
-  // The SAME real-category vocabulary the home chips use (live `categories`
-  // rows with bilingual names, sorted, counted; the cached catalog's own text
-  // values only as fallback). Two ad-hoc chip lists — one raw-text here, one
-  // hardcoded there — is exactly what this replaces.
-  const categoryFilter = marketplaceFilter.startsWith("cat:") ? marketplaceFilter.slice(4) : "";
-  const allSelected = !!categoryFilter || marketplaceFilter === "all" || marketplaceFilter === "category-all";
+  // Category links can carry a table ID, a derived ID, or a suggestion slug.
+  // Preserve this selection when the customer switches markets and back.
   const { cnyPerUsd } = useFx();
-  const browse = useBrowseCategories(products, allSelected);
-
-  const marketplaces = useMemo(() => {
-    const set = new Set(products.map((p) => p.marketplace).filter(isMarket));
-    return Array.from(set).sort();
-  }, [products]);
+  const browse = useBrowseCategories(products);
+  const categoryFilter = browse.groups.get(category) ?? category;
+  const selectedCat = category === "all" ? undefined : browse.categories.find(c => c.id === categoryFilter)
+    ?? browse.categories.find(c => c.keys.includes(categoryFilter.replace(/-/g, " ")));
+  const allSelected = marketplaceFilter === "auto";
+  const hasFilters = !allSelected || !!selectedCat;
+  const clearFilters = () => {
+    setCategory("all");
+    setMarketplaceFilter("auto");
+  };
 
   // Split the settled query into tokens once; the filter then only does
   // string.includes per product instead of re-splitting the query per product.
@@ -174,16 +199,29 @@ function SearchScreenContent() {
     [debouncedQuery]
   );
 
+  const catalogIndex = useMemo(() => products.map(product => {
+    const title = matchTarget(product);
+    const group = browse.categories.find(cat => productInCategory(product, cat));
+    const terms = [title, product.category, group?.nameEn, group?.nameSo].filter(Boolean).join(" ").toLowerCase();
+    return { product, title, terms };
+  }), [products, browse.categories]);
+
   const filteredProducts = useMemo(() => {
-    const selectedCat = browse.categories.find((c) => c.id === categoryFilter);
-    const list = products.filter((product) =>
+    const list = catalogIndex.filter(({ product, terms }) =>
       (allSelected || product.marketplace === marketplaceFilter) &&
       (!selectedCat || productInCategory(product, selectedCat)) &&
-      matchesQuery(product, queryTokens)
+      queryTokens.every(token => terms.includes(token))
     );
+    if (sort === "relevance") {
+      if (queryTokens.length) {
+        list.sort((a, b) => titleScore(b.title, queryTokens) - titleScore(a.title, queryTokens));
+      }
+      return list.map(row => row.product);
+    }
+    const ordered = list.map(row => row.product);
     const price = (product: Product) => product.price_cny_min > 0 && cnyPerUsd > 0
       ? product.price_cny_min / cnyPerUsd : product.price_usd_estimated;
-    list.sort((a, b) => {
+    ordered.sort((a, b) => {
       // Unquoted products have no comparable price. Keep them last on both sorts.
       if (sort === "price-asc" || sort === "price-desc") {
         if (!(price(a) > 0)) return price(b) > 0 ? 1 : 0;
@@ -202,26 +240,48 @@ function SearchScreenContent() {
           return 0;
       }
     });
-    return list;
-  }, [products, queryTokens, marketplaceFilter, categoryFilter, allSelected, sort, browse.categories, cnyPerUsd]);
+    return ordered;
+  }, [catalogIndex, queryTokens, marketplaceFilter, selectedCat, allSelected, sort, cnyPerUsd]);
 
   // Device picks are available even when the inventory endpoint is offline.
   // Keep a deliberate tab choice stable as the customer refines their query.
   const catalogPicks = useMemo(() => {
+    if (!allSelected) return [];
     const ids = new Set(pickIndex.search(debouncedQuery).map(item => item.id));
-    const filter = browse.categories.find(c => c.id === categoryFilter);
-    return browse.picks.filter(p => ids.has(p.id) && (!filter || browse.groups.get(p.slug) === filter.id));
-  }, [browse, debouncedQuery, categoryFilter]);
+    const matches = browse.picks.filter(p => ids.has(p.id) && (!selectedCat || browse.groups.get(p.slug) === selectedCat.id));
+    if (!queryTokens.length) return matches;
+    const score = (p: (typeof matches)[number]) => titleScore(normalize(p.title + " " + p.titleSo), queryTokens);
+    return matches.sort((a, b) => score(b) - score(a));
+  }, [browse, debouncedQuery, queryTokens, selectedCat, allSelected]);
   const resultCount = filteredProducts.length + catalogPicks.length;
-  const pickSort = (key: SortKey) => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    setSort(key);
-    setShowSort(false);
+  const onlyIdeas = !filteredProducts.length && !!catalogPicks.length;
+  const categoryTitle = l("Category", "Qaybta");
+  const sortTitle = l("Sort by", "Kala saar");
+  const options = !panel ? [] : panel === "category"
+    ? [
+        { key: "all", label: l("All categories", "Dhammaan qaybaha"), select: () => setCategory("all"),
+          art: <Shapes size={20} color={COLORS.primaryDark} /> },
+        ...browse.categories.map(c => {
+          const icon = categoryIllustration(c);
+          return {
+            key: c.id, label: categoryLabel(c, locale), select: () => setCategory(c.id),
+            art: icon ? <Image source={icon} style={styles.categoryIcon} contentFit="contain" /> : <Shapes size={20} color={COLORS.primaryDark} />,
+          };
+        }),
+      ]
+    : SORTS.map(s => ({
+        key: s.key, label: s[locale], select: () => setSort(s.key), art: <s.Icon size={19} color={COLORS.primaryDark} />,
+      }));
+  const compactCategories = panel === "category" && width >= 360 && fontScale < 1.28;
+  const current = panel === "category" ? selectedCat?.id ?? "all" : sort;
+  const openPanel = (next: "category" | "sort") => {
+    Keyboard.dismiss();
+    void Haptics.selectionAsync();
+    setPanel(next);
   };
 
   /* ── AI Smart Search ─────────────────────────────────────────── */
   const [aiState, setAiState] = useState<"idle" | "loading" | "done" | "failed">("idle");
-  const [aiPicks, setAiPicks] = useState<Record<string, string>>({});
   const [aiOrder, setAiOrder] = useState<string[]>([]);
   // Bumped whenever the search context changes so a slow ai-chat reply for an
   // old query can never reorder (or "fail") the results the user is looking at
@@ -245,12 +305,9 @@ function SearchScreenContent() {
     const ranked = await Promise.race([
       aiRankProducts(debouncedQuery.trim(), compact),
       new Promise<null>((resolve) => setTimeout(() => resolve(null), 8_000)),
-    ]);
+    ]).catch(() => null);
     if (gen !== aiGenRef.current) return;
     if (ranked) {
-      const reasons: Record<string, string> = {};
-      ranked.forEach((r) => { reasons[r.id] = r.reason; });
-      setAiPicks(reasons);
       setAiOrder(ranked.map((r) => r.id));
       setAiState("done");
     } else {
@@ -261,7 +318,6 @@ function SearchScreenContent() {
   const clearAi = () => {
     aiGenRef.current++;
     setAiState("idle");
-    setAiPicks({});
     setAiOrder([]);
   };
 
@@ -271,9 +327,8 @@ function SearchScreenContent() {
   useEffect(() => {
     aiGenRef.current++;
     setAiState("idle");
-    setAiPicks({});
     setAiOrder([]);
-  }, [debouncedQuery, sort, marketplaceFilter]);
+  }, [debouncedQuery, sort, marketplaceFilter, selectedCat]);
 
   // AI-ordered + regular products, AI picks first when active
   const displayProducts = useMemo(() => {
@@ -287,278 +342,266 @@ function SearchScreenContent() {
   const displayRows = useMemo(() => browseRows([...displayProducts, ...catalogPicks]), [displayProducts, catalogPicks]);
 
   const sortLabel = SORTS.find((option) => option.key === sort)?.[locale];
-  const marketSelected = !marketplaceFilter.startsWith("cat:") && marketplaceFilter !== "category-all";
-  const count = filteredProducts.length + catalogPicks.length;
+  const list = useRef<FlatList<BrowseItem[]>>(null);
+  useEffect(() => {
+    list.current?.scrollToOffset({ offset: 0, animated: false });
+  }, [debouncedQuery, category, marketplaceFilter, sort, aiState]);
+  const retry = (
+    <GlassPressable
+      tone="peach"
+      onPress={() => {
+        void Haptics.selectionAsync();
+        setReloadTick(t => t + 1);
+      }}
+      style={[styles.retry, onlyIdeas && styles.inlineRetry]}
+    >
+      <RefreshCw size={16} color={COLORS.primaryDark} />
+      <Text style={styles.retryText}>{l("Try again", "Isku day mar kale")}</Text>
+    </GlassPressable>
+  );
 
   return (
     <SearchStudio
       initialMode={initialMode}
-      activeMarket={isMarket(marketplaceFilter) ? marketplaceFilter : "auto"}
-      setMarket={(id) => setMarketplaceFilter(id === "auto" ? "all" : id)}
+      focusOnOpen={!params.tab && !params.category && initialMode !== "image" && !searchText}
+      activeMarket={marketplaceFilter}
+      setMarket={setMarketplaceFilter}
       query={query}
       setQuery={setQuery}
-      onExample={(term) => { setQuery(term); setDebouncedQuery(term); setMarketplaceFilter("all"); }}
-      sortButton={
-          <TouchableOpacity
-            accessibilityRole="button"
-            accessibilityLabel={l("Sort products", "Kala saar alaabta")}
-            accessibilityValue={{ text: sortLabel }}
-            accessibilityState={{ expanded: showSort }}
-            style={[styles.filterBtn, (showSort || sort !== "relevance") && styles.filterBtnActive]}
-            activeOpacity={0.7}
-            onPress={() => {
-              Keyboard.dismiss();
-              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-              setShowSort(true);
-            }}
-          >
-            <ArrowUpDown size={19} color={showSort || sort !== "relevance" ? COLORS.white : "#AF4304"} />
-          </TouchableOpacity>
-      }
+      onExample={(term) => { setQuery(term); setDebouncedQuery(term); clearFilters(); }}
     >
-        {loading ? (
-          <LoadingSpinner fullScreen />
-        ) : (
+      {(controls) => (
+        <>
           <FlatList
+            ref={list}
             data={displayRows}
-            keyExtractor={(row) => row[0].id}
+            keyExtractor={rowKey}
             contentContainerStyle={styles.grid}
             keyboardShouldPersistTaps="handled"
             keyboardDismissMode="on-drag"
             ListHeaderComponent={
               <View>
-                {!loadFailed && (
-                  <>
-                    <Text style={styles.catalogTitle}>
-                      {l("ChinaSuuq catalogue", "Liiska ChinaSuuq")}{isMarket(marketplaceFilter) ? " · " + names[marketplaceFilter] : ""}
-                    </Text>
-                    {!apiConfigured && (marketplaces.length > 0 || marketplaceFilter !== "all") && (
-                      <ScrollView
-                        horizontal
-                        showsHorizontalScrollIndicator={false}
-                        keyboardShouldPersistTaps="handled"
-                        contentContainerStyle={styles.filterContent}
-                      >
-                        <TouchableOpacity
-                          accessibilityRole="button"
-                          accessibilityState={{ selected: !marketSelected || marketplaceFilter === "all" }}
-                          onPress={() => setMarketplaceFilter("all")}
-                          style={[styles.chip, (!marketSelected || marketplaceFilter === "all") && styles.chipActive]}
-                          activeOpacity={0.7}
-                        >
-                          <Text style={[styles.chipText, (!marketSelected || marketplaceFilter === "all") && styles.chipTextActive]}>
-                            {l("All markets", "Suuqyada oo dhan")}
-                          </Text>
-                        </TouchableOpacity>
-                        {marketplaces.map((m) => {
-                          const selected = marketplaceFilter === m;
-                          const brand = isMarket(m) ? m : null;
-                          return (
-                            <TouchableOpacity
-                              key={m}
-                              accessibilityRole="button"
-                              accessibilityState={{ selected }}
-                              onPress={() => setMarketplaceFilter(m)}
-                              style={[styles.chip, selected && styles.chipActive]}
-                              activeOpacity={0.7}
-                            >
-                              {brand && <MarketLogo market={brand} size={21} />}
-                              <Text style={[styles.chipText, selected && styles.chipTextActive]}>
-                                {brand ? names[brand] : m}
-                              </Text>
-                            </TouchableOpacity>
-                          );
-                        })}
-                      </ScrollView>
-                    )}
-
-                    <CategoryChips
-                      categories={browse.categories}
-                      selected={marketplaceFilter.startsWith("cat:") ? marketplaceFilter.slice(4) : "all"}
-                      onSelect={(id) => setMarketplaceFilter(id === "all" ? "category-all" : `cat:${id}`)}
-                      totalCount={products.length + browse.picks.length}
-                    />
-                  </>
+                {controls}
+                {(!loading || onlyIdeas) && (
+                  <View style={styles.filters}>
+                    <GlassPressable
+                      accessibilityLabel={categoryTitle}
+                      accessibilityValue={{ text: selectedCat ? categoryLabel(selectedCat, locale) : l("All categories", "Dhammaan qaybaha") }}
+                      accessibilityState={{ expanded: panel === "category" }}
+                      tone={selectedCat ? "peach" : "clear"}
+                      style={styles.filterBtn}
+                      onPress={() => openPanel("category")}
+                    >
+                      <Shapes size={17} color={COLORS.primaryDark} />
+                      <Text style={styles.filterLabel} numberOfLines={1}>{selectedCat ? categoryLabel(selectedCat, locale) : categoryTitle}</Text>
+                      <ChevronDown size={15} color={COLORS.gray600} />
+                    </GlassPressable>
+                    <GlassPressable
+                      accessibilityLabel={l("Sort products", "Kala saar alaabta")}
+                      accessibilityValue={{ text: sortLabel }}
+                      accessibilityState={{ expanded: panel === "sort" }}
+                      tone={sort !== "relevance" ? "peach" : "clear"}
+                      style={styles.filterBtn}
+                      onPress={() => openPanel("sort")}
+                    >
+                      <ArrowUpDown size={17} color={COLORS.primaryDark} />
+                      <Text style={styles.filterLabel} numberOfLines={1}>{sort === "relevance" ? sortTitle : sortLabel}</Text>
+                      <ChevronDown size={15} color={COLORS.gray600} />
+                    </GlassPressable>
+                  </View>
                 )}
-
-                <View style={styles.resultRow}>
-                  <Text accessibilityRole="header" style={styles.resultText}>
-                    {loadFailed
-                      ? l("Catalogue unavailable", "Liiska lama heli karo")
-                      : `${count} ${l(count === 1 ? "product" : "products", "badeeco")}`}
+                {(!loading || onlyIdeas) && <View style={styles.resultRow}>
+                  <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={styles.resultText}>
+                    {onlyIdeas ? l("Sourcing ideas", "Fikrado aad qiime u dalban karto") + " · " + resultCount
+                      : loadFailed ? l("Catalogue unavailable", "Liiska lama heli karo")
+                      : (allSelected ? l("Catalogue", "Liiska") : names[marketplaceFilter]) + " · " + resultCount}
                   </Text>
+                  {loading && <ActivityIndicator color={COLORS.primary} />}
                   {aiState === "loading" && (
-                    <TouchableOpacity
+                    <GlassPressable
                       accessibilityRole="button"
                       onPress={clearAi}
                       style={styles.aiBtn}
                     >
                       <ActivityIndicator size="small" color={COLORS.primary} />
                       <Text style={styles.aiText}>{l("Cancel AI", "Jooji AI")}</Text>
-                    </TouchableOpacity>
+                    </GlassPressable>
                   )}
-                  {apiConfigured && !looksLikeLink(debouncedQuery) && debouncedQuery.trim().length >= 3 && aiState !== "loading" && !loadFailed && (
-                    <TouchableOpacity
+                  {apiConfigured && filteredProducts.length > 1 && query === debouncedQuery && !looksLikeLink(query) && query.trim().length >= 3 && query.trim().length <= 160 && aiState !== "loading" && !loadFailed && (
+                    <GlassPressable
                       accessibilityRole="button"
                       accessibilityState={{ selected: aiState === "done" }}
                       onPress={aiState === "done" ? clearAi : runAiSearch}
+                      tone={aiState === "done" ? "peach" : "clear"}
                       style={[styles.aiBtn, aiState === "done" && styles.aiActive]}
                     >
                       <Sparkles size={15} color="#AC4302" />
                       <Text style={styles.aiText}>
                         {aiState === "done" ? l("AI on", "AI wuu shidan yahay") : l("AI pick", "Xulashada AI")}
                       </Text>
-                    </TouchableOpacity>
+                    </GlassPressable>
                   )}
-                </View>
+                </View>}
+                {aiState === "failed" && (
+                  <Text accessibilityLiveRegion="polite" style={styles.status}>
+                    {l("AI is unavailable. Showing the original order.", "AI lama heli karo. Kala horreyntii hore ayaa muuqata.")}
+                  </Text>
+                )}
+                {loadFailed && onlyIdeas && (
+                  <View style={styles.failure}>
+                    <Text style={styles.failureText}>{l("Catalogue unavailable. Showing ideas saved on this device.",
+                      "Liiska lama heli karo. Waxaad arkaysaa fikradaha qalabkan ku kaydsan.")}</Text>
+                    {retry}
+                  </View>
+                )}
               </View>
             }
             ListEmptyComponent={
-              loadFailed ? (
+              loading ? <LoadingSpinner fullScreen /> : loadFailed ? (
                 <View style={styles.emptyState}>
                   <Text style={styles.emptyTitle}>{l("Couldn’t load products", "Alaabta lama soo gelin karo")}</Text>
                   <Text style={styles.emptySubtitle}>
                     {l("Check your connection and try again. Your saved items are safe.",
                       "Hubi internetka oo mar kale isku day. Alaabta aad kaydisay waa kuu jirtaa.")}
                   </Text>
-                  <TouchableOpacity
-                    accessibilityRole="button"
-                    onPress={() => {
-                      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                      setReloadTick((t) => t + 1);
-                    }}
-                    activeOpacity={0.8}
-                    style={styles.retry}
-                  >
-                    <RefreshCw size={16} color="#AF4304" />
-                    <Text style={styles.retryText}>{l("Try again", "Isku day mar kale")}</Text>
-                  </TouchableOpacity>
+                  {retry}
+                  {hasFilters && (
+                    <GlassPressable style={styles.retry} onPress={clearFilters}>
+                      <Text style={styles.retryText}>{l("Clear filters", "Nadiifi shaandhada")}</Text>
+                    </GlassPressable>
+                  )}
                 </View>
               ) : filteredProducts.length === 0 ? (
                 <View style={styles.emptyState}>
-                  <Image source={EMPTY_SEARCH_IMG} style={styles.emptyImg} contentFit="contain" transition={150} />
+                  <Image source={EMPTY_SEARCH_IMG} style={styles.emptyImg} contentFit="contain" transition={reduced ? 0 : 150} />
                   <Text style={styles.emptyTitle}>{l("No catalogue matches", "Liiska lagama helin")}</Text>
                   <Text style={styles.emptySubtitle}>
                     {l("Try another keyword or change your filters.", "Isku day erey kale ama beddel shaandhada.")}
                   </Text>
-                  {marketplaceFilter !== "all" && (
-                    <TouchableOpacity
-                      accessibilityRole="button"
-                      style={styles.retry}
-                      onPress={() => setMarketplaceFilter("all")}
-                    >
+                  {hasFilters && (
+                    <GlassPressable tone="peach" style={styles.retry} onPress={clearFilters}>
                       <Text style={styles.retryText}>{l("Clear filters", "Nadiifi shaandhada")}</Text>
-                    </TouchableOpacity>
+                    </GlassPressable>
                   )}
                 </View>
               ) : undefined
             }
-            renderItem={({ item: row }) => <BrowseRow items={row} search />}
+            renderItem={renderSearchRow}
             initialNumToRender={5}
             maxToRenderPerBatch={5}
             windowSize={7}
             removeClippedSubviews
             showsVerticalScrollIndicator={false}
           />
-        )}
 
-      {showSort && (
-        <Modal transparent animationType="fade" onRequestClose={() => setShowSort(false)}>
-          <View style={styles.sortBackdrop}>
-            <Pressable
-              accessibilityLabel={l("Close", "Xir")}
-              accessibilityRole="button"
-              style={StyleSheet.absoluteFill}
-              onPress={() => setShowSort(false)}
-            />
-            <SafeAreaView style={styles.sortPanel} edges={["bottom"]}>
-              <View style={styles.sortHeading}>
-                <Text style={styles.sortTitle}>{l("Sort by", "Kala saar")}</Text>
-                <TouchableOpacity
-                  accessibilityRole="button"
+          {panel && (
+            <Modal transparent animationType={reduced ? "none" : "fade"} onRequestClose={() => setPanel(null)}>
+              <View style={styles.sortBackdrop}>
+                <Pressable
                   accessibilityLabel={l("Close", "Xir")}
-                  onPress={() => setShowSort(false)}
-                  style={styles.backBtn}
-                >
-                  <X size={22} color={COLORS.black} />
-                </TouchableOpacity>
+                  accessibilityRole="button"
+                  style={StyleSheet.absoluteFill}
+                  onPress={() => setPanel(null)}
+                />
+                <SafeAreaView style={styles.sortPanel} edges={["bottom"]}>
+                  <View style={styles.handle} />
+                  <View style={styles.sortHeading}>
+                    <Text accessibilityRole="header" style={styles.sortTitle}>{panel === "category" ? categoryTitle : sortTitle}</Text>
+                    <GlassPressable
+                      accessibilityRole="button"
+                      accessibilityLabel={l("Close", "Xir")}
+                      onPress={() => setPanel(null)}
+                      style={styles.backBtn}
+                    >
+                      <X size={22} color={COLORS.black} />
+                    </GlassPressable>
+                  </View>
+                  <ScrollView bounces={false}>
+                    {panel === "sort" && !!catalogPicks.length && (
+                      <Text style={styles.status}>
+                        {l("Prices, ratings and sales apply to catalogue listings only.",
+                          "Qiimaha, qiimeynta iyo iibku waxay khuseeyaan alaabta liiska ku jirta oo keliya.")}
+                      </Text>
+                    )}
+                    <View style={compactCategories && styles.optionGrid}>
+                      {options.map((s) => (
+                        <GlassPressable
+                          key={s.key}
+                          accessibilityRole="radio"
+                          accessibilityState={{ checked: current === s.key }}
+                          tone={current === s.key ? "peach" : "clear"}
+                          style={[styles.sortOption, compactCategories && styles.optionTile, current === s.key && styles.sortOptionActive]}
+                          onPress={() => { void Haptics.selectionAsync(); s.select(); setPanel(null); }}
+                        >
+                          <View style={styles.optionIcon}>{s.art}</View>
+                          <Text style={[styles.sortOptionText, compactCategories && styles.tileText, current === s.key && styles.sortOptionTextActive]}>
+                            {s.label}
+                          </Text>
+                          {current === s.key && <Check size={compactCategories ? 15 : 20} color={COLORS.primaryDark} />}
+                        </GlassPressable>
+                      ))}
+                    </View>
+                  </ScrollView>
+                </SafeAreaView>
               </View>
-              <ScrollView bounces={false}>
-                {SORTS.map((s) => (
-                  <TouchableOpacity
-                    key={s.key}
-                    accessibilityRole="radio"
-                    accessibilityState={{ checked: sort === s.key }}
-                    style={[styles.sortOption, sort === s.key && styles.sortOptionActive]}
-                    onPress={() => pickSort(s.key)}
-                    activeOpacity={0.7}
-                  >
-                    <Text style={[styles.sortOptionText, sort === s.key && styles.sortOptionTextActive]}>
-                      {s[locale]}
-                    </Text>
-                    {sort === s.key && <Check size={20} color="#B64500" />}
-                  </TouchableOpacity>
-                ))}
-              </ScrollView>
-            </SafeAreaView>
-          </View>
-        </Modal>
+            </Modal>
+          )}
+        </>
       )}
-
     </SearchStudio>
   );
 }
 
 const styles = StyleSheet.create({
-  backBtn: { width: 44, height: 44, justifyContent: "center", alignItems: "center" },
+  backBtn: { width: 44, height: 44, borderRadius: 22, justifyContent: "center", alignItems: "center" },
+  handle: { width: 36, height: 4, borderRadius: 2, backgroundColor: COLORS.gray300, alignSelf: "center", marginBottom: 10 },
+  optionGrid: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", paddingHorizontal: 2 },
+  optionTile: { width: "48.8%", paddingHorizontal: 8, minHeight: 60, gap: 6 },
+  tileText: { fontSize: 13, lineHeight: 17 },
+  filters: { paddingHorizontal: SPACING.lg, paddingTop: 6, flexDirection: "row", gap: 10 },
   filterBtn: {
-    width: 44, height: 44, justifyContent: "center", alignItems: "center",
-    borderRadius: 16, backgroundColor: COLORS.white, borderWidth: 1, borderColor: "#F2DAC7",
+    flex: 1, flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, paddingVertical: 9,
+    borderRadius: 22, borderColor: COLORS.border, borderWidth: 1, shadowOpacity: .04, elevation: 1,
   },
-  filterBtnActive: { backgroundColor: "#FF680D", borderColor: "#FF680D" },
-  filterContent: { paddingHorizontal: SPACING.lg, gap: SPACING.sm, paddingBottom: 10 },
-  chip: {
-    flexDirection: "row", alignItems: "center", gap: 7, minHeight: 40, paddingHorizontal: SPACING.md,
-    paddingVertical: SPACING.sm, borderRadius: RADIUS.pill, backgroundColor: COLORS.white,
-    borderWidth: 1, borderColor: "#F0E4D8",
-  },
-  chipActive: { backgroundColor: "#FFF0DE", borderColor: "#FFA05A" },
-  chipText: { fontSize: 13, fontFamily: FONTS.semibold, color: COLORS.black },
-  chipTextActive: { color: "#9B3D04", fontFamily: FONTS.bold },
+  filterLabel: { flex: 1, fontSize: 13, fontFamily: FONTS.semibold, color: COLORS.black },
+  status: { paddingHorizontal: 16, fontSize: 13, color: COLORS.textSecondary, fontFamily: FONTS.regular, paddingBottom: 6 },
+  failure: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 16, paddingBottom: 12, flexWrap: "wrap" },
+  failureText: { flexGrow: 1, flexBasis: 146, fontSize: 12, lineHeight: 17, color: COLORS.textSecondary, fontFamily: FONTS.regular },
+  inlineRetry: { marginTop: 0, paddingHorizontal: 12 },
+  optionIcon: { alignItems: "center", justifyContent: "center", width: 34 },
+  categoryIcon: { width: 32, height: 32, borderRadius: 9 },
   sortBackdrop: { flex: 1, backgroundColor: "rgba(40, 26, 14, 0.32)", justifyContent: "flex-end" },
   sortPanel: {
     backgroundColor: COLORS.warmWhite, borderTopLeftRadius: 28, borderTopRightRadius: 28,
-    padding: SPACING.lg, maxHeight: "86%", width: "100%", maxWidth: 570, alignSelf: "center",
+    padding: SPACING.lg, paddingTop: 10, maxHeight: "86%", width: "100%", maxWidth: 570, alignSelf: "center",
   },
   sortHeading: {
     flexDirection: "row", alignItems: "center", justifyContent: "space-between",
-    paddingLeft: SPACING.md, marginBottom: SPACING.sm,
+    paddingLeft: SPACING.xs, marginBottom: SPACING.md,
   },
-  sortTitle: { fontSize: 22, fontFamily: FONTS.bold, letterSpacing: -0.7, color: COLORS.black },
+  sortTitle: { flex: 1, fontSize: 22, fontFamily: FONTS.bold, letterSpacing: -0.7, color: COLORS.black },
   sortOption: {
     flexDirection: "row", alignItems: "center", gap: SPACING.sm, minHeight: 52,
-    borderRadius: RADIUS.lg, paddingVertical: SPACING.md, paddingHorizontal: SPACING.lg,
+    borderRadius: RADIUS.lg, paddingVertical: 9, paddingHorizontal: SPACING.lg,
+    marginBottom: 8, borderWidth: 1, borderColor: COLORS.border, shadowOpacity: .02, elevation: 0,
   },
-  sortOptionActive: { backgroundColor: "#FFEDD8" },
+  sortOptionActive: { borderColor: COLORS.primary },
   sortOptionText: { flex: 1, fontSize: 15, fontFamily: FONTS.medium, color: COLORS.black },
   sortOptionTextActive: { color: "#9B3D04", fontFamily: FONTS.bold },
   resultRow: {
     flexDirection: "row", alignItems: "center", justifyContent: "space-between",
-    gap: SPACING.sm, paddingHorizontal: SPACING.lg, marginVertical: SPACING.md, minHeight: 36,
+    gap: SPACING.sm, paddingHorizontal: SPACING.lg, marginVertical: 5, minHeight: 38,
   },
   resultText: { flex: 1, fontSize: 18, letterSpacing: -0.6, color: COLORS.black, fontFamily: FONTS.bold },
   aiBtn: {
-    flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 11, minHeight: 36,
+    flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 11, minHeight: 44,
     borderRadius: RADIUS.pill, backgroundColor: COLORS.white, borderColor: "#F1D4BC", borderWidth: 1, maxWidth: "55%",
   },
   aiText: { flexShrink: 1, fontSize: 12, fontFamily: FONTS.bold, color: "#93400D" },
   aiActive: { borderColor: "#FF8936", backgroundColor: "#FFEAD0" },
-  catalogTitle: { paddingHorizontal: 16, fontSize: 16, letterSpacing: -0.4, fontFamily: FONTS.bold, marginBottom: 10, color: COLORS.black },
   grid: { paddingBottom: 40, flexGrow: 1 },
-  gridRow: { flexDirection: "row", justifyContent: "space-between", paddingHorizontal: SPACING.lg },
-  gridOddSpacer: { width: "48%" },
   emptyState: { alignItems: "center", padding: SPACING.xxl },
-  emptyImg: { width: 155, height: 155, marginBottom: SPACING.md },
+  emptyImg: { width: 142, height: 142, borderRadius: 71, marginBottom: SPACING.md },
   emptyTitle: {
     textAlign: "center", fontSize: 20, letterSpacing: -0.55, fontFamily: FONTS.bold,
     color: COLORS.black, marginBottom: SPACING.sm,
@@ -568,7 +611,7 @@ const styles = StyleSheet.create({
   },
   retry: {
     marginTop: SPACING.lg, flexDirection: "row", alignItems: "center", gap: SPACING.sm, minHeight: 46,
-    paddingHorizontal: SPACING.lg, borderRadius: RADIUS.pill, backgroundColor: "#FFEDD9",
+    paddingHorizontal: SPACING.lg, borderRadius: RADIUS.pill,
   },
   retryText: { fontSize: 14, fontFamily: FONTS.bold, color: "#9D4100" },
 });

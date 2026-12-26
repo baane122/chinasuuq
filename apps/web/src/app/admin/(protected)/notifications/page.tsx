@@ -565,25 +565,23 @@ export default function NotificationsComposerPage() {
         subtitle="Compose, preview and manage messages in the customer mobile inbox"
       />
 
-      <section aria-label="Recent inbox summary" className="grid gap-3 sm:grid-cols-3">
+      <section aria-label="Recent inbox summary" className="desk-summary">
         {[
           ["Message groups loaded", log.length],
           ["Inbox rows loaded", savedCopies],
           ["Channel", "In-app"],
-        ].map(([label, value]) => <div key={label} className="rounded-2xl border border-[var(--admin-border)] bg-[var(--admin-surface)] p-4">
+        ].map(([label, value]) => <div key={label} className="admin-card p-4">
           <p className="text-xs font-semibold text-[var(--admin-text)]">{label}</p>
           <p className="mt-2 text-2xl font-semibold text-[var(--admin-text)]">{typeof value === "number" && (logLoading || logError) ? "—" : value}</p>
         </div>)}
       </section>
       {/* Scope note — what this screen can and cannot do */}
-      <div className="flex items-start gap-3 rounded-xl border border-info/25 bg-info/5 px-4 py-3 text-sm text-info dark:border-info/30 dark:bg-info/10">
-        <Info className="mt-0.5 h-4 w-4 shrink-0" />
-        <p className="leading-relaxed">
-          Delivery channel is <strong>in-app</strong> (the mobile inbox), not OS push, SMS or email. Stored inbox copies are not proof of customer reads. The send history below is
-          read from the <code>notifications</code> table and deleting an entry removes it from those
-          customers&apos; inboxes for real. It shows every notification row, not only the ones sent from
-          this screen, and is capped at the {HISTORY_READ_CAP} newest rows — a very large broadcast can
-          push older sends out of view.
+      <div className="desk-guidance">
+        <Info size={17} aria-hidden />
+        <p>
+          Messages go to the app inbox only. Saved copies do not confirm a read.
+          History includes the latest {HISTORY_READ_CAP.toLocaleString("en")} copies from all senders.
+          <strong> Deleting a message removes it from customer inboxes.</strong>
         </p>
       </div>
 

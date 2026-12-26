@@ -1,6 +1,7 @@
+import { GlassPressable, type GlassTone } from "./Glass";
 import React from "react";
 import {
-  TouchableOpacity,
+  Pressable,
   Text,
   StyleSheet,
   ActivityIndicator,
@@ -24,6 +25,13 @@ interface ButtonProps {
   fullWidth?: boolean;
   size?: "sm" | "md" | "lg";
 }
+
+const tones: Partial<Record<ButtonVariant, GlassTone>> = {
+  primary: "primary",
+  secondary: "peach",
+  outline: "clear",
+  whatsapp: "whatsapp",
+};
 
 const VARIANT_STYLES: Record<ButtonVariant, { container: ViewStyle; text: TextStyle }> = {
   primary: {
@@ -78,8 +86,10 @@ export function Button({
   const variantStyle = VARIANT_STYLES[variant];
   const sizeStyle = SIZE_STYLES[size];
 
+  const Target = variant === "ghost" ? Pressable : GlassPressable;
   return (
-    <TouchableOpacity
+    <Target
+      {...(variant === "ghost" ? {} : { tone: tones[variant] })}
       style={[
         styles.container,
         variantStyle.container,
@@ -93,7 +103,6 @@ export function Button({
       accessibilityState={{ busy: loading, disabled: disabled || loading }}
       onPress={onPress}
       disabled={disabled || loading}
-      activeOpacity={0.8}
     >
       {loading ? (
         <ActivityIndicator
@@ -116,7 +125,7 @@ export function Button({
           </Text>
         </>
       )}
-    </TouchableOpacity>
+    </Target>
   );
 }
 
@@ -125,7 +134,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: RADIUS.md,
+    borderRadius: RADIUS.lg,
     minHeight: 44,
   },
   fullWidth: {

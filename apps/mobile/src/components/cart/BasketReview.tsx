@@ -1,3 +1,4 @@
+import { GlassPressable } from "@/components/ui/Glass";
 import React, { useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator, Alert, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View,
@@ -22,12 +23,12 @@ export function DeliveryPicker({ review, onCity, onMode }: {
   return (
     <View style={s.card}>
       <Text style={s.title}>{so ? "Gaarsiinta" : "Delivery"}</Text>
-      <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }}
+      <GlassPressable accessibilityRole="button" accessibilityState={{ expanded: open }}
         onPress={() => setOpen(!open)} style={s.city}>
         <MapPin color={COLORS.primary} size={18} />
         <Text style={[s.bold, s.grow]}>{city}</Text>
         <ChevronDown size={18} color={COLORS.textSecondary} />
-      </Pressable>
+      </GlassPressable>
       {open && <View style={s.picker}>
         {DESTINATIONS.filter(city => reviewedCheckout || city !== "Djibouti City").map(value => (
           <Pressable key={value} accessibilityRole="radio" accessibilityState={{ checked: value === city }}
@@ -121,9 +122,9 @@ export function BasketReviewSheet({ review: draft, onClose, paymentMethod }: {
             <Text style={s.headline} accessibilityRole="header">{title}</Text>
             <Text style={s.hint}>{reference} · {city} · {method}</Text>
           </View>
-          <Pressable accessibilityRole="button" accessibilityLabel={l("Close", "Xir")} onPress={onClose} style={s.close}>
+          <GlassPressable accessibilityRole="button" accessibilityLabel={l("Close", "Xir")} onPress={onClose} style={s.close}>
             <X size={20} color={COLORS.black} />
-          </Pressable>
+          </GlassPressable>
         </View>
         <ScrollView contentContainerStyle={s.body} showsVerticalScrollIndicator={false}>
           <View style={s.card}>
@@ -173,16 +174,16 @@ export function BasketReviewSheet({ review: draft, onClose, paymentMethod }: {
           </View>
         </ScrollView>
         <View style={s.actions}>
-          <Pressable accessibilityRole="button" style={[s.action, s.pdf]} disabled={!!busy}
+          <GlassPressable accessibilityRole="button" style={[s.action, s.pdf]} disabled={!!busy}
             accessibilityState={{ busy: busy === "pdf", disabled: !!busy }} onPress={() => handoff("pdf")}>
             {busy === "pdf" ? <ActivityIndicator color={COLORS.primary} /> : <FileText size={18} color={COLORS.primary} />}
             <Text style={s.bold}>{Platform.OS === "web" ? l("Print or save PDF", "Daabac ama kaydi PDF") : l("Share PDF", "Wadaag PDF")}</Text>
-          </Pressable>
-          <Pressable accessibilityRole="button" style={[s.action, s.open]} disabled={!!busy}
+          </GlassPressable>
+          <GlassPressable tone="whatsapp" accessibilityRole="button" style={[s.action, s.open]} disabled={!!busy}
             accessibilityState={{ busy: busy === "chat", disabled: !!busy }} onPress={() => handoff("chat")}>
             {busy === "chat" ? <ActivityIndicator color={COLORS.black} /> : <MessageCircle size={19} color={COLORS.black} />}
             <Text style={s.bold}>{l("Open WhatsApp", "Fur WhatsApp")}</Text>
-          </Pressable>
+          </GlassPressable>
         </View>
       </SafeAreaView>
     </Modal>

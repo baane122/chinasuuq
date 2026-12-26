@@ -73,7 +73,7 @@ The app searches the ChinaSuuq catalogue locally when the provider service is un
 
 - Set `EXPO_PUBLIC_MARKETPLACE_ORIGIN` only to the HTTPS origin of the deployed marketplace service. Omit it for catalogue and draft mode. Provider credentials stay on the service.
 - Unified Market 1.0.0 uses the existing server-configured fee and `submit_mobile_order`. The proposed tiered pricing and v2 database migration remain on the experimental branch.
-- The public version stays at **1.0.0** on Android and iOS. EAS increments the internal Android build number for every preview APK. The internal runtime `1.0.0-unified` keeps updates that use image picking, printing and sharing separate from earlier installations. Check `apk-manifest.json` for the signed APK currently offered on the website.
+- The public version stays at **1.0.0** on Android and iOS. EAS increments the internal Android build number for every preview APK. The internal runtime `1.0.0-glass` requires a new binary with expo-blur. Keep builds on `1.0.0-unified` on their existing update stream. Check `apk-manifest.json` for the signed APK currently offered on the website.
 
 ## Available Scripts
 

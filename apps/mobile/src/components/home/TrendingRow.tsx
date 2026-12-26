@@ -1,3 +1,4 @@
+import { GlassFace } from "@/components/ui/Glass";
 import { useListingImage } from "@/components/product/ListingImage";
 import { useAuthStore } from "@/store/auth";
 import React, { useCallback, useEffect, useRef, useState } from "react";
@@ -254,36 +255,43 @@ const TrendingCard = React.memo(
           />
         )}
 
-        <View style={styles.marketBadge}>
-          <Text style={styles.marketBadgeText}>{item.marketplace}</Text>
+        <View style={styles.badges}>
+          <View style={styles.marketBadge}>
+            <Text style={styles.marketBadgeText}>{item.marketplace}</Text>
+          </View>
+          {/* The badge states HOW this card earned its slot. A "#3" on a staff pick
+              would claim a popularity ranking nobody measured, and a pick hidden
+              among numbered cards is indistinguishable from organic demand. */}
+          {item.source === "pinned" ? (
+            <View style={styles.pickBadge}>
+              <Sparkles size={9} color={COLORS.primary} strokeWidth={2.4} />
+              <Text style={styles.pickBadgeText}>
+                {locale === "so" ? "La soo xulay" : "Our pick"}
+              </Text>
+            </View>
+          ) : item.source === "bestseller" ? (
+            <View style={styles.pickBadge}>
+              <Text style={styles.pickBadgeText}>
+                {locale === "so"
+                  ? `${item.salesCount ?? 0} la iibiyay`
+                  : `${item.salesCount ?? 0} sold`}
+              </Text>
+            </View>
+          ) : (
+            <View style={styles.rankBadge}>
+              <Text style={styles.rankBadgeText}>#{rank}</Text>
+            </View>
+          )}
+          {sample && !uri ? (
+            <View style={styles.pickBadge}>
+              <Text style={styles.sampleText}>{locale === "so" ? "Tusaale" : "Illustration"}</Text>
+            </View>
+          ) : null}
         </View>
-        {/* The badge states HOW this card earned its slot. A "#3" on a staff pick
-            would claim a popularity ranking nobody measured, and a pick hidden
-            among numbered cards is indistinguishable from organic demand. */}
-        {item.source === "pinned" ? (
-          <View style={styles.pickBadge}>
-            <Sparkles size={9} color={COLORS.primary} strokeWidth={2.4} />
-            <Text style={styles.pickBadgeText}>
-              {locale === "so" ? "La soo xulay" : "Our pick"}
-            </Text>
-          </View>
-        ) : item.source === "bestseller" ? (
-          <View style={styles.pickBadge}>
-            <Text style={styles.pickBadgeText}>
-              {locale === "so"
-                ? `${item.salesCount ?? 0} la iibiyay`
-                : `${item.salesCount ?? 0} sold`}
-            </Text>
-          </View>
-        ) : (
-          <View style={styles.rankBadge}>
-            <Text style={styles.rankBadgeText}>#{rank}</Text>
-          </View>
-        )}
 
         {/* Title over the photo — the card carries more picture and less text
             below, which is what makes a trending shelf feel like a shelf. */}
-        <Text style={styles.photoTitle} numberOfLines={2}>
+        <Text style={[styles.photoTitle, !uri && !sample && styles.noImageTitle]} numberOfLines={2}>
           {locale === "so" ? item.product?.title_somali || item.name : item.name}
         </Text>
       </View>
@@ -321,8 +329,9 @@ const TrendingCard = React.memo(
         hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
         onPress={onAdd}
       >
+        <GlassFace tone={item.canAddDirectly ? "primary" : "clear"} radius={RADIUS.pill} />
         {item.canAddDirectly ? (
-          <Plus size={14} color={COLORS.white} strokeWidth={2.6} />
+          <Plus size={14} color={COLORS.black} strokeWidth={2.6} />
         ) : null}
         <Text style={[styles.addButtonText, !item.canAddDirectly && styles.viewButtonText]}>
           {item.canAddDirectly
@@ -411,6 +420,7 @@ const styles = StyleSheet.create({
     textShadowOffset: { width: 0, height: 1 },
     textShadowRadius: 2,
   },
+  noImageTitle: { color: COLORS.black, textShadowColor: "transparent" },
   photoFallback: {
     flex: 1,
     alignItems: "center",
@@ -425,10 +435,12 @@ const styles = StyleSheet.create({
     color: COLORS.textMuted,
     textAlign: "center",
   },
+  badges: {
+    position: "absolute", top: SPACING.sm, left: SPACING.sm, right: SPACING.sm,
+    flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 4,
+  },
+  sampleText: { color: COLORS.textSecondary, fontSize: 10, fontFamily: FONTS.medium },
   marketBadge: {
-    position: "absolute",
-    top: SPACING.sm,
-    left: SPACING.sm,
     paddingHorizontal: SPACING.sm,
     paddingVertical: 3,
     borderRadius: RADIUS.pill,
@@ -437,13 +449,10 @@ const styles = StyleSheet.create({
   marketBadgeText: {
     fontSize: 10,
     fontFamily: FONTS.semibold,
-    color: COLORS.white,
+    color: COLORS.black,
     textTransform: "uppercase",
   },
   rankBadge: {
-    position: "absolute",
-    top: SPACING.sm,
-    right: SPACING.sm,
     minWidth: 28,
     alignItems: "center",
     paddingHorizontal: 6,
@@ -454,12 +463,9 @@ const styles = StyleSheet.create({
   rankBadgeText: {
     fontSize: 10,
     fontFamily: FONTS.bold,
-    color: COLORS.primary,
+    color: COLORS.primaryDark,
   },
   pickBadge: {
-    position: "absolute",
-    top: SPACING.sm,
-    right: SPACING.sm,
     flexDirection: "row",
     alignItems: "center",
     gap: 3,
@@ -472,7 +478,7 @@ const styles = StyleSheet.create({
   pickBadgeText: {
     fontSize: 10,
     fontFamily: FONTS.bold,
-    color: COLORS.primary,
+    color: COLORS.primaryDark,
   },
   priceRow: {
     flexDirection: "row",
@@ -485,7 +491,7 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     fontSize: 16,
     fontFamily: FONTS.bold,
-    color: COLORS.primary,
+    color: COLORS.black,
     letterSpacing: -0.3,
   },
   heatChip: {
@@ -514,7 +520,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     gap: 4,
     alignSelf: "stretch",
-    minHeight: 34,
+    minHeight: 44,
     marginTop: SPACING.sm,
     marginBottom: 2,
     borderRadius: RADIUS.pill,
@@ -526,7 +532,7 @@ const styles = StyleSheet.create({
   addButtonText: {
     fontSize: 12,
     fontFamily: FONTS.semibold,
-    color: COLORS.white,
+    color: COLORS.black,
   },
   viewButtonText: {
     color: COLORS.black,

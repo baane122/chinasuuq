@@ -1,3 +1,4 @@
+import { GlassPressable } from "@/components/ui/Glass";
 import { Image } from "expo-image";
 import { ScreenHeader } from "@/components/ui/ScreenHeader";
 /**
@@ -22,7 +23,6 @@ import {
   Text,
   StyleSheet,
   ScrollView,
-  Pressable,
   ActivityIndicator,
   Alert,
 } from "react-native";
@@ -147,7 +147,7 @@ export default function SecurityScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.container} edges={["top"]}>
+    <SafeAreaView style={styles.container}>
       <ScreenHeader>{tt("Security", "Ammaanka")}</ScreenHeader>
 
       {!authReady || loading ? (
@@ -158,13 +158,13 @@ export default function SecurityScreen() {
         <View style={styles.center}>
           <Image source={require("../../assets/icons/security.webp")} style={{ width: 108, height: 108 }} contentFit="contain" />
           <Text style={styles.emptyTitle}>{tt("Sign in to manage devices", "Gal si aad u maamusho qalabka")}</Text>
-          <Pressable
+          <GlassPressable tone="primary"
             style={styles.primaryBtn}
             onPress={() => router.push({ pathname: "/(auth)/login", params: { resume: "1" } })}
             accessibilityRole="button"
           >
             <Text style={styles.primaryBtnText}>{tt("Sign In", "Gal")}</Text>
-          </Pressable>
+          </GlassPressable>
         </View>
       ) : (
         <ScrollView contentContainerStyle={styles.scroll}>
@@ -190,10 +190,10 @@ export default function SecurityScreen() {
               <Text style={styles.errorText}>
                 {tt("Couldn't load your devices.", "Qalabkaaga lama soo dejin karin.")}
               </Text>
-              <Pressable style={styles.retryBtn} onPress={() => { void load(); }} accessibilityRole="button">
+              <GlassPressable style={styles.retryBtn} onPress={() => { void load(); }} accessibilityRole="button">
                 <RefreshCw size={14} color={COLORS.primary} />
                 <Text style={styles.retryText}>{tt("Try again", "Isku day mar kale")}</Text>
-              </Pressable>
+              </GlassPressable>
             </View>
           ) : (
             <View style={styles.listCard}>
@@ -233,7 +233,7 @@ export default function SecurityScreen() {
             </View>
           )}
 
-          <Pressable
+          <GlassPressable
             style={[styles.revokeBtn, busy && { opacity: 0.6 }]}
             onPress={handleRevokeOthers}
             disabled={busy}
@@ -248,7 +248,7 @@ export default function SecurityScreen() {
             <Text style={styles.revokeText}>
               {tt("Sign out all other devices", "Ka saar dhammaan qalabka kale")}
             </Text>
-          </Pressable>
+          </GlassPressable>
 
           <Text style={styles.footnote}>
             {tt(
@@ -277,7 +277,7 @@ const styles = StyleSheet.create({
     color: COLORS.gray700,
     textAlign: "center",
   },
-  scroll: { padding: SPACING.lg, paddingBottom: SPACING.xxxl, gap: SPACING.lg },
+  scroll: { width: "100%", maxWidth: 720, alignSelf: "center", padding: SPACING.lg, paddingBottom: SPACING.xxxl, gap: SPACING.lg },
   ruleCard: {
     flexDirection: "row",
     gap: SPACING.md,
@@ -351,10 +351,11 @@ const styles = StyleSheet.create({
     minHeight: 48,
     borderRadius: RADIUS.lg,
     borderWidth: 1,
+    padding: SPACING.md,
     borderColor: COLORS.errorBg,
     backgroundColor: COLORS.errorBg,
   },
-  revokeText: { fontSize: 14, fontFamily: FONTS.bold, color: COLORS.error },
+  revokeText: { flexShrink: 1, textAlign: "center", fontSize: 14, fontFamily: FONTS.bold, color: COLORS.error },
   footnote: {
     fontSize: 12,
     fontFamily: FONTS.regular,
@@ -370,7 +371,7 @@ const styles = StyleSheet.create({
     minHeight: 48,
     justifyContent: "center",
   },
-  primaryBtnText: { color: COLORS.white, fontSize: 15, fontFamily: FONTS.bold },
+  primaryBtnText: { color: COLORS.black, fontSize: 15, fontFamily: FONTS.bold },
   errorCard: {
     backgroundColor: COLORS.errorBg,
     borderRadius: RADIUS.lg,
@@ -378,6 +379,6 @@ const styles = StyleSheet.create({
     gap: SPACING.sm,
   },
   errorText: { fontSize: 13, fontFamily: FONTS.medium, color: COLORS.error },
-  retryBtn: { flexDirection: "row", alignItems: "center", gap: 6 },
+  retryBtn: { paddingHorizontal: SPACING.sm, justifyContent: "center", flexDirection: "row", alignItems: "center", gap: 6 },
   retryText: { fontSize: 13, fontFamily: FONTS.bold, color: COLORS.primary },
 });

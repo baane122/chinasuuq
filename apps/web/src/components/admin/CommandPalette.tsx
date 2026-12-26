@@ -20,6 +20,7 @@ import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   Search,
+  X,
   CornerDownLeft,
   ArrowUp,
   ArrowDown,
@@ -263,6 +264,7 @@ export function CommandPalette({
             <div className="flex items-center gap-3 border-b border-[var(--admin-border)] px-4">
               <Search className="h-4 w-4 shrink-0 text-[var(--admin-text-faint)]" />
               <input
+                data-panel-autofocus
                 role="combobox"
                 aria-expanded="true"
                 aria-autocomplete="list"
@@ -278,6 +280,9 @@ export function CommandPalette({
               <kbd className="hidden shrink-0 rounded border border-[var(--admin-border)] bg-[var(--admin-surface-2)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--admin-text-faint)] sm:block">
                 ESC
               </kbd>
+              <button type="button" className="admin-icon-btn sm:hidden" onClick={close} aria-label="Close search">
+                <X size={18} aria-hidden />
+              </button>
             </div>
 
             {/* Results */}

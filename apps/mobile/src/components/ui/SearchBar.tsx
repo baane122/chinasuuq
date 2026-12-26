@@ -1,4 +1,6 @@
-import React from "react";
+import { useI18n } from "@/lib/i18n";
+import React, { useState } from "react";
+import { GlassFace, GlassPressable } from "@/components/ui/Glass";
 import {
   View,
   TextInput,
@@ -7,7 +9,7 @@ import {
   TextInputProps,
 } from "react-native";
 import { Search, X } from "lucide-react-native";
-import { COLORS, SPACING, RADIUS, FONTS } from "@/lib/theme";
+import { COLORS, SPACING, FONTS } from "@/lib/theme";
 
 interface SearchBarProps extends Omit<TextInputProps, "style"> {
   value: string;
@@ -19,31 +21,41 @@ interface SearchBarProps extends Omit<TextInputProps, "style"> {
 export function SearchBar({
   value,
   onChangeText,
-  placeholder = "Search products...",
+  placeholder,
   style,
+  onFocus,
+  onBlur,
   ...rest
 }: SearchBarProps) {
+  const [focused, setFocused] = useState(false);
+  const so = useI18n().locale === "so";
   return (
-    <View style={[styles.container, style]}>
-      <Search size={18} color={COLORS.gray400} style={styles.searchIcon} />
+    <View style={[styles.container, style, focused && styles.focused]}>
+      <GlassFace radius={25} />
+      <Search size={18} color={COLORS.gray600} style={styles.searchIcon} />
       <TextInput
         style={styles.input}
+        onFocus={(event) => { setFocused(true); onFocus?.(event); }}
+        onBlur={(event) => { setFocused(false); onBlur?.(event); }}
+        accessibilityLabel={placeholder ?? (so ? "Raadi alaab" : "Search products")}
         value={value}
         onChangeText={onChangeText}
-        placeholder={placeholder}
-        placeholderTextColor={COLORS.gray400}
+        placeholder={placeholder ?? (so ? "Raadi alaab" : "Search products")}
+        placeholderTextColor={COLORS.gray600}
         returnKeyType="search"
         autoCapitalize="none"
         autoCorrect={false}
         {...rest}
       />
       {value.length > 0 && (
-        <View
+        <GlassPressable
+          accessibilityRole="button"
+          accessibilityLabel={so ? "Tirtir raadinta" : "Clear search"}
           style={styles.clearButton}
-          onTouchEnd={() => onChangeText("")}
+          onPress={() => onChangeText("")}
         >
-          <X size={16} color={COLORS.gray400} />
-        </View>
+          <X size={16} color={COLORS.gray600} />
+        </GlassPressable>
       )}
     </View>
   );
@@ -53,13 +65,14 @@ const styles = StyleSheet.create({
   container: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: COLORS.gray50,
-    borderRadius: RADIUS.md,
+    backgroundColor: COLORS.white,
+    borderRadius: 25,
     borderWidth: 1,
     borderColor: COLORS.border,
     paddingHorizontal: SPACING.md,
-    height: 48,
+    minHeight: 50, paddingRight: 3,
   },
+  focused: { borderColor: COLORS.primary },
   searchIcon: {
     marginRight: SPACING.sm,
   },
@@ -68,16 +81,10 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontFamily: FONTS.regular,
     color: COLORS.black,
-    height: "100%",
+    outlineWidth: 0, outlineStyle: "solid", minWidth: 0, minHeight: 44,
   },
   clearButton: {
-    padding: 6,
-    borderRadius: 12,
-    backgroundColor: COLORS.gray200,
-    marginLeft: SPACING.sm,
-    // Minimum touch target
-    minWidth: 32,
-    minHeight: 32,
+    borderRadius: 22, height: 44, width: 44, marginLeft: SPACING.sm,
     alignItems: "center",
     justifyContent: "center",
   },

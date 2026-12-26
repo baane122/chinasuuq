@@ -1,3 +1,4 @@
+import { GlassPressable } from "@/components/ui/Glass";
 import { expo as appConfig } from "../../app.json";
 import { ScreenHeader } from "@/components/ui/ScreenHeader";
 import React, { useState } from "react";
@@ -42,8 +43,8 @@ const FAQ_ITEMS = [
   {
     q_en: "How do I place an order?",
     q_so: "Sideen u dalban karaa dalab?",
-    a_en: "Browse products from 1688, Taobao, or YiwuGo, add them to your cart, and proceed to checkout. You'll receive a WhatsApp confirmation.",
-    a_so: "Eeg alaabta 1688, Taobao, ama YiwuGo, ku dar karadaaga, oo aad u gudub bixinta. Waxaad heli doontaa xaqiijin WhatsApp.",
+    a_en: "Search by name, photo or product link. Add available products to your basket or ask us for a quote from 1688, Alibaba.com, YiwuGo or ChinaGoods.",
+    a_so: "Ku raadi magac, sawir ama isku xir. Alaabta aad hesho ku dar dambiisha ama noo soo dir codsi qiime oo ku saabsan 1688, Alibaba.com, YiwuGo ama ChinaGoods.",
   },
   {
     q_en: "What shipping methods are available?",
@@ -163,7 +164,7 @@ export default function SupportScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.container} edges={["top"]}>
+    <SafeAreaView style={styles.container}>
       {/* Header */}
       <ScreenHeader>{t("profile.help")}</ScreenHeader>
 
@@ -178,7 +179,7 @@ export default function SupportScreen() {
         </View>
 
         {/* WhatsApp Contact Card */}
-        <Pressable
+        <GlassPressable
           style={styles.whatsappCard}
           onPress={openWhatsApp}
           android_ripple={{ color: "rgba(37,211,102,0.1)" }}
@@ -193,7 +194,7 @@ export default function SupportScreen() {
             </Text>
           </View>
           <ExternalLink size={18} color={COLORS.whatsapp} />
-        </Pressable>
+        </GlassPressable>
 
         {/* Contact Options */}
         <View style={styles.contactCard}>
@@ -285,7 +286,7 @@ export default function SupportScreen() {
             maxLength={2000}
           />
 
-          <Pressable
+          <GlassPressable tone="primary"
             style={({ pressed }) => [
               styles.submitButton,
               pressed && { opacity: 0.85 },
@@ -296,14 +297,14 @@ export default function SupportScreen() {
             android_ripple={{ color: COLORS.primaryDark }}
           >
             {submitting ? (
-              <ActivityIndicator color={COLORS.white} size="small" />
+              <ActivityIndicator color={COLORS.black} size="small" />
             ) : (
               <>
-                <Send size={16} color={COLORS.white} />
+                <Send size={16} color={COLORS.black} />
                 <Text style={styles.submitButtonText}>{t("support.submitTicket")}</Text>
               </>
             )}
-          </Pressable>
+          </GlassPressable>
         </View>
 
         {/* Footer */}
@@ -312,7 +313,7 @@ export default function SupportScreen() {
           <Text style={styles.footerVersion}>v{appConfig.version}</Text>
         </View>
 
-        <View style={{ height: 60 }} />
+        <View style={{ height: SPACING.lg }} />
       </ScrollView>
     </SafeAreaView>
   );
@@ -334,12 +335,13 @@ const styles = StyleSheet.create({
     marginBottom: SPACING.md,
   },
   heroTitle: {
+    textAlign: "center",
     fontSize: 22,
     fontFamily: FONTS.bold,
     color: COLORS.black,
   },
   scroll: {
-    flex: 1,
+    width: "100%", maxWidth: 720, alignSelf: "center", flex: 1,
   },
   whatsappCard: {
     flexDirection: "row",
@@ -534,7 +536,9 @@ const styles = StyleSheet.create({
     marginTop: SPACING.xs,
   },
   submitButtonText: {
-    color: COLORS.white,
+    flexShrink: 1,
+    textAlign: "center",
+    color: COLORS.black,
     fontSize: 15,
     fontFamily: FONTS.semibold,
   },

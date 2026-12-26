@@ -1,3 +1,4 @@
+import { GlassPressable } from "@/components/ui/Glass";
 import { SignInPrompt } from "@/components/ui/SignInPrompt";
 import { ScreenHeader } from "@/components/ui/ScreenHeader";
 import React, { useEffect, useState } from "react";
@@ -6,7 +7,6 @@ import {
   Text,
   StyleSheet,
   ScrollView,
-  Pressable,
   TextInput,
   Alert,
   ActivityIndicator,
@@ -90,7 +90,7 @@ export default function PersonalInfoScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.container} edges={["top"]}>
+    <SafeAreaView style={styles.container}>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
         {/* Header */}
         <ScreenHeader>{so ? "Macluumaadka shakhsiga" : "Personal information"}</ScreenHeader>
@@ -132,16 +132,16 @@ export default function PersonalInfoScreen() {
                 value={businessName} onChange={setBusinessName} placeholder="e.g. My Trading Co."
               />
 
-              <Pressable style={[styles.saveButton, saving && styles.saveButtonDisabled]} onPress={handleSave} disabled={saving} android_ripple={{ color: "rgba(255,255,255,0.2)" }}>
-                {saving ? <ActivityIndicator size="small" color={COLORS.white} /> : <><Save size={18} color={COLORS.white} /><Text style={styles.saveButtonText}>{t("common.save")}</Text></>}
-              </Pressable>
+              <GlassPressable tone="primary" style={[styles.saveButton, saving && styles.saveButtonDisabled]} onPress={handleSave} disabled={saving} android_ripple={{ color: "rgba(255,255,255,0.2)" }}>
+                {saving ? <ActivityIndicator size="small" color={COLORS.black} /> : <><Save size={18} color={COLORS.black} /><Text style={styles.saveButtonText}>{t("common.save")}</Text></>}
+              </GlassPressable>
 
               <Text style={styles.syncNote}>
                 Your details sync with the ChinaSuuq admin mission control so our team can arrange deliveries faster.
               </Text>
             </View>
           )}
-          <View style={{ height: 60 }} />
+          <View style={{ height: SPACING.xxl }} />
         </ScrollView>}
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -159,7 +159,7 @@ function Field({
       <Text style={styles.fieldLabel}>{label}</Text>
       <View style={[styles.inputRow, disabled && styles.inputRowDisabled]}>
         {icon}
-        <TextInput
+        <TextInput accessibilityLabel={label}
           style={[styles.input, disabled && styles.inputDisabled]}
           value={value}
           onChangeText={onChange}
@@ -175,7 +175,7 @@ function Field({
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.warmWhite },
-  scroll: { flex: 1 },
+  scroll: { flex: 1, width: "100%", maxWidth: 620, alignSelf: "center", },
   centerLoading: { paddingVertical: 80, alignItems: "center" },
   card: { backgroundColor: COLORS.white, borderRadius: RADIUS.lg, marginHorizontal: SPACING.lg, marginTop: SPACING.lg, padding: SPACING.lg, borderWidth: 1, borderColor: COLORS.border },
   avatarWrap: { alignItems: "center", marginBottom: SPACING.lg },
@@ -189,6 +189,6 @@ const styles = StyleSheet.create({
   inputDisabled: { color: COLORS.textMuted },
   saveButton: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: SPACING.sm, backgroundColor: COLORS.primary, borderRadius: RADIUS.md, paddingVertical: SPACING.md, marginTop: SPACING.sm },
   saveButtonDisabled: { opacity: 0.6 },
-  saveButtonText: { fontSize: 15, fontFamily: FONTS.semibold, color: COLORS.white },
+  saveButtonText: { flexShrink: 1, textAlign: "center", fontSize: 15, fontFamily: FONTS.semibold, color: COLORS.black },
   syncNote: { fontSize: 12, fontFamily: FONTS.regular, color: COLORS.textMuted, textAlign: "center", marginTop: SPACING.lg },
 });

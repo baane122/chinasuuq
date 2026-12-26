@@ -1,3 +1,4 @@
+import { GlassPressable } from "@/components/ui/Glass";
 import { EmptyState } from "@/components/EmptyState";
 import { useI18n } from "@/lib/i18n";
 import { SignInPrompt } from "@/components/ui/SignInPrompt";
@@ -105,7 +106,7 @@ function AddressForm() {
   };
 
   return (
-    <SafeAreaView style={styles.container} edges={["top"]}>
+    <SafeAreaView style={styles.container}>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
         {/* Header */}
         <ScreenHeader fallback="/profile/addresses">{editingId ? (so ? "Beddel cinwaanka" : "Edit address") : (so ? "Ku dar cinwaan" : "Add address")}</ScreenHeader>
@@ -123,6 +124,7 @@ function AddressForm() {
             <View style={styles.labelRow}>
               {LABELS.map((l) => (
                 <Pressable
+                  accessibilityRole="radio" accessibilityState={{ checked: label === l }}
                   key={l}
                   style={[styles.labelChip, label === l && styles.labelChipActive]}
                   onPress={() => { setLabel(l); Haptics.selectionAsync(); }}
@@ -148,11 +150,11 @@ function AddressForm() {
             </View>
 
             {!!saveError && <Text accessibilityRole="alert" style={{ color: COLORS.error, marginTop: 10 }}>{saveError}</Text>}
-            <Pressable style={[styles.saveButton, saving && styles.saveButtonDisabled]} onPress={handleSave} disabled={saving || (!!editingId && loadedId !== editingId)} android_ripple={{ color: "rgba(255,255,255,0.2)" }}>
-              {saving ? <ActivityIndicator size="small" color={COLORS.white} /> : <><Save size={18} color={COLORS.white} /><Text style={styles.saveButtonText}>{so ? "Kaydi cinwaanka" : "Save address"}</Text></>}
-            </Pressable>
+            <GlassPressable tone="primary" style={[styles.saveButton, saving && styles.saveButtonDisabled]} onPress={handleSave} disabled={saving || (!!editingId && loadedId !== editingId)} android_ripple={{ color: "rgba(255,255,255,0.2)" }}>
+              {saving ? <ActivityIndicator size="small" color={COLORS.black} /> : <><Save size={18} color={COLORS.black} /><Text style={styles.saveButtonText}>{so ? "Kaydi cinwaanka" : "Save address"}</Text></>}
+            </GlassPressable>
           </View>
-          <View style={{ height: 60 }} />
+          <View style={{ height: SPACING.xxl }} />
         </ScrollView>}
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -165,7 +167,7 @@ function Field({ label, icon, value, onChange, placeholder, keyboardType }: { la
       <Text style={styles.fieldLabel}>{label}</Text>
       <View style={styles.inputRow}>
         {icon}
-        <TextInput style={styles.input} value={value} onChangeText={onChange} placeholder={placeholder} placeholderTextColor={COLORS.gray400} keyboardType={keyboardType} />
+        <TextInput accessibilityLabel={label} style={styles.input} value={value} onChangeText={onChange} placeholder={placeholder} placeholderTextColor={COLORS.gray400} keyboardType={keyboardType} />
       </View>
     </View>
   );
@@ -173,14 +175,14 @@ function Field({ label, icon, value, onChange, placeholder, keyboardType }: { la
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.warmWhite },
-  scroll: { flex: 1 },
+  scroll: { flex: 1, width: "100%", maxWidth: 620, alignSelf: "center", },
   card: { backgroundColor: COLORS.white, borderRadius: RADIUS.lg, marginHorizontal: SPACING.lg, marginTop: SPACING.lg, padding: SPACING.lg, borderWidth: 1, borderColor: COLORS.border },
   fieldLabel: { fontSize: 12, fontFamily: FONTS.medium, color: COLORS.gray600, marginBottom: 4, textTransform: "uppercase", letterSpacing: 0.5 },
   labelRow: { flexDirection: "row", gap: SPACING.sm, marginBottom: SPACING.md },
-  labelChip: { paddingHorizontal: SPACING.lg, paddingVertical: SPACING.sm, borderRadius: RADIUS.pill, borderWidth: 1, borderColor: COLORS.gray300 },
+  labelChip: { flex: 1, minHeight: 44, alignItems: "center", justifyContent: "center", paddingHorizontal: SPACING.xs, paddingVertical: SPACING.sm, borderRadius: RADIUS.pill, borderWidth: 1, borderColor: COLORS.gray300 },
   labelChipActive: { backgroundColor: COLORS.primary, borderColor: COLORS.primary },
-  labelChipText: { fontSize: 13, fontFamily: FONTS.medium, color: COLORS.textSecondary },
-  labelChipTextActive: { color: COLORS.white },
+  labelChipText: { textAlign: "center", fontSize: 13, fontFamily: FONTS.medium, color: COLORS.textSecondary },
+  labelChipTextActive: { color: COLORS.black },
   fieldGroup: { marginBottom: SPACING.md },
   inputRow: { flexDirection: "row", alignItems: "center", backgroundColor: COLORS.gray50, borderRadius: RADIUS.md, borderWidth: 1, borderColor: COLORS.border, paddingHorizontal: SPACING.md, gap: SPACING.sm, height: 44 },
   input: { flex: 1, fontSize: 15, fontFamily: FONTS.regular, color: COLORS.black, height: 44 },
@@ -189,5 +191,5 @@ const styles = StyleSheet.create({
   defaultSub: { fontSize: 12, fontFamily: FONTS.regular, color: COLORS.textSecondary, marginTop: 1 },
   saveButton: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: SPACING.sm, backgroundColor: COLORS.primary, borderRadius: RADIUS.md, paddingVertical: SPACING.md, marginTop: SPACING.sm },
   saveButtonDisabled: { opacity: 0.6 },
-  saveButtonText: { fontSize: 15, fontFamily: FONTS.semibold, color: COLORS.white },
+  saveButtonText: { flexShrink: 1, textAlign: "center", fontSize: 15, fontFamily: FONTS.semibold, color: COLORS.black },
 });

@@ -1,13 +1,13 @@
 "use client";
 
 import Image from "next/image";
-import { ArrowRight, Check, Download, MessageCircle, Plane, ScanLine, PackageCheck, Pause, Play } from "lucide-react";
+import { ArrowRight, ArrowUpRight, Download, MessageCircle, Plane, Ship, Pause, Play } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
 import AppTour from "./AppTour";
 import { heroSources, defaultLanding, type LandingContent } from "@/lib/landingContent";
 import { androidDownload } from "@/lib/androidDownload";
 import { useSupportLink } from "@/lib/whatsappPublished";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 function RouteLabel({ so }: { so: boolean }) {
   return (
@@ -32,23 +32,51 @@ function RouteLabel({ so }: { so: boolean }) {
   );
 }
 
-export default function Hero({ campaign = defaultLanding }: { campaign?: LandingContent }) {
+function Flight() {
+  return <div className="market-flight" aria-hidden="true">
+    <svg viewBox="0 0 310 140" fill="none">
+      <path d="M8 126 C86 143 146 51 101 60 C65 67 115 157 222 55" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeDasharray="4 7" />
+      <circle cx="8" cy="126" r="6" fill="white" stroke="currentColor" strokeWidth="2" />
+      <circle cx="8" cy="126" r="2.5" fill="currentColor" />
+    </svg>
+    <Image className="market-jet" src="/images/storefront/plane.webp" alt="" width={680} height={453} loading="eager" />
+  </div>;
+}
+
+export default function Hero({ campaign = defaultLanding, onShipping }: {
+  campaign?: LandingContent;
+  onShipping?: (method: "air" | "sea") => void;
+}) {
   const { locale, t } = useI18n();
   const supportLink = useSupportLink();
   const so = locale === "so";
   const [paused, setPaused] = useState(false);
+  const hero = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const node = hero.current;
+    if (!node || !("IntersectionObserver" in window)) return;
+    const observer = new IntersectionObserver(([entry]) => {
+      node.toggleAttribute("data-away", !entry.isIntersecting);
+    });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
   const copy = campaign[locale];
   const download = campaign.action === "download";
   const chat = campaign.action === "whatsapp";
   const long = Math.max(copy.headline.length, copy.accent.length) > 15;
   return (
-    <section id="home" className="market-hero" aria-labelledby="cs-headline" data-paused={paused}>
+    <section ref={hero} data-hero={campaign.hero} id="home" className="market-hero" aria-labelledby="cs-headline" data-paused={paused}>
       <div className="sf-wrap market-stage">
         <div className="market-copy">
           <RouteLabel so={so} />
           <h1 id="cs-headline" className={long ? "market-long" : ""}>
             <span>{copy.headline}</span>{" "}
-            <span>{copy.accent}</span>
+            <span>{copy.accent}
+              {!long && <svg className="market-stroke" viewBox="0 0 320 25" preserveAspectRatio="none" aria-hidden="true">
+                <path d="M3 18C70 1 227 -6 314 11Q322 15 314 17C221 5 104 11 6 24Q-2 24 3 18Z" fill="currentColor"/>
+              </svg>}
+            </span>
           </h1>
           <p>{copy.body}</p>
           <div className="market-actions">
@@ -60,33 +88,27 @@ export default function Hero({ campaign = defaultLanding }: { campaign?: Landing
           </div>
           <div className="market-speeds">
             {(["air", "sea"] as const).map(mode => (
-              <a href="#shipping" key={mode}>
-                {mode === "air" ? <Plane /> : <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinecap="round" strokeWidth="1.7" strokeLinejoin="round" aria-hidden="true"><path d="M5 18l-3-6 10-3 10 3-3 6M5 11V5h14v6M10 5V2h4v3M12 9v8M2 21q2-2 5 0 2-2 5 0 2-2 5 0 2-2 5 0"/></svg>}
+              <a href="#shipping" key={mode} onClick={() => onShipping?.(mode)}>
+                {mode === "air" ? <Plane /> : <Ship />}
                 <span>{t("shipping."+mode)} <strong>{t("shipping."+mode+"Time")}</strong></span>
               </a>
             ))}
           </div>
         </div>
         <div className="market-art">
-          <div className="market-sun" aria-hidden="true" />
-          <svg viewBox="0 0 660 620" className="market-orbit" fill="none" aria-hidden="true">
-            <path d="M82 544C-129 500 86 166 403 110C782 43 671 334 504 456" stroke="#f79550" strokeWidth="2.2" strokeDasharray="6 9" strokeLinecap="round" />
-            <path d="M64 545C-139 459 134 111 485 108" pathLength="1" stroke="#fe6513" strokeWidth="4" strokeDasharray=".05 1" strokeLinecap="round" className="market-light"/>
-            <path d="M15 453C-65 308 388 21 581 112" stroke="#ffc7a0" strokeWidth="1.3" />
-            {[[91,241,13],[578,350,16],[456,76,7],[119,224,5],[560,383,6]].map(([x,y,r]) =>
-              <path key={x} transform={`translate(${x} ${y}) scale(${r})`} fill={x>500 ? "white" : "#ff751f"}
-                d="M0-1Q.09-.1 1 0Q.09.1 0 1Q-.09.1-1 0Q-.09-.1 0-1" />)}
-          </svg>
-          <Image className="market-portrait" data-portrait={campaign.hero} src={heroSources[campaign.hero]}
-            alt="" width={1122} height={1402} loading="eager" fetchPriority="high" />
-          <Image className="market-jet" src="/images/storefront/plane.webp" alt="" width={680} height={453} loading="eager" />
-          <div className="market-scan" aria-hidden="true"><ScanLine /></div>
+          <picture>
+            {campaign.hero === "shopper" && <source media="(max-width: 700px)" srcSet="/images/market/guangzhou-sm.webp" />}
+            <Image className="market-portrait" src={heroSources[campaign.hero]}
+              alt="" width={1536} height={1024} loading="eager" fetchPriority="high" />
+          </picture>
+          <Flight />
           <a className="market-arrival" href="/track/" aria-label={so ? "La soco rarkaaga" : "Track your shipment"}>
-            <span><PackageCheck /></span>
-            <span><small>{so ? "La soco rarka" : "Shipment tracking"}</small><b>Yiwu <ArrowRight /> {so ? "Hargeysa" : "Hargeisa"}</b>
+            <Image width={62} height={62} alt="" src="/images/market/parcel.webp" />
+            <span><small>{so ? "La soco rarka" : "Shipment tracking"}</small>
+              <b>Yiwu <ArrowRight /> {so ? "Hargeysa" : "Hargeisa"}</b>
               <i><em /></i>
             </span>
-            <Check />
+            <ArrowUpRight />
           </a>
           {campaign.motion && <button className="market-pause" aria-pressed={paused}
             aria-label={paused ? (so ? "Sii wad dhaqdhaqaaqa" : "Play animation") : (so ? "Jooji dhaqdhaqaaqa" : "Pause animation")}

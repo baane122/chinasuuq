@@ -1,10 +1,12 @@
 import { useState } from "react";
-import { FlatList, ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { FlatList, ScrollView, StyleSheet, Text, TouchableOpacity, View, useWindowDimensions } from "react-native";
 import { Image } from "expo-image";
 import { ArrowLeft, ImageOff, MessageCircle } from "lucide-react-native";
 import type { Listing, SearchResult } from "@/lib/marketApi";
 import { useI18n } from "@/lib/i18n";
 import { COLORS, FONTS } from "@/lib/theme";
+import { GlassPressable } from "@/components/ui/Glass";
+import { usePrefersReduceMotion } from "@/lib/useReduceMotion";
 import { MarketChoice, MarketLogo, names, type Selection } from "./SearchMarkets";
 
 const stateLabels: Record<string, [string, string]> = {
@@ -20,14 +22,22 @@ const stateLabels: Record<string, [string, string]> = {
 
 function ListingImage({ item, large }: { item: Listing; large?: boolean }) {
   const [failed, setFailed] = useState<string | null>(null);
+  const reduced = usePrefersReduceMotion();
+  const { locale } = useI18n();
+  const available = item.image?.startsWith("https://") && failed !== item.image;
   return (
-    <View style={[styles.art, large && styles.largeArt]}>
-      {item.image?.startsWith("https://") && failed !== item.image ? (
+    <View style={[styles.art, large && styles.largeArt, large && !available && styles.unavailableArt]}>
+      {available && item.image ? (
         <Image
           source={{ uri: item.image }} style={StyleSheet.absoluteFill} contentFit="contain"
-          transition={120} onError={() => setFailed(item.image)}
+          transition={reduced ? 0 : 120} recyclingKey={item.market + ":" + item.id} onError={() => setFailed(item.image)}
         />
-      ) : <ImageOff color="#AE9079" size={26} />}
+      ) : (
+        <>
+          <ImageOff color="#987765" size={26} />
+          {large && <Text style={styles.small}>{locale === "so" ? "Sawir ma jiro" : "Photo unavailable"}</Text>}
+        </>
+      )}
     </View>
   );
 }
@@ -43,6 +53,8 @@ type Props = {
 export function SearchResults({ result, selected, setSelected, onDraft, onBack }: Props) {
   const { locale } = useI18n();
   const l = (en: string, so: string) => locale === "so" ? so : en;
+  const { width, fontScale } = useWindowDimensions();
+  const single = width < 350 || fontScale > 1.3;
   const [filter, setFilter] = useState<Selection>("auto");
   const groups = result.sources.filter((s) => filter === "auto" || filter === s.market);
   const rows: Listing[] = [];
@@ -64,10 +76,11 @@ export function SearchResults({ result, selected, setSelected, onDraft, onBack }
   const note = l("Prices are estimates. Request a quote to confirm stock, minimums and shipping.",
     "Qiimuhu waa qiyaas. Codso qiime si loo hubiyo kaydka, tirada ugu yar iyo rarista.");
   const draftButton = (item?: Listing) => (
-    <TouchableOpacity accessibilityRole="button" style={styles.quote} onPress={() => onDraft(item)}>
-      <MessageCircle size={16} color="#963800" />
-      <Text style={styles.quoteText}>{item ? l("Ask for quote", "Codso qiime") : l("Draft a request", "Qor codsi")}</Text>
-    </TouchableOpacity>
+    <GlassPressable tone={selected ? "primary" : "peach"} style={styles.quote} onPress={() => onDraft(item)}
+      accessibilityLabel={item ? l("Ask for quote", "Codso qiime") + " · " + item.title : l("Draft a request", "Qor codsi")}>
+      <MessageCircle size={16} color={selected ? COLORS.black : COLORS.primaryDark} />
+      <Text style={[styles.quoteText, selected && styles.mainQuote]}>{item ? l("Ask for quote", "Codso qiime") : l("Draft a request", "Qor codsi")}</Text>
+    </GlassPressable>
   );
 
   if (selected) {
@@ -109,18 +122,19 @@ export function SearchResults({ result, selected, setSelected, onDraft, onBack }
 
   return (
     <FlatList
+      key={single ? "list" : "grid"}
       data={rows}
-      numColumns={2}
+      numColumns={single ? 1 : 2}
       keyExtractor={(item) => item.market + ":" + item.id}
       contentContainerStyle={styles.content}
-      columnWrapperStyle={styles.columns}
+      columnWrapperStyle={single ? undefined : styles.columns}
       ListHeaderComponent={
         <View style={styles.header}>
           {result.sources.length > 1 && (
             <MarketChoice value={filter} onChange={setFilter} available={result.sources.map((s) => s.market)} />
           )}
           {groups.map((s) => (
-            <View style={styles.line} key={s.market}>
+            <View style={styles.sourceLine} key={s.market}>
               <MarketLogo market={s.market} size={18} />
               <Text style={styles.source}>{names[s.market]}</Text>
               <Text style={styles.small}>
@@ -137,14 +151,14 @@ export function SearchResults({ result, selected, setSelected, onDraft, onBack }
           <Text style={styles.title}>{reason}</Text>
           <Text style={styles.note}>{l("You can prepare a request for ChinaSuuq.", "Diyaari codsi aad u dirto ChinaSuuq.")}</Text>
           {draftButton()}
-          <TouchableOpacity accessibilityRole="button" style={styles.change} onPress={onBack}>
+          <GlassPressable style={styles.change} onPress={onBack}>
             <ArrowLeft size={17} color={COLORS.black} />
             <Text style={styles.source}>{l("New search", "Raadi mar kale")}</Text>
-          </TouchableOpacity>
+          </GlassPressable>
         </View>
       }
       renderItem={({ item }) => (
-        <View style={styles.card}>
+        <View style={[styles.card, single && styles.fullCard]}>
           <TouchableOpacity accessibilityRole="button" style={styles.body} onPress={() => setSelected(item)}>
             <ListingImage item={item} />
             <View style={styles.line}>
@@ -168,22 +182,26 @@ const styles = StyleSheet.create({
   content: { paddingHorizontal: 17, paddingBottom: 42 },
   header: { gap: 10, marginVertical: 14 },
   line: { flexDirection: "row", alignItems: "center", gap: 7 },
-  source: { color: "#32241A", fontSize: 13, fontFamily: FONTS.semibold },
+  sourceLine: { flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" },
+  source: { flexShrink: 1, color: "#32241A", fontSize: 13, fontFamily: FONTS.semibold },
   small: { flexShrink: 1, color: "#67594E", fontSize: 12, fontFamily: FONTS.medium },
   title: { fontFamily: FONTS.bold, color: COLORS.black, fontSize: 19, letterSpacing: -0.5 },
   note: { fontFamily: FONTS.regular, color: "#65594D", fontSize: 13, lineHeight: 19 },
   columns: { gap: 12, marginBottom: 14 },
   card: { flex: 1, maxWidth: "49%", gap: 9, padding: 9, backgroundColor: COLORS.white, borderWidth: 1, borderColor: "#F1E3D6", borderRadius: 21 },
+  fullCard: { maxWidth: "100%", marginBottom: 14 },
   body: { flex: 1, gap: 7 },
   art: { width: "100%", aspectRatio: 1, alignItems: "center", justifyContent: "center", borderRadius: 14, overflow: "hidden", backgroundColor: "#FAF5F0" },
   largeArt: { aspectRatio: 1.2, backgroundColor: COLORS.white, borderRadius: 23 },
+  unavailableArt: { aspectRatio: 2.8, minHeight: 100, gap: 8, borderWidth: 1, borderColor: COLORS.border },
   name: { fontSize: 14, fontFamily: FONTS.medium, color: "#221E19" },
   price: { marginTop: "auto", color: "#B33900", fontSize: 16, fontFamily: FONTS.bold, letterSpacing: -0.45 },
-  quote: { gap: 5, flexDirection: "row", alignItems: "center", justifyContent: "center", backgroundColor: "#FFF0E3", borderRadius: 24, padding: 7, minHeight: 44 },
-  quoteText: { color: "#963800", fontSize: 12.5, fontFamily: FONTS.bold, flexShrink: 1 },
+  quote: { gap: 5, flexDirection: "row", alignItems: "center", justifyContent: "center", borderRadius: 24, padding: 7, minHeight: 44 },
+  mainQuote: { color: COLORS.black, fontSize: 15, paddingVertical: 7 },
+  quoteText: { textAlign: "center", color: COLORS.primaryDark, fontSize: 12.5, fontFamily: FONTS.bold, flexShrink: 1 },
   detail: { gap: 14, padding: 20, paddingBottom: 40 },
   property: { flexDirection: "row", gap: 12, alignItems: "center", justifyContent: "space-between", borderTopColor: "#F0E0D2", borderTopWidth: 1, paddingTop: 13 },
   value: { textAlign: "right", flex: 1, fontFamily: FONTS.semibold, fontSize: 13, color: "#2B211A" },
   empty: { gap: 14, paddingVertical: 25 },
-  change: { minHeight: 44, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
+  change: { minHeight: 44, borderRadius: 22, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
 });

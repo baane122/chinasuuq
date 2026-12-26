@@ -1,3 +1,4 @@
+import { GlassPressable } from "@/components/ui/Glass";
 import React, { useState } from "react";
 import { View, Text, StyleSheet, Pressable, LayoutAnimation, Platform, UIManager } from "react-native";
 import { ChevronDown, ChevronRight, Ship, Plane } from "lucide-react-native";
@@ -84,7 +85,7 @@ export function ActiveOrderCard({ order, index }: ActiveOrderCardProps) {
 
           {/* Actions */}
           <View style={styles.actions}>
-            <Pressable accessibilityRole="button"
+            <GlassPressable accessibilityRole="button"
               style={({ pressed }) => [styles.detailBtn, pressed && { opacity: 0.8 }]}
               onPress={() => {
                 Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
@@ -92,7 +93,7 @@ export function ActiveOrderCard({ order, index }: ActiveOrderCardProps) {
               }}
             >
               <Text style={styles.detailBtnText}>{so ? "Faahfaahinta dalabka" : "View order details"}</Text>
-            </Pressable>
+            </GlassPressable>
           </View>
         </View>
       )}

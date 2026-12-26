@@ -1,12 +1,14 @@
+import { TabWash } from "@/components/home/TabCanvas";
+import { GlassPressable } from "@/components/ui/Glass";
 import { ScreenHeader } from "@/components/ui/ScreenHeader";
 import React, { useEffect, useMemo, useState } from "react";
 import {
   View,
   Text,
   ScrollView,
-  TouchableOpacity,
   StyleSheet,
   Alert,
+  useWindowDimensions,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { MessageCircle, Store } from "lucide-react-native";
@@ -73,6 +75,8 @@ function CartScreenContent() {
   const getMarketplaceCount = useCartStore((s) => s.getMarketplaceCount);
   const total = getTotal();
   const marketCount = getMarketplaceCount();
+  const { width, fontScale } = useWindowDimensions();
+  const sideBySide = width >= 640 && fontScale <= 1.2;
   const tab = useSegments()[0] === "(tabs)";
   const so = locale === "so";
   const { cnyPerUsd, serviceFeeRate } = useFx();
@@ -177,11 +181,12 @@ function CartScreenContent() {
   }, [canReview]);
 
   return (
-    <SafeAreaView style={styles.container} edges={tab ? ["top"] : ["top", "bottom"]}>
+    <SafeAreaView style={styles.container} edges={tab ? ["top", "left", "right"] : ["top", "bottom", "left", "right"]}>
+      {tab && <TabWash />}
       {/* Header */}
       {tab ? <View style={styles.tabHeader}>
         <Text accessibilityRole="header" style={styles.heading}>{so ? "Dambiisha" : "Basket"}</Text>
-        <Text style={styles.countText}>{total.items} {t("cart.items")}</Text>
+        <View style={styles.countBadge}><Text style={styles.countText}>{total.items} {t("cart.items")}</Text></View>
       </View> : <ScreenHeader fallback="/(tabs)/home" action={
         <View style={styles.countBadge}>
           <Text style={styles.countText}>{items.reduce((n, line) => n + line.quantity, 0)} {t("cart.items")}</Text>
@@ -281,31 +286,32 @@ function CartScreenContent() {
               </View>
             )}
 
-            {canCheckout && <TouchableOpacity
-              accessibilityRole="button"
-              style={styles.checkoutBtn}
-              onPress={() => {
-                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-                router.push({ pathname: "/cart/checkout", params: { ...(chosenCity ? { city } : {}), ...(chosenMode ? { mode } : {}) } });
-              }}
-              activeOpacity={0.8}
-            >
-              <Text style={styles.checkoutText}>{t("cart.checkout")}</Text>
-            </TouchableOpacity>}
-            {canReview ? (
-              <TouchableOpacity style={styles.whatsappBtn} accessibilityRole="button"
-                onPress={() => setSharing(true)} activeOpacity={0.8}>
-                <MessageCircle size={18} color="#167347" />
-                <Text style={styles.whatsappText}>{review.quote
-                  ? so ? "Codso qiime" : "Review quote request"
-                  : so ? "Hubi WhatsApp iyo PDF" : "Review WhatsApp & PDF"}</Text>
-              </TouchableOpacity>
-            ) : (
-              <TouchableOpacity accessibilityRole="button" style={styles.checkoutBtn}
-                onPress={() => router.push("/search")}>
-                <Text style={styles.checkoutText}>{so ? "Sii wad iibka" : "Continue shopping"}</Text>
-              </TouchableOpacity>
-            )}
+            <View style={[styles.actions, sideBySide && styles.actionsWide]}>
+              {canCheckout && <GlassPressable tone="primary"
+                accessibilityRole="button"
+                style={[styles.checkoutBtn, sideBySide && styles.wideButton]}
+                onPress={() => {
+                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                  router.push({ pathname: "/cart/checkout", params: { ...(chosenCity ? { city } : {}), ...(chosenMode ? { mode } : {}) } });
+                }}
+              >
+                <Text style={styles.checkoutText}>{t("cart.checkout")}</Text>
+              </GlassPressable>}
+              {canReview ? (
+                <GlassPressable style={[styles.whatsappBtn, sideBySide && styles.wideButton]} accessibilityRole="button"
+                  onPress={() => setSharing(true)}>
+                  <MessageCircle size={18} color="#167347" />
+                  <Text style={styles.whatsappText}>{review.quote
+                    ? so ? "Codso qiime" : "Review quote request"
+                    : so ? "Hubi WhatsApp iyo PDF" : "Review WhatsApp & PDF"}</Text>
+                </GlassPressable>
+              ) : (
+                <GlassPressable tone="primary" accessibilityRole="button" style={[styles.checkoutBtn, sideBySide && styles.wideButton]}
+                  onPress={() => router.push("/search")}>
+                  <Text style={styles.checkoutText}>{so ? "Sii wad iibka" : "Continue shopping"}</Text>
+                </GlassPressable>
+              )}
+            </View>
             {sharing && canReview && <BasketReviewSheet review={review} onClose={() => setSharing(false)} />}
           </View>
         </>
@@ -318,7 +324,7 @@ const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.warmWhite },
   countBadge: { backgroundColor: COLORS.softOrange, paddingHorizontal: SPACING.md, paddingVertical: 4, borderRadius: RADIUS.pill },
   countText: { fontSize: 13, fontFamily: FONTS.semibold, color: "#A03604" },
-  list: { padding: SPACING.lg, alignSelf: "center", maxWidth: 740, width: "100%" },
+  list: { padding: SPACING.lg, alignSelf: "center", maxWidth: 760, width: "100%" },
   multiStrip: {
     flexDirection: "row",
     alignItems: "center",
@@ -335,7 +341,11 @@ const styles = StyleSheet.create({
   groupDot: { width: 8, height: 8, borderRadius: 4, marginRight: SPACING.sm },
   groupName: { fontSize: 13, fontFamily: FONTS.bold, color: COLORS.textSecondary, flex: 1 },
   groupCount: { fontSize: 12, fontFamily: FONTS.semibold, color: COLORS.textMuted },
+  actions: { gap: SPACING.sm },
+  actionsWide: { flexDirection: "row" },
+  wideButton: { flex: 1 },
   bottomSection: {
+    width: "100%", maxWidth: 760, alignSelf: "center", borderTopLeftRadius: RADIUS.xl, borderTopRightRadius: RADIUS.xl,
     padding: SPACING.lg,
     paddingBottom: SPACING.md,
     backgroundColor: COLORS.white,
@@ -347,8 +357,8 @@ const styles = StyleSheet.create({
     shadowRadius: 6,
     elevation: 6,
   },
-  tabHeader: { paddingHorizontal: SPACING.xl, paddingVertical: SPACING.lg, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  heading: { fontSize: 28, letterSpacing: -1, color: COLORS.black, fontFamily: FONTS.bold },
+  tabHeader: { width: "100%", maxWidth: 760, alignSelf: "center", gap: 8, paddingHorizontal: 16, paddingTop: 10, paddingBottom: 12, minHeight: 66, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  heading: { flexShrink: 1, fontSize: 28, letterSpacing: -1, color: COLORS.black, fontFamily: FONTS.bold },
   reviewStrip: {
     backgroundColor: COLORS.warningBg,
     borderRadius: RADIUS.md,
@@ -357,7 +367,7 @@ const styles = StyleSheet.create({
     marginBottom: SPACING.sm,
   },
   reviewStripText: { fontSize: 12, fontFamily: FONTS.semibold, color: "#774009" },
-  checkoutBtn: { minHeight: 50, padding: 10, borderRadius: RADIUS.lg, backgroundColor: COLORS.primary, justifyContent: "center", alignItems: "center", marginBottom: SPACING.sm },
+  checkoutBtn: { minHeight: 50, padding: 10, borderRadius: RADIUS.lg, backgroundColor: COLORS.primary, justifyContent: "center", alignItems: "center" },
   checkoutText: { fontSize: 16, textAlign: "center", fontFamily: FONTS.bold, color: COLORS.black },
   whatsappBtn: { minHeight: 48, padding: 10, borderRadius: RADIUS.lg, backgroundColor: "#ECF9F1", borderWidth: 1, borderColor: "#BFE7D1", flexDirection: "row", justifyContent: "center", alignItems: "center", gap: SPACING.sm },
   whatsappText: { textAlign: "center", flexShrink: 1, fontSize: 15, fontFamily: FONTS.semibold, color: "#167347" },

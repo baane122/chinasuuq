@@ -3,7 +3,7 @@ import { unifiedMarketIds } from "./unifiedMarkets";
 
 export const LANDING_KEY = "landing_page_v1";
 export const heroSources = {
-  shopper: "/images/market/hero.webp",
+  shopper: "/images/market/guangzhou.webp",
   classic: "/images/unified/shopper.webp",
 } as const;
 export const maxLengths = {

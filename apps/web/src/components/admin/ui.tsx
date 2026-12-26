@@ -217,6 +217,7 @@ export function StatCard({
       initial={{ opacity: 0, y: 14 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ delay: delay * 0.04, duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
+      data-tone={tone}
       title={hint}
       className={cn(
         "admin-card admin-stat group relative min-w-0 overflow-hidden p-4 sm:p-5",
@@ -316,7 +317,7 @@ export function SectionCard({
   dense?: boolean;
 }) {
   return (
-    <div className={cn("admin-card overflow-hidden", className)}>
+    <div className={cn("admin-card desk-section overflow-hidden", className)}>
       {(title || actions) && (
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--admin-border)] px-5 py-3.5">
           <div className="min-w-0">
@@ -352,18 +353,22 @@ export function SearchInput({
   className?: string;
 }) {
   return (
-    <div className={cn("min-w-0 relative", className)}>
+    <div className={cn("desk-search min-w-0 relative", className)}>
       <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--admin-text-faint)]" />
       <input
         value={value}
         onChange={(e) => onChange(e.target.value)}
+        enterKeyHint="search"
         aria-label={placeholder}
         placeholder={placeholder}
         className="admin-input pl-10 pr-10"
       />
       {value && (
         <button
-          onClick={() => onChange("")}
+          type="button" onClick={event => {
+            event.currentTarget.parentElement?.querySelector("input")?.focus();
+            onChange("");
+          }}
           className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full p-1 text-[var(--admin-text-faint)] transition-colors hover:bg-[var(--admin-hover)] hover:text-[var(--admin-text)]"
           aria-label="Clear search"
         >

@@ -17,7 +17,7 @@ export function MarketIcon({ market, size = 30 }: { market: string; size?: numbe
 
 export function StorefrontTools() {
   return (
-    <nav className="um-mobile admin-card" aria-label="Storefront tools">
+    <nav tabIndex={-1} id="storefront-tools" className="um-mobile admin-card" aria-label="Storefront tools">
       <Link href="/admin/mobile/" className="um-banners">
         <img src="/images/unified/shopper.webp" width={60} height={60} alt="" />
         <span><strong>Mobile home banners</strong><small>Editor · Build 7+</small></span>

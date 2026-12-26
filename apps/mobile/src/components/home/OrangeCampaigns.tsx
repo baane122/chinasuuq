@@ -1,3 +1,4 @@
+import { GlassFace } from "@/components/ui/Glass";
 import { memo, useCallback, useEffect, useRef, useState, type ComponentRef } from "react";
 import {
   AccessibilityInfo,
@@ -10,7 +11,6 @@ import {
   Text,
   TouchableOpacity,
   View,
-  useWindowDimensions,
 } from "react-native";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
@@ -293,6 +293,7 @@ function Slide({
             },
           ]}
         >
+          <GlassFace radius={40} />
           <Text
             numberOfLines={1}
             adjustsFontSizeToFit
@@ -316,13 +317,14 @@ export const OrangeCampaigns = memo(function OrangeCampaigns({
   so,
   city,
   visible,
+  pageWidth,
 }: {
   so: boolean;
   city?: string | null;
   visible: boolean;
+  pageWidth: number;
 }) {
-  const { width: screen } = useWindowDimensions();
-  const width = Math.min(878, Math.max(1, screen - 32));
+  const width = Math.max(1, pageWidth - 32);
   const height = Math.round(Math.min(width / 1.98, 310));
   const place = city?.trim();
   const destination = !place
@@ -425,6 +427,7 @@ export const OrangeCampaigns = memo(function OrangeCampaigns({
         <TouchableOpacity
           onPress={() => setPaused((v) => !v)}
           style={styles.toggle}
+          hitSlop={6}
           accessibilityRole="button"
           accessibilityLabel={paused ? (so ? "Daar" : "Play banners") : so ? "Haki" : "Pause banners"}
         >
@@ -440,7 +443,7 @@ export const OrangeCampaigns = memo(function OrangeCampaigns({
 });
 
 const styles = StyleSheet.create({
-  frame: { alignSelf: "center", overflow: "hidden", borderRadius: 22, backgroundColor: "#ff7005" },
+  frame: { alignSelf: "center", overflow: "hidden", borderRadius: 25, backgroundColor: "#ff7005" },
   sun: { position: "absolute", backgroundColor: "#ffce6855", borderColor: "#ffe0a04d" },
   subject: { position: "absolute", bottom: -1 },
   copy: {

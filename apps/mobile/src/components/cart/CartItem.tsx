@@ -1,3 +1,4 @@
+import { GlassPressable } from "@/components/ui/Glass";
 import { useI18n } from "@/lib/i18n";
 import React from "react";
 import { ListingImage } from "@/components/product/ListingImage";
@@ -90,9 +91,9 @@ export default function CartItem({
             {warning}
           </Text>
           {fixLabel && onFix ? (
-            <TouchableOpacity accessibilityRole="button" style={styles.fixBtn} onPress={onFix} activeOpacity={0.7}>
+            <GlassPressable accessibilityRole="button" style={styles.fixBtn} onPress={onFix}>
               <Text style={styles.fixText}>{fixLabel}</Text>
-            </TouchableOpacity>
+            </GlassPressable>
           ) : null}
         </View>
       ) : null}

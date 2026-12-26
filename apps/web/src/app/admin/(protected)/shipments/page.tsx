@@ -442,14 +442,18 @@ export default function ShipmentsPage() {
         }
       />
 
-      <section className="rounded-2xl border border-[#f5d2b7] bg-gradient-to-br from-[#fff4e8] to-[#fffdfa] p-5 text-[#43281a]" aria-label="Shipment operations">
-        <p className="flex items-center gap-2 text-xs font-bold tracking-widest text-[#b74a17]"><Ship size={15}/> FULFILMENT · FREIGHT CONTROL</p>
-        <h2 className="mt-2 text-xl font-bold">Keep every shipment moving.</h2>
-        <p className="mt-2 text-sm text-[#74513d]">Prioritize missed arrivals, incomplete records, and customer orders needing review. Shipment stages are internal; update the order separately for mobile tracking.</p>
-        {!isLoading&&!error&&<div className="mt-4 grid grid-cols-2 gap-2 md:grid-cols-4">
-          {[{tab:overdueTab,value:kpis.overdue},{tab:missingTab,value:kpis.missing},{tab:unlinkedTab,value:kpis.unlinked},{tab:reviewTab,value:tabCounts[reviewTab]||0}].map(item=><button key={item.tab} type="button" onClick={()=>setActiveTab(item.tab)} aria-pressed={activeTab===item.tab} className="rounded-xl border border-[#f0d1b7] bg-white/80 p-3 text-left hover:bg-[#fff4e8]"><strong className="block text-lg">{item.value}</strong><span className="flex items-center justify-between gap-1 text-xs font-semibold">{item.tab}<ArrowRight size={12}/></span></button>)}
+      <section className="desk-freight admin-card" aria-label="Shipment operations">
+        <header>
+          <Ship size={20} aria-hidden />
+          <div>
+            <h2>Check late arrivals and missing shipment details.</h2>
+            <p>Internal updates stay here. Update the linked order separately for customer tracking.</p>
+          </div>
+          <Link href="/admin/warehouse/" className="admin-btn-outline">Open Warehouse <ArrowRight size={15}/></Link>
+        </header>
+        {!isLoading&&!error&&<div className="freight-stages">
+          {[{tab:overdueTab,value:kpis.overdue},{tab:missingTab,value:kpis.missing},{tab:unlinkedTab,value:kpis.unlinked},{tab:reviewTab,value:tabCounts[reviewTab]||0}].map(item=><button key={item.tab} type="button" onClick={()=>setActiveTab(item.tab)} aria-pressed={activeTab===item.tab} className="text-left"><strong className="block text-lg">{item.value}</strong><span className="flex items-center justify-between gap-1 text-xs font-semibold">{item.tab}<ArrowRight size={12}/></span></button>)}
         </div>}
-        <Link href="/admin/warehouse/" className="admin-btn-outline mt-3">Open Warehouse <ArrowRight size={15}/></Link>
       </section>
       {rowCapHit && <RowCapNotice noun="shipments" />}
       {refJoinNotice && <PartialJoinNotice messages={[refJoinNotice]} />}

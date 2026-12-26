@@ -101,6 +101,7 @@
 .ls-mini-image:before { background: #ff7319; }
 .ls-mini-image:after { border: 1px dashed #ffd2bb; width: 127%; bottom: -10%; right: -15%; }
 .ls-mini-image img { width: 100%; height: 100%; position: absolute; object-fit: contain; object-position: center bottom; }
+.ls-mini-image[data-hero=shopper] img:first-child, .ls-images [data-hero=shopper] img { object-fit: cover; object-position: 62% 30%; }
 .ls-mini-image[data-hero=classic] img:first-child { object-fit: cover; object-position: center; border-top-left-radius: 48%; }
 .ls-mini-markets, .ls-mini-help { padding: 3.5% 5%; font-weight: 690; justify-content: space-between; border-block: 1px solid #eee; }
 .ls-mini-markets [data-featured=true] { color: #c54000; }

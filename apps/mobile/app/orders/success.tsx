@@ -1,10 +1,10 @@
+import { GlassPressable } from "@/components/ui/Glass";
 import { useAuthStore } from "@/store/auth";
 import React, { useEffect } from "react";
 import {
   View,
   Text,
   StyleSheet,
-  Pressable,
   ScrollView,
   Animated,
   Easing,
@@ -86,7 +86,7 @@ function OrderSuccessScreenContent() {
       : null;
 
   return (
-    <SafeAreaView style={styles.container} edges={["top", "bottom"]}>
+    <SafeAreaView style={styles.container}>
       <ScrollView
         contentContainerStyle={styles.scroll}
         showsVerticalScrollIndicator={false}
@@ -271,7 +271,7 @@ function OrderSuccessScreenContent() {
 
         {/* CTAs */}
         <View style={styles.actions}>
-          <Pressable accessibilityRole="button"
+          <GlassPressable tone="primary" accessibilityRole="button"
             style={styles.primaryBtn}
             onPress={() => {
               Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
@@ -284,9 +284,9 @@ function OrderSuccessScreenContent() {
                 : (locale === "so" ? "Dalabyadayda" : "My orders")}
             </Text>
             <ArrowRight size={18} color={COLORS.black} />
-          </Pressable>
+          </GlassPressable>
 
-          <Pressable accessibilityRole="button"
+          <GlassPressable accessibilityRole="button"
             style={styles.secondaryBtn}
             onPress={() => {
               Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
@@ -296,9 +296,9 @@ function OrderSuccessScreenContent() {
             <Text style={styles.secondaryText}>
               {locale === "en" ? "Keep shopping" : "Sii wad iibsiga"}
             </Text>
-          </Pressable>
+          </GlassPressable>
 
-          <Pressable accessibilityRole="button"
+          <GlassPressable accessibilityRole="button"
             style={styles.whatsappBtn}
             onPress={() => {
               // openURL rejects when WhatsApp is absent — show the number so
@@ -317,7 +317,7 @@ function OrderSuccessScreenContent() {
             <Text style={styles.whatsappText}>
               {locale === "en" ? "Chat on WhatsApp" : "WhatsApp la xiriir"}
             </Text>
-          </Pressable>
+          </GlassPressable>
         </View>
       </ScrollView>
     </SafeAreaView>
@@ -326,7 +326,7 @@ function OrderSuccessScreenContent() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.warmWhite },
-  scroll: { padding: SPACING.xl, alignItems: "center", paddingBottom: SPACING.xxxl * 2 },
+  scroll: { width: "100%", maxWidth: 620, alignSelf: "center", padding: SPACING.xl, alignItems: "center", paddingBottom: SPACING.xxl },
   successCircle: {
     width: 140,
     height: 140,
@@ -406,7 +406,7 @@ const styles = StyleSheet.create({
   stepDesc: { fontSize: 12, color: COLORS.textSecondary, lineHeight: 17 },
   actions: { width: "100%", gap: SPACING.sm, marginTop: SPACING.md },
   primaryBtn: {
-    height: 52,
+    minHeight: 52, paddingVertical: SPACING.md,
     borderRadius: RADIUS.lg,
     backgroundColor: COLORS.primary,
     flexDirection: "row",
@@ -414,23 +414,23 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     gap: SPACING.sm,
   },
-  primaryText: { color: COLORS.black, fontSize: 16, fontFamily: FONTS.bold },
+  primaryText: { flexShrink: 1, textAlign: "center", color: COLORS.black, fontSize: 16, fontFamily: FONTS.bold },
   secondaryBtn: {
-    height: 50,
+    minHeight: 50, paddingVertical: SPACING.md,
     borderRadius: RADIUS.lg,
     borderWidth: 1.5,
     borderColor: COLORS.primary,
     alignItems: "center",
     justifyContent: "center",
   },
-  secondaryText: { color: COLORS.primary, fontSize: 15, fontFamily: FONTS.semibold },
+  secondaryText: { textAlign: "center", color: COLORS.primaryDark, fontSize: 15, fontFamily: FONTS.semibold },
   whatsappBtn: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     gap: SPACING.xs,
-    height: 44,
+    minHeight: 44, paddingVertical: SPACING.sm,
     borderRadius: RADIUS.lg,
   },
-  whatsappText: { color: COLORS.success, fontSize: 14, fontFamily: FONTS.semibold },
+  whatsappText: { flexShrink: 1, textAlign: "center", color: "#146444", fontSize: 14, fontFamily: FONTS.semibold },
 });

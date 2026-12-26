@@ -3,6 +3,7 @@
 // minimum + price ladder + carton size, shown with its provenance in
 // MoqEvidenceCard, and validated by the MOQ engine (@/lib/moq).
 
+import { GlassPressable } from "@/components/ui/Glass";
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import {
   View,
@@ -494,23 +495,22 @@ export default function SmartProductForm({ visible, listing, onClose }: SmartPro
 
           {/* Actions */}
           <View style={styles.actionRow}>
-            <TouchableOpacity style={styles.cancelBtn} onPress={onClose} activeOpacity={0.7}>
+            <GlassPressable style={styles.cancelBtn} onPress={onClose}>
               <Text style={styles.cancelText}>{so ? "Ka noqo" : "Cancel"}</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
+            </GlassPressable>
+            <GlassPressable tone="primary"
               style={[styles.addBtn, !ready && styles.disabled]}
               onPress={() => handleAdd(qty, specs, unit)}
               disabled={!ready}
-              activeOpacity={0.8}
             >
               <Text style={styles.addText}>{so ? "Ku dar dambiisha" : "Add to cart"} · {qty}</Text>
-            </TouchableOpacity>
+            </GlassPressable>
           </View>
 
           {/* Full review sheet trigger */}
-          <TouchableOpacity style={[styles.reviewBtn, !ready && styles.disabled]} disabled={!ready} onPress={handleReview} activeOpacity={0.8}>
+          <GlassPressable tone="primary" style={[styles.reviewBtn, !ready && styles.disabled]} disabled={!ready} onPress={handleReview}>
             <Text style={styles.reviewBtnText}>{so ? "Eeg kharashka iyo tirada ugu yar" : "Review costs and minimum quantity"}</Text>
-          </TouchableOpacity>
+          </GlassPressable>
         </ScrollView>
       </BottomSheet>
 
@@ -565,7 +565,7 @@ const styles = StyleSheet.create({
   qtyChip: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: RADIUS.pill, backgroundColor: COLORS.gray100 },
   qtyChipActive: { backgroundColor: COLORS.primary },
   qtyChipText: { fontSize: 12, fontFamily: FONTS.semibold, color: COLORS.textSecondary },
-  qtyChipTextActive: { color: COLORS.white },
+  qtyChipTextActive: { color: COLORS.black },
   // MOQ validation and tier
   validationRow: { marginTop: SPACING.sm, backgroundColor: COLORS.errorBg, borderRadius: RADIUS.md, padding: SPACING.sm, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   validationText: { fontSize: 12, fontFamily: FONTS.medium, color: COLORS.error, flex: 1 },
@@ -578,7 +578,7 @@ const styles = StyleSheet.create({
   specTab: { paddingHorizontal: SPACING.md, paddingVertical: 7, borderRadius: RADIUS.pill, borderWidth: 1, borderColor: COLORS.border, backgroundColor: COLORS.white },
   specTabActive: { backgroundColor: COLORS.primary, borderColor: COLORS.primary },
   specTabText: { fontSize: 12, fontFamily: FONTS.semibold, color: COLORS.textSecondary },
-  specTabTextActive: { color: COLORS.white },
+  specTabTextActive: { color: COLORS.black },
   specInputRow: { flexDirection: "row", alignItems: "center", gap: SPACING.sm },
   specInput: { flex: 1, height: 44, borderRadius: RADIUS.md, borderWidth: 1, borderColor: COLORS.border, paddingHorizontal: SPACING.md, fontSize: 14, color: COLORS.black, backgroundColor: COLORS.white },
   clearBtn: { paddingHorizontal: SPACING.sm, paddingVertical: 6 },
@@ -612,7 +612,7 @@ const styles = StyleSheet.create({
   cancelBtn: { flex: 1, height: 50, borderRadius: RADIUS.lg, borderWidth: 1.5, borderColor: COLORS.border, alignItems: "center", justifyContent: "center", backgroundColor: COLORS.white },
   cancelText: { fontSize: 15, fontFamily: FONTS.semibold, color: COLORS.textSecondary },
   addBtn: { flex: 2, height: 50, borderRadius: RADIUS.lg, backgroundColor: COLORS.primary, alignItems: "center", justifyContent: "center" },
-  addText: { fontSize: 15, fontFamily: FONTS.bold, color: COLORS.white },
+  addText: { fontSize: 15, fontFamily: FONTS.bold, color: COLORS.black },
   // review sheet trigger
   reviewBtn: {
     height: 48,

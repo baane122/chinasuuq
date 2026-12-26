@@ -1,6 +1,7 @@
+import { GlassPressable } from "@/components/ui/Glass";
 import { SITE_URL } from "@/lib/constants";
 import { useState } from "react";
-import { Pressable, ScrollView, Share, StyleSheet, Text, View } from "react-native";
+import { ScrollView, Share, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Image } from "expo-image";
 import { Share2 } from "lucide-react-native";
@@ -27,17 +28,17 @@ export default function ReferralScreen() {
     }
   };
   return (
-    <SafeAreaView style={styles.screen} edges={["top"]}>
+    <SafeAreaView style={styles.screen}>
       <ScreenHeader>{so ? "Casuum saaxiib" : "Invite friends"}</ScreenHeader>
       <ScrollView contentContainerStyle={styles.content}>
           <FadeIn style={styles.body}>
             <Image source={artwork} style={styles.art} contentFit="contain" />
             <Text style={styles.title}>{so ? "La wadaag ChinaSuuq" : "Share ChinaSuuq"}</Text>
             <Text selectable style={styles.detail}>{invite}</Text>
-            <Pressable accessibilityRole="button" onPress={share} style={({pressed}) => [styles.share, pressed && {opacity: 0.8}]}>
+            <GlassPressable tone="primary" accessibilityRole="button" onPress={share} style={({pressed}) => [styles.share, pressed && {opacity: 0.8}]}>
               <Share2 size={19} color={COLORS.black} />
               <Text style={styles.label}>{so ? "La wadaag" : "Share invitation"}</Text>
-            </Pressable>
+            </GlassPressable>
             {failed && <Text accessibilityRole="alert" style={styles.detail}>
               {so ? "Taabo oo hay qoraalka si aad u koobiyayso." : "Sharing is unavailable. Press and hold the text to copy it."}
             </Text>}

@@ -1,3 +1,5 @@
+import { GlassFace } from "@/components/ui/Glass";
+import { useI18n } from "@/lib/i18n";
 import React from "react";
 import { View, Text, StyleSheet, TouchableOpacity, Linking } from "react-native";
 import { Image } from "expo-image";
@@ -6,9 +8,11 @@ import { COLORS, SPACING, RADIUS, FONTS, WHATSAPP_LINK } from "@/lib/theme";
 const WA_ICON = require("../../../assets/brand/whatsapp.webp");
 
 export function WhatsAppCard() {
+  const so = useI18n().locale === "so";
   return (
     <TouchableOpacity
       style={styles.container}
+      accessibilityRole="button"
       activeOpacity={0.8}
       onPress={() => Linking.openURL(WHATSAPP_LINK)}
     >
@@ -16,11 +20,12 @@ export function WhatsAppCard() {
         <Image source={WA_ICON} style={styles.waIcon} contentFit="contain" />
       </View>
       <View style={styles.textBlock}>
-        <Text style={styles.title}>Can't find what you need?</Text>
-        <Text style={styles.subtitle}>Chat with us on WhatsApp for free sourcing</Text>
+        <Text style={styles.title}>{so ? "Ma weyday waxaad rabtay?" : "Can’t find what you need?"}</Text>
+        <Text style={styles.subtitle}>{so ? "Sawir noogu soo dir WhatsApp." : "Send us a photo on WhatsApp."}</Text>
       </View>
       <View style={styles.buttonBadge}>
-        <Text style={styles.buttonText}>Chat</Text>
+        <GlassFace tone="whatsapp" radius={RADIUS.pill} />
+        <Text style={styles.buttonText}>{so ? "La hadal" : "Chat"}</Text>
       </View>
     </TouchableOpacity>
   );
@@ -71,6 +76,6 @@ const styles = StyleSheet.create({
   buttonText: {
     fontSize: 13,
     fontFamily: FONTS.semibold,
-    color: COLORS.white,
+    color: COLORS.black,
   },
 });

@@ -49,7 +49,7 @@ export default function NotificationSettingsScreen() {
   const authReady = useAuthStore((s) => s.initialized);
   const so = locale === "so";
   return (
-    <SafeAreaView style={styles.container} edges={["top"]}>
+    <SafeAreaView style={styles.container}>
       <ScreenHeader fallback="/notifications">{so ? "Dejinta ogeysiisyada" : "Notification settings"}</ScreenHeader>
       {!authReady ? <ActivityIndicator color={COLORS.primary} /> : !owner ? (
         <SignInPrompt title={so ? "Soo gal" : "Sign in to manage notifications"}
@@ -295,7 +295,7 @@ function Preferences({ userId }: { userId: string }) {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.warmWhite },
-  content: { padding: SPACING.lg },
+  content: { width: "100%", maxWidth: 720, alignSelf: "center", padding: SPACING.lg, paddingBottom: 40 },
 
   // Intro
   iconWrap: { alignItems: "center", paddingVertical: SPACING.md },

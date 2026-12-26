@@ -16,7 +16,11 @@ export function usePanelFocus<T extends HTMLElement>(open: boolean, close: () =>
       'a[href],button:not(:disabled),input:not(:disabled),textarea:not(:disabled),select:not(:disabled),[tabindex="0"]'
     )].filter(el => el.getClientRects().length && el.tabIndex >= 0);
     if (!node.contains(document.activeElement)) {
-      (node.querySelector<HTMLElement>('[aria-label^="Close"]') || controls()[0])?.focus({ preventScroll: true });
+      const candidates = controls();
+      const initial = candidates.find(el => el.hasAttribute("data-panel-autofocus"))
+        ?? candidates.find(el => el.matches('[aria-label^="Close"]'))
+        ?? candidates[0];
+      initial?.focus({ preventScroll: true });
     }
     const handle = (event: KeyboardEvent) => {
       if (event.defaultPrevented || !node.contains(event.target as Node)) return;

@@ -1,3 +1,4 @@
+import { GlassPressable } from "@/components/ui/Glass";
 import { ListingImage } from "@/components/product/ListingImage";
 import React, { useState, useRef, useCallback, useEffect, useMemo } from "react";
 import {
@@ -9,6 +10,7 @@ import {
   Linking,
   Alert,
   FlatList,
+  ScrollView,
   Image,
   Animated,
   BackHandler,
@@ -1707,15 +1709,15 @@ function NativeStore({ marketplace, initialUrl }: { marketplace: MarketplaceId; 
 
               <View style={styles.blockedActions}>
                 {blocked && (
-                  <TouchableOpacity style={styles.blockedPrimaryBtn} onPress={openExternal} activeOpacity={0.85}>
+                  <GlassPressable tone="primary" style={styles.blockedPrimaryBtn} onPress={openExternal}>
                     <ExternalLink size={18} color={COLORS.white} />
                     <Text style={styles.blockedPrimaryText}>{t("browser.signInToMarketplace")}</Text>
-                  </TouchableOpacity>
+                  </GlassPressable>
                 )}
-                <TouchableOpacity style={styles.blockedSecondaryBtn} onPress={() => router.push("/(tabs)/home")} activeOpacity={0.7}>
+                <GlassPressable style={styles.blockedSecondaryBtn} onPress={() => router.push("/(tabs)/home")}>
                   <ShoppingCart size={16} color={COLORS.primary} />
                   <Text style={styles.blockedSecondaryText}>{tt("Browse ChinaSuuq Deals", "Fiiri Qiimayasha ChinaSuuq")}</Text>
-                </TouchableOpacity>
+                </GlassPressable>
               </View>
               <Text style={styles.blockedHint}>
                 {tt("Open a product page, then tap the action below to review it.", "Fur bogga alaabta, kadib taabo tallaabada hoose si aad u baarato.")}
@@ -1752,7 +1754,7 @@ function NativeStore({ marketplace, initialUrl }: { marketplace: MarketplaceId; 
 
           {punish && !showCurated && !punish.interactive && (
             <View style={styles.punishOverlay}>
-              <View style={styles.punishCard}>
+              <ScrollView style={styles.punishCard} contentContainerStyle={styles.noticeContent}>
                 <View style={styles.punishIconWrap}>
                   <ShieldAlert size={30} color={COLORS.primary} />
                 </View>
@@ -1765,19 +1767,19 @@ function NativeStore({ marketplace, initialUrl }: { marketplace: MarketplaceId; 
                     "Suqaddu way calaamadeysay booqashadan mana jirto slider la xaliyo. Isku day session-kaaga, fur browser-ka, ama dib ugu noqo."
                   )}
                 </Text>
-                <TouchableOpacity style={styles.punishPrimary} onPress={reload} activeOpacity={0.85}>
-                  <RefreshCw size={15} color={COLORS.white} />
+                <GlassPressable tone="primary" style={styles.punishPrimary} onPress={reload}>
+                  <RefreshCw size={15} color={COLORS.black} />
                   <Text style={styles.punishPrimaryText}>
                     {tt("Retry this page", "Isku day mar kale")}
                   </Text>
-                </TouchableOpacity>
+                </GlassPressable>
                 <TouchableOpacity style={styles.punishSecondary} onPress={openExternal} activeOpacity={0.7}>
                   <Text style={styles.punishSecondaryText}>{tt("Open in browser", "Fur browser-ka")}</Text>
                 </TouchableOpacity>
                 <TouchableOpacity style={styles.punishSecondary} onPress={goBack} activeOpacity={0.7}>
                   <Text style={styles.punishSecondaryText}>{tt("Go back", "Dib ugu noqo")}</Text>
                 </TouchableOpacity>
-              </View>
+              </ScrollView>
             </View>
           )}
 
@@ -1785,7 +1787,7 @@ function NativeStore({ marketplace, initialUrl }: { marketplace: MarketplaceId; 
               this the screen stayed a blank white WebView forever. */}
           {loadError && !loading && !punish?.interactive && (
             <View style={styles.punishOverlay}>
-              <View style={styles.punishCard}>
+              <ScrollView style={styles.punishCard} contentContainerStyle={styles.noticeContent}>
                 <View style={styles.punishIconWrap}>
                   <CloudOff size={30} color={COLORS.primary} />
                 </View>
@@ -1793,12 +1795,12 @@ function NativeStore({ marketplace, initialUrl }: { marketplace: MarketplaceId; 
                   {tt("Page didn’t load", "Boggu ma furmin")}
                 </Text>
                 <Text style={styles.punishBody}>{loadError}</Text>
-                <TouchableOpacity style={styles.punishPrimary} onPress={reload} activeOpacity={0.85}>
-                  <RefreshCw size={15} color={COLORS.white} />
+                <GlassPressable tone="primary" style={styles.punishPrimary} onPress={reload}>
+                  <RefreshCw size={15} color={COLORS.black} />
                   <Text style={styles.punishPrimaryText}>
                     {tt("Try again", "Isku day mar kale")}
                   </Text>
-                </TouchableOpacity>
+                </GlassPressable>
                 <TouchableOpacity
                   style={styles.punishSecondary}
                   onPress={() => navigateTo(meta.homeUrl)}
@@ -1814,7 +1816,7 @@ function NativeStore({ marketplace, initialUrl }: { marketplace: MarketplaceId; 
                 <TouchableOpacity style={styles.punishSecondary} onPress={goBack} activeOpacity={0.7}>
                   <Text style={styles.punishSecondaryText}>{tt("Go back", "Dib ugu noqo")}</Text>
                 </TouchableOpacity>
-              </View>
+              </ScrollView>
             </View>
           )}
 
@@ -1834,13 +1836,13 @@ function NativeStore({ marketplace, initialUrl }: { marketplace: MarketplaceId; 
                   )}
                 </Text>
                 <View style={styles.loginBannerBtns}>
-                  <TouchableOpacity style={styles.bannerExternalBtn} onPress={openExternal}>
+                  <GlassPressable style={styles.bannerExternalBtn} onPress={openExternal}>
                     <ExternalLink size={14} color={COLORS.primary} />
                     <Text style={styles.bannerExternalText}>{tt("Open in browser", "Fur biraawsarka")}</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity style={styles.bannerDealsBtn} onPress={() => setShowCurated(true)}>
+                  </GlassPressable>
+                  <GlassPressable tone="primary" style={styles.bannerDealsBtn} onPress={() => setShowCurated(true)}>
                     <Text style={styles.bannerDealsText}>{tt("Show Curated Picks", "Muuji Xulashada")}</Text>
-                  </TouchableOpacity>
+                  </GlassPressable>
                 </View>
               </View>
               <TouchableOpacity onPress={dismissLoginWall} style={styles.loginBannerClose} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
@@ -1857,34 +1859,33 @@ function NativeStore({ marketplace, initialUrl }: { marketplace: MarketplaceId; 
             as the fallback. "Sync session" in the header stays staff-only. */}
         <View style={[styles.bottomBar, { paddingBottom: 12 + insets.bottom }]}>
           {authUser ? (
-            <TouchableOpacity style={styles.btnPrimary} accessibilityRole="button" disabled={captureBusy || aiScanning || !!punish || !!loadError}
-              accessibilityState={{ busy: captureBusy || aiScanning }} onPress={() => void openCaptureForm()} activeOpacity={0.85}>
+            <GlassPressable tone="primary" style={styles.btnPrimary} accessibilityRole="button" disabled={captureBusy || aiScanning || !!punish || !!loadError}
+              accessibilityState={{ busy: captureBusy || aiScanning }} onPress={() => void openCaptureForm()}>
               <ShoppingCart size={18} color={COLORS.black} />
               <Text style={styles.btnPrimaryText}>
                 {aiScanning || captureBusy
                   ? tt("Reading product…", "Alaab la akhriyo…")
                   : tt("Add to Cart", "Ku Dar Gaariga")}
               </Text>
-            </TouchableOpacity>
+            </GlassPressable>
           ) : (
-            <TouchableOpacity
+            <GlassPressable tone="primary"
               style={styles.btnPrimary}
               onPress={() => {
                 Haptics.selectionAsync();
                 router.push({ pathname: "/(auth)/login", params: { resume: "1" } });
               }}
-              activeOpacity={0.85}
             >
               <ShoppingCart size={18} color={COLORS.black} />
               <Text style={styles.btnPrimaryText}>
                 {tt("Sign in to add", "Gal si aad u darto")}
               </Text>
-            </TouchableOpacity>
+            </GlassPressable>
           )}
-          <TouchableOpacity style={styles.btnWhats} onPress={requestCheckout} activeOpacity={0.8}>
+          <GlassPressable tone="whatsapp" style={styles.btnWhats} onPress={requestCheckout}>
             <MessageCircle size={18} color={COLORS.black} />
             <Text style={styles.btnWhatsText}>{"WhatsApp"}</Text>
-          </TouchableOpacity>
+          </GlassPressable>
         </View>
 
         <BrowserMenu menu={menu} close={() => setMenu(null)} store={meta.name}
@@ -2263,6 +2264,7 @@ const styles = StyleSheet.create({
   },
   loginBannerBtns: {
     flexDirection: "row",
+    flexWrap: "wrap",
     gap: 8,
   },
   bannerExternalBtn: {
@@ -2271,12 +2273,14 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.white,
     borderRadius: 9,
     paddingHorizontal: 10,
-    height: 32,
+    minHeight: 44,
     gap: 5,
   },
   bannerExternalText: {
     fontSize: 12,
-    fontWeight: "700",
+    fontFamily: FONTS.semibold,
+    flexShrink: 1,
+    textAlign: "center",
     color: COLORS.black,
   },
   bannerDealsBtn: {
@@ -2284,12 +2288,14 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.primary,
     borderRadius: 9,
     paddingHorizontal: 10,
-    height: 32,
+    minHeight: 44,
   },
   bannerDealsText: {
     fontSize: 12,
-    fontWeight: "700",
-    color: COLORS.white,
+    fontFamily: FONTS.semibold,
+    flexShrink: 1,
+    textAlign: "center",
+    color: COLORS.black,
   },
   loginBannerClose: {
     width: 26,
@@ -2398,6 +2404,10 @@ const styles = StyleSheet.create({
     maxWidth: 340,
     backgroundColor: COLORS.white,
     borderRadius: 20,
+    maxHeight: "100%",
+    flexGrow: 0,
+  },
+  noticeContent: {
     padding: 22,
     alignItems: "center",
   },
@@ -2435,8 +2445,8 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     marginBottom: 8,
   },
-  punishPrimaryText: { fontSize: 14, fontWeight: "700", color: COLORS.white },
-  punishSecondary: { paddingVertical: 6, paddingHorizontal: 12 },
+  punishPrimaryText: { flexShrink: 1, textAlign: "center", fontSize: 14, fontFamily: FONTS.semibold, color: COLORS.black },
+  punishSecondary: { minHeight: 44, justifyContent: "center", paddingVertical: 6, paddingHorizontal: 12 },
   punishSecondaryText: { fontSize: 13, color: COLORS.textSecondary },
 
   // ---- USD pill ----

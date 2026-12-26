@@ -1,5 +1,6 @@
+import { GlassPressable } from "@/components/ui/Glass";
 import { useI18n } from "@/lib/i18n";
-import { View, Text, TouchableOpacity, StyleSheet } from "react-native";
+import { View, Text, StyleSheet } from "react-native";
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
 import { COLORS, SPACING, RADIUS, FONTS } from "@/lib/theme";
@@ -14,9 +15,9 @@ export default function NotFoundScreen() {
       <Image source={NOT_FOUND_IMG} style={styles.img} contentFit="contain" transition={150} />
       <Text style={styles.title}>{so ? "Bogga lama helin" : "Page not found"}</Text>
       <Text style={styles.sub}>{so ? "Ku noqo bogga hore si aad u sii wadato." : "Return home to keep shopping."}</Text>
-      <TouchableOpacity style={styles.btn} onPress={() => router.replace("/(tabs)/home")}>
+      <GlassPressable tone="primary" style={styles.btn} onPress={() => router.replace("/(tabs)/home")}>
         <Text style={styles.btnText}>{so ? "Bogga hore" : "Go home"}</Text>
-      </TouchableOpacity>
+      </GlassPressable>
     </View>
   );
 }

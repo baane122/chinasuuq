@@ -11,7 +11,8 @@
  *  - It never navigates on a timer (the old 3-second auto-dismiss re-entered
  *    the tabs, which re-entered the redirect). Every exit here is a tap.
  */
-import { View, ScrollView, Text, TouchableOpacity, StyleSheet } from "react-native";
+import { GlassPressable } from "@/components/ui/Glass";
+import { View, ScrollView, Text, StyleSheet } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { COLORS, SPACING, RADIUS, FONTS } from "@/lib/theme";
@@ -72,7 +73,7 @@ export default function StaffWelcomeScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.outerContainer} edges={["top", "bottom"]}>
+    <SafeAreaView style={styles.outerContainer}>
       <ScrollView contentContainerStyle={styles.content}>
         <View style={styles.badgeContainer}>
           <View style={styles.badge}>
@@ -118,18 +119,18 @@ export default function StaffWelcomeScreen() {
         </View>
 
         {isStaff ? (
-          <TouchableOpacity style={styles.continueButton} onPress={enter} activeOpacity={0.85}>
+          <GlassPressable tone="primary" style={styles.continueButton} onPress={enter}>
             <Text style={styles.continueButtonText}>
               {t("Enter staff mode", "Gal qaabka shaqaalaha")}
             </Text>
-          </TouchableOpacity>
+          </GlassPressable>
         ) : null}
 
-        <TouchableOpacity onPress={leave} style={styles.skipButton} activeOpacity={0.7}>
+        <GlassPressable onPress={leave} style={styles.skipButton}>
           <Text style={styles.skipButtonText}>
             {t("Browse as a customer", "U fiiri macmiil ahaan")}
           </Text>
-        </TouchableOpacity>
+        </GlassPressable>
       </ScrollView>
     </SafeAreaView>
   );
@@ -141,7 +142,7 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.warmWhite,
   },
   content: {
-    flexGrow: 1, paddingBottom: SPACING.xxl,
+    width: "100%", maxWidth: 620, alignSelf: "center", flexGrow: 1, paddingBottom: SPACING.xxl,
     paddingHorizontal: SPACING.xxl,
     paddingTop: SPACING.xxl,
     alignItems: "center",
@@ -231,7 +232,7 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.pill,
     paddingVertical: SPACING.md,
     paddingHorizontal: SPACING.xxl,
-    minWidth: 240,
+    width: "100%", maxWidth: 440, minHeight: 52, justifyContent: "center",
     alignItems: "center",
     shadowColor: COLORS.primary,
     shadowOffset: { width: 0, height: 4 },
@@ -240,12 +241,14 @@ const styles = StyleSheet.create({
     elevation: 4,
   },
   continueButtonText: {
-    color: COLORS.white,
+    textAlign: "center",
+    color: COLORS.black,
     fontSize: 16,
     fontFamily: FONTS.semibold,
     letterSpacing: 0.3,
   },
   skipButton: {
+    justifyContent: "center", alignItems: "center", borderRadius: RADIUS.pill,
     marginTop: SPACING.md,
     paddingVertical: SPACING.sm,
     paddingHorizontal: SPACING.md,
@@ -253,7 +256,7 @@ const styles = StyleSheet.create({
   skipButtonText: {
     fontSize: 14,
     fontFamily: FONTS.regular,
-    color: COLORS.textMuted,
-    textDecorationLine: "underline",
+    textAlign: "center",
+    color: COLORS.textSecondary,
   },
 });

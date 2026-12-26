@@ -9,6 +9,7 @@ import { COLORS, FONTS } from "@/lib/theme";
 import { useI18n } from "@/lib/i18n";
 import { apiConfigured } from "@/lib/marketApi";
 import { usePrefersReduceMotion } from "@/lib/useReduceMotion";
+import { GlassFace, GlassPressable } from "@/components/ui/Glass";
 import { MarketChoice, type Selection } from "./SearchMarkets";
 
 type Example = { image: number; name: [string, string] };
@@ -41,21 +42,22 @@ async function jpeg(uri: string): Promise<string> {
 
 function Frame() {
   const reduced = usePrefersReduceMotion();
+  const [height, setHeight] = useState(0);
   const scan = useRef(new Animated.Value(0)).current;
   useEffect(() => {
-    if (reduced) { scan.setValue(0); return; }
+    if (reduced || !height) { scan.setValue(0); return; }
     const sweep = Animated.loop(Animated.timing(scan, {
-      toValue: 1, duration: 2600, easing: Easing.inOut(Easing.quad), useNativeDriver: false,
+      toValue: 1, duration: 2300, easing: Easing.inOut(Easing.quad), useNativeDriver: true, isInteraction: false,
     }), { iterations: 3 });
     sweep.start();
     return () => sweep.stop();
-  }, [scan, reduced]);
+  }, [scan, reduced, height]);
   return (
-    <View pointerEvents="none" style={styles.frame}>
+    <View pointerEvents="none" style={styles.frame} onLayout={({ nativeEvent }) => setHeight(nativeEvent.layout.height)}>
       <View style={[styles.corner, styles.tl]} /><View style={[styles.corner, styles.tr]} />
       <View style={[styles.corner, styles.bl]} /><View style={[styles.corner, styles.br]} />
       <Animated.View style={[styles.sweep, {
-        top: scan.interpolate({ inputRange: [0, 1], outputRange: ["4%", "96%"] }),
+        transform: [{ translateY: scan.interpolate({ inputRange: [0, 1], outputRange: [height * 0.04, height * 0.96] }) }],
         opacity: scan.interpolate({ inputRange: [0, 0.16, 0.56, 0.8, 1], outputRange: [0, 1, 1, 0, 0] }),
       }]} />
     </View>
@@ -143,10 +145,10 @@ export function SearchCamera({ city, market, setMarket, onSearch, onKeyword, onD
               {l("Searching shares this photo with the selected markets’ search providers. Keep faces and personal details out of the frame.",
                  "Raadintu sawirkan ayay la wadaagaysaa adeegyada suuqyada aad dooratay. Ka saar wejiyada iyo xogta gaarka ah.")}
             </Text>
-            <TouchableOpacity accessibilityRole="button" style={[styles.action, styles.primary]} onPress={() => onSearch(data)}>
-              <ScanLine size={19} color={COLORS.white} />
-              <Text style={styles.white}>{l("Share photo & search", "La wadaag oo raadi")}</Text>
-            </TouchableOpacity>
+            <GlassPressable tone="primary" style={styles.action} onPress={() => onSearch(data)}>
+              <ScanLine size={19} color={COLORS.black} />
+              <Text style={styles.dark}>{l("Share photo & search", "La wadaag oo raadi")}</Text>
+            </GlassPressable>
           </>
         ) : (
           <>
@@ -155,17 +157,18 @@ export function SearchCamera({ city, market, setMarket, onSearch, onKeyword, onD
                 ? l("Demo only. Look for this example by name in the ChinaSuuq catalogue.", "Tijaabo keliya. Magaca tusaalahan ka raadi liiska ChinaSuuq.")
                 : l("Photo search is offline. Your photo stays on this device.", "Sawir ku raadintu way xiran tahay. Sawirku qalabkan ayuu ku ekaanayaa.")}
             </Text>
-            <TouchableOpacity accessibilityRole="button" style={[styles.action, styles.primary]} onPress={() => onKeyword(example?.name[0] ?? "")}>
-              <Text style={styles.white}>{l("Search the catalogue", "Ka raadi liiska")}</Text>
-            </TouchableOpacity>
-            <TouchableOpacity accessibilityRole="button" style={styles.action} onPress={() => onDraft(example ? l(...example.name) : l("I can provide a product photo separately.", "Sawirka badeecadda gooni ayaan u bixin karaa."))}>
+            <GlassPressable tone="primary" style={styles.action} onPress={() => onKeyword(example?.name[0] ?? "")}>
+              <Text style={styles.dark}>{l("Search the catalogue", "Ka raadi liiska")}</Text>
+            </GlassPressable>
+            <GlassPressable style={styles.action} onPress={() => onDraft(example ? l(...example.name) : l("I can provide a product photo separately.", "Sawirka badeecadda gooni ayaan u bixin karaa."))}>
               <Text style={styles.dark}>{l("Draft a request", "Qor codsi")}</Text>
-            </TouchableOpacity>
+            </GlassPressable>
           </>
         )}
-        <TouchableOpacity accessibilityRole="button" onPress={() => setReview(null)} style={styles.change}>
+        <GlassPressable tone="peach" onPress={() => setReview(null)} style={styles.change}>
+          <Images size={18} color={COLORS.primaryDark} />
           <Text style={styles.dark}>{l("Change photo", "Beddel sawirka")}</Text>
-        </TouchableOpacity>
+        </GlassPressable>
       </View>
     );
   }
@@ -179,19 +182,20 @@ export function SearchCamera({ city, market, setMarket, onSearch, onKeyword, onD
         <Image source={demo} contentFit="cover" style={StyleSheet.absoluteFill} />
         <Frame />
         <View style={styles.tryButton}>
+          <GlassFace radius={25} />
           <Text style={styles.tryText}>{l("Try this photo", "Tijaabi sawirkan")}</Text>
           <ArrowUpRight size={16} color="#E55B05" />
         </View>
       </TouchableOpacity>
       <View style={styles.pair}>
-        <TouchableOpacity accessibilityRole="button" style={[styles.action, styles.flex, styles.primary]} disabled={busy} onPress={() => choose("camera")}>
-          <Camera size={20} color={COLORS.white} />
-          <Text style={styles.white}>{l("Camera", "Kaamiro")}</Text>
-        </TouchableOpacity>
-        <TouchableOpacity accessibilityRole="button" style={[styles.action, styles.flex]} disabled={busy} onPress={() => choose("photos")}>
+        <GlassPressable tone="primary" style={[styles.action, styles.flex]} disabled={busy} onPress={() => choose("camera")}>
+          <Camera size={20} color={COLORS.black} />
+          <Text style={styles.dark}>{l("Camera", "Kaamiro")}</Text>
+        </GlassPressable>
+        <GlassPressable style={[styles.action, styles.flex]} disabled={busy} onPress={() => choose("photos")}>
           <Images size={20} color="#F76003" />
           <Text style={styles.dark}>{l("Photos", "Sawirro")}</Text>
-        </TouchableOpacity>
+        </GlassPressable>
       </View>
       {busy ? <ActivityIndicator style={styles.hint} color={COLORS.primary} /> : (
         <Text accessibilityLiveRegion="polite" style={[styles.small, styles.hint, !!message && styles.error]}>
@@ -204,16 +208,20 @@ export function SearchCamera({ city, market, setMarket, onSearch, onKeyword, onD
       </View>
       <View style={styles.examples}>
         {examples.map((item) => (
-          <TouchableOpacity
-            accessibilityRole="button" accessibilityLabel={l(...item.name)}
+          <GlassPressable
+            accessibilityLabel={l(...item.name)}
             key={item.name[0]} disabled={busy} style={styles.example} onPress={() => choose(item)}
           >
-            <Image style={StyleSheet.absoluteFill} contentFit="cover" source={item.image} />
-            <View style={styles.sampleIcon}><ScanLine size={14} color="#773D13" /></View>
-          </TouchableOpacity>
+            <Image style={styles.exampleImage} contentFit="cover" source={item.image} />
+            <View style={styles.sampleIcon}>
+              <GlassFace radius={9} />
+              <ScanLine size={14} color={COLORS.primaryDark} />
+            </View>
+          </GlassPressable>
         ))}
       </View>
       <View style={styles.privacy}>
+        <GlassFace radius={18} />
         <View style={styles.note}>
           <LockKeyhole size={14} color="#E96107" />
           <Text style={styles.small}>{apiConfigured
@@ -233,8 +241,8 @@ export function SearchCamera({ city, market, setMarket, onSearch, onKeyword, onD
 
 const styles = StyleSheet.create({
   stage: {
-    width: "100%", aspectRatio: 1.31, backgroundColor: "#FFE7CF", borderRadius: 23, overflow: "hidden",
-    alignItems: "center", justifyContent: "flex-end", paddingBottom: "4%",
+    width: "100%", aspectRatio: 1.31, backgroundColor: "#FFE7CF", borderRadius: 27, overflow: "hidden",
+    alignItems: "center", justifyContent: "flex-end", paddingBottom: "3%",
   },
   frame: { position: "absolute", left: "20%", right: "20%", top: "7%", bottom: "17%" },
   corner: { position: "absolute", width: 24, height: 24, borderColor: "#FF710F" },
@@ -242,29 +250,31 @@ const styles = StyleSheet.create({
   tr: { right: 0, top: 0, borderTopRightRadius: 12, borderTopWidth: 3, borderRightWidth: 3 },
   bl: { left: 0, bottom: 0, borderBottomLeftRadius: 12, borderBottomWidth: 3, borderLeftWidth: 3 },
   br: { right: 0, bottom: 0, borderBottomRightRadius: 12, borderBottomWidth: 3, borderRightWidth: 3 },
-  sweep: { position: "absolute", left: "1%", right: "1%", height: 2, backgroundColor: "#FFF2DA", shadowColor: "#FF7B06", shadowRadius: 6, shadowOpacity: 0.94, shadowOffset: { width: 0, height: 0 } },
-  tryButton: { flexDirection: "row", alignItems: "center", gap: 7, backgroundColor: COLORS.white, paddingHorizontal: 15, minHeight: 37, borderRadius: 25, shadowColor: "#6D2603", shadowOffset: { width: 0, height: 3 }, shadowRadius: 6, shadowOpacity: 0.15, elevation: 3 },
+  sweep: { position: "absolute", top: 0, left: "1%", right: "1%", height: 2, backgroundColor: "#FFF2DA", shadowColor: "#FF7B06", shadowRadius: 6, shadowOpacity: 0.94, shadowOffset: { width: 0, height: 0 } },
+  tryButton: { flexDirection: "row", alignItems: "center", gap: 7, backgroundColor: "#FFFFFFDC", paddingHorizontal: 15, minHeight: 40, borderRadius: 25, shadowColor: "#6D2603", shadowOffset: { width: 0, height: 3 }, shadowRadius: 6, shadowOpacity: 0.15, elevation: 3 },
   tryText: { fontSize: 13, color: "#221D18", fontFamily: FONTS.bold },
-  pair: { flexDirection: "row", gap: 9, marginTop: 17 },
+  pair: { flexDirection: "row", gap: 9, marginTop: 13 },
   flex: { flex: 1 },
-  action: { flexDirection: "row", justifyContent: "center", alignItems: "center", gap: 9, minHeight: 54, borderWidth: 1, borderColor: "#ECD7C4", borderRadius: 31, backgroundColor: COLORS.white },
-  primary: { backgroundColor: "#FF6806", borderColor: "#FF6806", shadowColor: "#FF5800", shadowOpacity: 0.17, shadowOffset: { width: 0, height: 5 }, shadowRadius: 9 },
-  white: { fontSize: 15, color: COLORS.white, fontFamily: FONTS.bold },
-  dark: { fontSize: 15, color: "#251F19", fontFamily: FONTS.bold },
-  hint: { marginTop: 12 },
+  action: {
+    flexDirection: "row", justifyContent: "center", alignItems: "center", gap: 9, minHeight: 54,
+    paddingVertical: 10, paddingHorizontal: 12, borderRadius: 27,
+  },
+  dark: { flexShrink: 1, textAlign: "center", fontSize: 15, color: COLORS.black, fontFamily: FONTS.bold },
+  hint: { marginTop: 9 },
   error: { color: "#A83412" },
-  exampleTitle: { flexDirection: "row", alignItems: "center", gap: 12, marginTop: 25, marginBottom: 14 },
+  exampleTitle: { flexDirection: "row", alignItems: "center", gap: 12, marginTop: 19, marginBottom: 12 },
   title: { color: "#201B15", fontFamily: FONTS.bold, fontSize: 17, letterSpacing: -0.55 },
   rule: { flex: 1, height: 1, backgroundColor: "#F0E0D1" },
   examples: { flexDirection: "row", gap: 9 },
-  example: { flex: 1, aspectRatio: 1, borderRadius: 16, backgroundColor: "#F8F2EB", overflow: "hidden" },
-  sampleIcon: { position: "absolute", right: 5, bottom: 5, borderRadius: 7, backgroundColor: "#FFFFFFED", padding: 4 },
-  privacy: { marginTop: 25, borderTopWidth: 1, borderTopColor: "#F1E7DF", paddingTop: 17, gap: 5 },
-  note: { flexDirection: "row", alignItems: "center", gap: 6, justifyContent: "center" },
+  example: { flex: 1, aspectRatio: 1, borderRadius: 19, padding: 3 },
+  exampleImage: { width: "100%", height: "100%", borderRadius: 16, backgroundColor: COLORS.gray100 },
+  sampleIcon: { position: "absolute", right: 6, bottom: 6, borderRadius: 9, backgroundColor: "#FFFFFFE6", padding: 5 },
+  privacy: { marginTop: 18, borderWidth: 1, borderColor: COLORS.border, backgroundColor: COLORS.primaryBg, padding: 14, borderRadius: 18, gap: 8 },
+  note: { flexDirection: "row", alignItems: "center", gap: 8 },
   small: { flexShrink: 1, textAlign: "center", fontSize: 12, lineHeight: 19, color: "#6F6156", fontFamily: FONTS.regular },
   review: { gap: 14 },
   preview: { width: "100%", aspectRatio: 1.25, borderRadius: 23, overflow: "hidden", backgroundColor: "#FFEDDC" },
   reviewTitle: { textAlign: "center", fontFamily: FONTS.bold, fontSize: 21, color: COLORS.black, letterSpacing: -0.6 },
   info: { textAlign: "center", color: "#62574E", fontSize: 13, fontFamily: FONTS.medium, lineHeight: 20 },
-  change: { alignItems: "center", justifyContent: "center", minHeight: 44 },
+  change: { alignItems: "center", justifyContent: "center", minHeight: 48, borderRadius: 24, paddingHorizontal: 20, alignSelf: "center", gap: 7, flexDirection: "row" },
 });

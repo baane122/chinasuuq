@@ -1,5 +1,6 @@
+import { GlassPressable } from "@/components/ui/Glass";
 import React from "react";
-import { View, Text, TouchableOpacity, StyleSheet } from "react-native";
+import { View, Text, StyleSheet } from "react-native";
 import { useRouter } from "expo-router";
 import { AlertTriangle } from "lucide-react-native";
 import { COLORS, SPACING, RADIUS, FONTS } from "@/lib/theme";
@@ -49,14 +50,13 @@ export function ScreenErrorBoundary({
       <Text style={styles.message} numberOfLines={4}>
         {error?.message || tt("Something went wrong.", "Wax baa qaldan.")}
       </Text>
-      <TouchableOpacity
+      <GlassPressable tone="primary"
         style={styles.button}
         onPress={goHome}
-        activeOpacity={0.85}
         accessibilityRole="button"
       >
         <Text style={styles.buttonText}>{tt("Go to home", "U gudbo Bogga Hore")}</Text>
-      </TouchableOpacity>
+      </GlassPressable>
     </View>
   );
 }
@@ -101,5 +101,5 @@ const styles = StyleSheet.create({
     minHeight: 48,
     justifyContent: "center",
   },
-  buttonText: { color: COLORS.white, fontSize: 16, fontFamily: FONTS.bold },
+  buttonText: { color: COLORS.black, fontSize: 16, fontFamily: FONTS.bold },
 });

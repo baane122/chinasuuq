@@ -16,6 +16,7 @@ const errors = new Set();
 const links = [];
 const required = new Map();
 const registered = new Set();
+const hiddenTabs = new Set();
 const plain = route => route.replace(/\/\([^/]+\)/g, "");
 const trimIndex = route => route.replace(/\/index$/, "").replace(/\/$/, "") || "/";
 const dynamic = /^\[([^/]+)\]$/;
@@ -108,7 +109,15 @@ for (const file of files) {
           else {
             if (registered.has(target)) errors.add(position(node) + " duplicate registration " + name);
             registered.add(target);
-            if (tag === "Tabs.Screen") edges.add(target);
+            if (tag === "Tabs.Screen") {
+              const options = unwrap(attr("options"));
+              // Expo Router 58 redirects hidden routes back to the first tab.
+              // A hidden tab bar button alone still permits in-app navigation.
+              const disabled = unwrap(property(options, "href"))?.kind === ts.SyntaxKind.NullKeyword ||
+                unwrap(property(options, "hidden"))?.kind === ts.SyntaxKind.TrueKeyword;
+              if (disabled) hiddenTabs.add(target);
+              else edges.add(target);
+            }
           }
         }
       }
@@ -137,6 +146,7 @@ for (const { file, href, keys, source } of links) {
     errors.add(source + " missing screen " + href);
     continue;
   }
+  if (hiddenTabs.has(target)) errors.add(source + " navigates to hidden tab " + href);
   graph.get(file).add(target);
   const routeKeys = Array.from(target.matchAll(/\[([^/]+)\]/g), match => match[1]);
   for (const key of [...routeKeys, ...(required.get(target) ?? [])]) {

@@ -1,3 +1,4 @@
+import { GlassPressable, GlassFace } from "@/components/ui/Glass";
 import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import {
   View,
@@ -10,12 +11,13 @@ import {
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from "react-native";
+import { FadeIn } from "@/components/animations/FadeIn";
+import { TopPicks } from "@/components/home/SavedPicks";
 import { PopularPicks } from "@/components/home/PopularPicks";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Bell, Globe, Camera, Search as SearchIcon } from "lucide-react-native";
+import { Bell, Globe, Camera, CloudOff, FolderSearch, ShoppingBag, Search as SearchIcon } from "lucide-react-native";
 import { useRouter } from "expo-router";
 import * as Haptics from "expo-haptics";
-import { LinearGradient } from "expo-linear-gradient";
 import { OrangeCampaigns } from "@/components/home/OrangeCampaigns";
 import { COLORS, SPACING, RADIUS, FONTS } from "@/lib/theme";
 import { useAuthStore } from "@/store/auth";
@@ -31,19 +33,17 @@ import { WhatsAppCard } from "@/components/home/WhatsAppCard";
 import { TrendingRow, TrendingRowSkeleton } from "@/components/home/TrendingRow";
 import { ProductCardSkeleton } from "@/components/ui/SkeletonLoader";
 import { ErrorBoundary } from "@/components/ui/ErrorBoundary";
-import { FloatingCartButton } from "@/components/cart/FloatingCartButton";
-import { EmptyState } from "@/components/EmptyState";
+import { SHOP_WIDTH, TabWash } from "@/components/home/TabCanvas";
+import { useDockInset } from "@/components/ui/dockMetrics";
 import { getProducts, isBackendOnline } from "@/db";
 import { getTrendingFeed, type TrendingItem, type TrendingStatus } from "@/api/trending";
-import { MarketLogo, markets, names } from "@/components/home/SearchMarkets";
+import { MarketStrip } from "@/components/home/MarketStrip";
 import type { Product } from "@/types";
 
-/** Two ProductCards per virtualised row — the same chunked-row pattern the
- *  search screen proved out, so a 200-product catalog mounts ~visible rows,
- *  not 200 cells, inside one FlatList that keeps pull-to-refresh. */
-function chunkRows(products: Product[]): Product[][] {
+/** Keep one vertical list and preserve product order as a tablet rotates. */
+function chunkRows(products: Product[], columns: number): Product[][] {
   const rows: Product[][] = [];
-  for (let i = 0; i < products.length; i += 2) rows.push(products.slice(i, i + 2));
+  for (let i = 0; i < products.length; i += columns) rows.push(products.slice(i, i + columns));
   return rows;
 }
 
@@ -60,7 +60,12 @@ export default function HomeTab() {
     initFromProfile(staffRole);
   }, [user?.role, initFromProfile]);
   const { t, locale, setLocale } = useI18n();
-  const { height: viewportHeight, width: viewportWidth } = useWindowDimensions();
+  const { height: viewportHeight, width, fontScale } = useWindowDimensions();
+  const dockInset = useDockInset();
+  const viewportWidth = Math.min(SHOP_WIDTH, width - insets.left - insets.right);
+  const wide = viewportWidth >= 700 && fontScale <= 1.2;
+  const compact = viewportHeight <= 620;
+  const columns = fontScale > 1.25 ? 2 : viewportWidth >= 820 ? 4 : viewportWidth >= 610 ? 3 : 2;
   const [campaignVisible, setCampaignVisible] = useState(true);
   // Chip selection is a REAL category id now (uuid from `categories`, or
   // `text:<key>` for the fallback vocabulary), no longer one of ten hardcoded
@@ -153,7 +158,7 @@ export default function HomeTab() {
   const onHomeScroll = useCallback(
     (e: NativeSyntheticEvent<NativeScrollEvent>) => {
       const offset = e.nativeEvent.contentOffset.y;
-      const inView = offset < insets.top + 125 + Math.min((viewportWidth - 32) / 1.98, 310);
+      const inView = offset < insets.top + (wide ? 86 : 125) + Math.min((viewportWidth - 32) / 1.98, 310);
       if (campaignVisible !== inView) setCampaignVisible(inView);
       if (Math.abs(offset) > 4) hasScrolledRef.current = true;
       if (trendingOnScreen) return;
@@ -163,7 +168,7 @@ export default function HomeTab() {
       const overlap = Math.min(top + height, y + viewportHeight) - Math.max(top, y);
       if (overlap > Math.min(height * 0.5, 120)) setTrendingOnScreen(true);
     },
-    [trendingOnScreen, viewportHeight, viewportWidth, insets.top, campaignVisible],
+    [trendingOnScreen, viewportHeight, viewportWidth, insets.top, campaignVisible, wide],
   );
 
   /**
@@ -184,7 +189,9 @@ export default function HomeTab() {
 
   // Real categories: table rows with honest counts; falls back to the texts
   // the cached catalog actually carries if the table read has nothing.
-  const browse = useBrowseCategories(products, false);
+  // With no catalog, the category rail can still open bundled sourcing ideas.
+  const useSourcingIdeas = !loading && products.length === 0;
+  const browse = useBrowseCategories(products, useSourcingIdeas);
 
   // Memoized: the 200-item filter+sort must not re-run on every render
   // (refresh spinners, notif polling, trending state…) — only when the
@@ -197,15 +204,15 @@ export default function HomeTab() {
     [products, browse.categories, selectedCategory],
   );
 
-  // Virtualised payload: rows of two cards, computed once per input change.
-  const gridRows = useMemo(() => chunkRows(catalogBySales), [catalogBySales]);
+  // The virtualized list recuts rows only when the catalog or column count changes.
+  const gridRows = useMemo(() => chunkRows(catalogBySales, columns), [catalogBySales, columns]);
 
   const selectedBrowseCat =
     selectedCategory !== "all" ? (browse.categories.find((c) => c.id === selectedCategory) ?? null) : null;
 
   // Nothing to show and nothing honest to say → the section disappears rather
   // than leaving a broken spinner or an empty card.
-  const showTrendingSection = trendingLoading || trendingItems.length > 0 || trendingStatus === "empty";
+  const showTrendingSection = trendingLoading || trendingItems.length > 0;
 
   /**
    * What the shelf actually IS, in the customer's language. Calling a staff-picked
@@ -280,32 +287,31 @@ export default function HomeTab() {
     if (error || catalogUnreachable) {
       return (
         <View style={styles.sectionFallback}>
-          <Text style={styles.fallbackEmoji}>⚠️</Text>
+          <CloudOff color={COLORS.primaryDark} size={34} style={styles.fallbackIcon} />
           <Text style={styles.fallbackTitle}>
             {locale === "en" ? "Couldn't load the catalog" : "Kataloogga lama soo dejin karin"}
           </Text>
           <Text style={styles.fallbackSubtitle}>
             {locale === "en"
-              ? "The store didn't answer — what you see below is saved data. Pull down or tap retry."
-              : "Dukanka kama uusan jawaabin — waxa aad aragto hoose waa xog la keydiyay. Hoos u jiid ama riig isku day mar kale."}
+              ? "Check your connection or browse the saved sourcing ideas above."
+              : "Hubi internetkaaga ama eeg fikradaha alaabta ee kor ku kaydsan."}
           </Text>
-          <TouchableOpacity
+          <GlassPressable tone="primary"
             style={styles.retryButton}
-            activeOpacity={0.8}
             onPress={() => {
               Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
               loadProducts(true);
             }}
           >
             <Text style={styles.retryButtonText}>{locale === "en" ? "Try again" : "Isku day mar kale"}</Text>
-          </TouchableOpacity>
+          </GlassPressable>
         </View>
       );
     }
     if (selectedBrowseCat && catalogBySales.length === 0) {
       return (
         <View style={styles.sectionFallback}>
-          <Text style={styles.fallbackEmoji}>🗂️</Text>
+          <FolderSearch color={COLORS.primaryDark} size={34} style={styles.fallbackIcon} />
           <Text style={styles.fallbackTitle}>
             {locale === "en"
               ? `Nothing in ${categoryLabel(selectedBrowseCat, locale)} yet`
@@ -313,12 +319,11 @@ export default function HomeTab() {
           </Text>
           <Text style={styles.fallbackSubtitle}>
             {locale === "en"
-              ? "This shelf is empty (its chip shows 0). Browse everything else instead."
-              : "Safka waxba kuma jiro (chip-kiisu 0 ayuu muujinayaa). Eeg dhammaan alaabta."}
+              ? "Try another category or browse all products."
+              : "Dooro qayb kale ama eeg alaabta oo dhan."}
           </Text>
-          <TouchableOpacity
+          <GlassPressable tone="primary"
             style={styles.retryButton}
-            activeOpacity={0.8}
             onPress={() => {
               void Haptics.selectionAsync();
               setSelectedCategory("all");
@@ -327,34 +332,30 @@ export default function HomeTab() {
             <Text style={styles.retryButtonText}>
               {locale === "en" ? "Browse all products" : "Eeg alaabta oo dhan"}
             </Text>
-          </TouchableOpacity>
+          </GlassPressable>
         </View>
       );
     }
     return (
       <View style={styles.sectionFallback}>
-        <Text style={styles.fallbackEmoji}>🛍️</Text>
+        <ShoppingBag color={COLORS.primaryDark} size={34} style={styles.fallbackIcon} />
         <Text style={styles.fallbackTitle}>
-          {locale === "en" ? "No products yet" : "Weli alaab lama helin"}
+          {locale === "en" ? "Looking for something else?" : "Ma raadinaysaa alaab kale?"}
         </Text>
         <Text style={styles.fallbackSubtitle}>
           {locale === "en"
-            ? "New products will appear here once the catalog is loaded."
-            : "Alaabta cusub ayaa halkan ka muuqan doonta marka katalooggu shubo."}
+            ? "Paste a product link or search by photo to request a quote."
+            : "Geli isku xirka badeecadda ama ku raadi sawir si aad u codsato qiime."}
         </Text>
-        <TouchableOpacity
+        <GlassPressable tone="primary"
           style={styles.retryButton}
-          activeOpacity={0.8}
-          onPress={() => {
-            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-            loadProducts(true);
-          }}
+          onPress={() => router.push("/search")}
         >
-          <Text style={styles.retryButtonText}>{locale === "en" ? "Try again" : "Isku day mar kale"}</Text>
-        </TouchableOpacity>
+          <Text style={styles.retryButtonText}>{locale === "en" ? "Search" : "Raadi"}</Text>
+        </GlassPressable>
       </View>
     );
-  }, [loading, error, catalogUnreachable, selectedBrowseCat, catalogBySales.length, locale, loadProducts]);
+  }, [loading, error, catalogUnreachable, selectedBrowseCat, catalogBySales.length, locale, loadProducts, router]);
 
   const renderHeader = useCallback(
     () => (
@@ -362,102 +363,94 @@ export default function HomeTab() {
         {/* Staff Entry Banner */}
         <StaffEntryBanner />
 
-        <LinearGradient colors={["#FFF0DE", "#FFFBF7", "#FFFFFF"]} style={styles.masthead}>
-          <View style={styles.header}>
-            <Text style={styles.wordmark} numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.25}>
-              China<Text style={styles.orange}>Suuq</Text>
-            </Text>
-            <TouchableOpacity
-              style={styles.language}
-              accessibilityRole="button"
-              accessibilityLabel={locale === "en" ? "Soomaali" : "English"}
-              onPress={() => void setLocale(locale === "en" ? "so" : "en")}
-            >
-              <Globe size={16} color={COLORS.black} />
-              <Text style={styles.langCode}>{locale.toUpperCase()}</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={styles.notifButton}
-              accessibilityRole="button"
-              accessibilityLabel={locale === "en" ? "Notifications" : "Ogeysiisyada"}
-              onPress={() => {
-                void Haptics.selectionAsync();
-                router.push("/notifications");
-              }}
-            >
-              <Bell size={20} color={COLORS.black} />
-              {notifCount > 0 && (
-                <View style={styles.notifBadge}>
-                  <Text style={styles.notifBadgeText}>{notifCount > 99 ? "99+" : notifCount}</Text>
-                </View>
-              )}
-            </TouchableOpacity>
-          </View>
-          <View style={styles.searchBar}>
-            <TouchableOpacity
-              style={styles.searchInput}
-              accessibilityRole="button"
-              onPress={() => router.push("/search")}
-            >
-              <SearchIcon size={18} color={COLORS.gray500} />
-              <Text numberOfLines={1} style={styles.searchPlaceholder}>
-                {locale === "en" ? "Search or paste a link" : "Raadi ama geli link"}
+        <View style={[styles.masthead, compact && styles.shortMasthead]}>
+          <View style={[styles.toolbar, wide && styles.toolbarWide]}>
+            <View style={[styles.header, wide && styles.headerWide]}>
+              <Text style={styles.wordmark} numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.25}>
+                China<Text style={styles.orange}>Suuq</Text>
               </Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={styles.searchAction}
-              accessibilityRole="button"
-              accessibilityLabel={locale === "en" ? "Find by photo" : "Sawir ku raadi"}
-              onPress={() => router.push({ pathname: "/search", params: { photo: "1" } })}
-            >
-              <Camera size={19} color="white" />
-            </TouchableOpacity>
-          </View>
-          <OrangeCampaigns so={locale === "so"} city={user?.city} visible={campaignVisible} />
-        </LinearGradient>
-        <View style={styles.marketRow}>
-          {markets.map((market) => (
-            <TouchableOpacity
-              key={market}
-              style={styles.marketCard}
-              activeOpacity={0.75}
-              accessibilityRole="button"
-              accessibilityLabel={names[market]}
-              onPress={() => {
-                void Haptics.selectionAsync();
-                router.push({ pathname: "/search", params: { marketplace: market } });
-              }}
-            >
-              <MarketLogo market={market} size={37} />
-              <Text
-                style={[styles.marketName, viewportWidth < 356 && styles.compactMarketName]}
-                numberOfLines={1}
-                adjustsFontSizeToFit
-                minimumFontScale={0.78}
+              <GlassPressable
+                style={styles.language}
+                accessibilityRole="button"
+                accessibilityLabel={locale === "en" ? "Soomaali" : "English"}
+                onPress={() => void setLocale(locale === "en" ? "so" : "en")}
               >
-                {names[market]}
-              </Text>
-            </TouchableOpacity>
-          ))}
+                <Globe size={16} color={COLORS.black} />
+                <Text style={styles.langCode}>{locale.toUpperCase()}</Text>
+              </GlassPressable>
+              <GlassPressable
+                style={styles.notifButton}
+                accessibilityRole="button"
+                accessibilityLabel={locale === "en" ? "Notifications" : "Ogeysiisyada"}
+                onPress={() => {
+                  void Haptics.selectionAsync();
+                  router.push("/notifications");
+                }}
+              >
+                <Bell size={20} color={COLORS.black} />
+                {notifCount > 0 && (
+                  <View style={styles.notifBadge}>
+                    <Text style={styles.notifBadgeText}>{notifCount > 99 ? "99+" : notifCount}</Text>
+                  </View>
+                )}
+              </GlassPressable>
+            </View>
+            <View style={[styles.searchBar, wide && styles.searchWide, compact && styles.searchCompact]}>
+              <GlassFace radius={19} />
+              <TouchableOpacity
+                style={[styles.searchInput, compact && styles.inputCompact]}
+                accessibilityRole="button"
+                onPress={() => router.push("/search")}
+              >
+                <SearchIcon size={18} color={COLORS.gray500} />
+                <Text numberOfLines={1} style={styles.searchPlaceholder}>
+                  {locale === "en" ? "Search or paste a link" : "Raadi ama geli link"}
+                </Text>
+              </TouchableOpacity>
+              <GlassPressable tone="primary"
+                style={styles.searchAction}
+                accessibilityRole="button"
+                accessibilityLabel={locale === "en" ? "Find by photo" : "Sawir ku raadi"}
+                onPress={() => router.push({ pathname: "/search", params: { photo: "1" } })}
+              >
+                <Camera size={21} color={COLORS.black} />
+              </GlassPressable>
+            </View>
+          </View>
+          <FadeIn fromY={8} duration={320}>
+            <OrangeCampaigns pageWidth={viewportWidth} so={locale === "so"} city={user?.city} visible={campaignVisible} />
+          </FadeIn>
+        </View>
+        <View style={[styles.marketRow, compact && styles.marketRowCompact]}>
+          <MarketStrip
+            inline={wide}
+            onSelect={(market) => router.push({ pathname: "/search", params: { marketplace: market } })}
+          />
         </View>
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
             <Text style={styles.sectionTitle}>
               {locale === "en" ? "Shop by category" : "Qaybaha alaabta"}
             </Text>
-            <TouchableOpacity onPress={() => router.push("/(tabs)/markets")} accessibilityRole="button">
+            <TouchableOpacity hitSlop={11} onPress={() => router.push("/(tabs)/markets")} accessibilityRole="button">
               <Text style={styles.seeAll}>{locale === "en" ? "All markets" : "Suuqyada"}</Text>
             </TouchableOpacity>
           </View>
           <CategoryChips
             categories={browse.categories}
             selected={selectedCategory}
-            onSelect={setSelectedCategory}
+            onSelect={(id) => {
+              if (useSourcingIdeas) {
+                router.push(id === "all" ? "/(tabs)/categories" : { pathname: "/search", params: { category: id } });
+              } else {
+                setSelectedCategory(id);
+              }
+            }}
             totalCount={products.length}
           />
         </View>
 
-        {selectedCategory === "all" && <PopularPicks products={products} />}
+        {useSourcingIdeas ? <TopPicks /> : selectedCategory === "all" && <PopularPicks products={products} columns={columns} />}
 
         {/* ── Trending this week — real photos, one-tap add ── */}
         {showTrendingSection && (
@@ -472,35 +465,25 @@ export default function HomeTab() {
                   <Text style={styles.sectionCaption}>{trendingHeading.caption}</Text>
                 )}
               </View>
-              <TouchableOpacity onPress={() => router.push("/search")}>
+              <TouchableOpacity accessibilityRole="button" hitSlop={11} onPress={() => router.push("/search")}>
                 <Text style={styles.seeAll}>{t("home.seeAll")}</Text>
               </TouchableOpacity>
             </View>
 
             {trendingLoading ? (
               <TrendingRowSkeleton />
-            ) : trendingItems.length > 0 ? (
+            ) : (
               <TrendingRow
                 items={trendingItems}
                 active={trendingOnScreen}
                 stale={trendingStatus === "cache"}
-              />
-            ) : (
-              <EmptyState
-                compact
-                title={locale === "en" ? "Nothing is trending yet" : "Wali ma jiro alaab Trending ah"}
-                subtitle={
-                  locale === "en"
-                    ? "Once customers start looking at products, the most-wanted items this week appear here."
-                    : "Marka macmiilku bilaabo in uu alaab eego, alaabta ugu caansan toddobaadkan ayaa halkan ka muuqan doonta."
-                }
               />
             )}
           </View>
         )}
 
         {/* ── Product Grid header (the grid itself is the list body) ── */}
-        <View style={{ marginBottom: 4 }}>
+        {!useSourcingIdeas && <View style={{ marginBottom: 4 }}>
           <View style={styles.sectionHeader}>
             {/* "Trending" belongs to the event-ranked row above; this grid is
                 the catalog itself, ordered by the sales the marketplace shows. */}
@@ -512,18 +495,22 @@ export default function HomeTab() {
                 </Text>
               </View>
             </View>
-            <TouchableOpacity onPress={() => router.push("/search")}>
+            <TouchableOpacity accessibilityRole="button" hitSlop={11} onPress={() => router.push("/search")}>
               <Text style={styles.seeAll}>{t("home.seeAll")}</Text>
             </TouchableOpacity>
           </View>
-        </View>
+        </View>}
       </View>
     ),
     [
+      useSourcingIdeas,
       locale,
       setLocale,
       campaignVisible,
       viewportWidth,
+      compact,
+      wide,
+      columns,
       user?.city,
       notifCount,
       router,
@@ -544,27 +531,26 @@ export default function HomeTab() {
 
   const renderItem = useCallback(
     ({ item }: { item: Product[] }) => (
-      <View style={styles.gridRow}>
+      <View style={[styles.gridRow, { columnGap: columns === 2 ? "3%" : "2%" }]}>
         {item.map((product) => (
           <ProductCard
             key={product.id}
             product={product}
+            columns={columns}
             onPress={() => router.push(`/product/${product.id}`)}
           />
         ))}
-        {/* Keeps an odd trailing card left-aligned exactly where the second
-            column would have started. */}
-        {item.length === 1 ? <View style={styles.gridOddSpacer} /> : null}
       </View>
     ),
-    [router],
+    [router, columns],
   );
 
   const keyExtractor = useCallback((row: Product[]) => row[0]?.id ?? "row", []);
 
   return (
     <ErrorBoundary>
-      <View style={{ flex: 1 }}>
+      <View style={{ flex: 1, backgroundColor: COLORS.white, paddingLeft: insets.left, paddingRight: insets.right }}>
+        <TabWash white />
         {/*
          * ONE FlatList: every long list is virtualised (a 200-item catalog
          * mounts visible rows only) while pull-to-refresh, the trending
@@ -575,7 +561,7 @@ export default function HomeTab() {
           style={styles.container}
           contentContainerStyle={{
             paddingTop: insets.top,
-            paddingBottom: 100,
+            paddingBottom: dockInset + 16,
           }}
           showsVerticalScrollIndicator={false}
           data={gridRows}
@@ -604,7 +590,6 @@ export default function HomeTab() {
           }
         />
 
-        <FloatingCartButton />
       </View>
     </ErrorBoundary>
   );
@@ -612,14 +597,22 @@ export default function HomeTab() {
 
 // ─── Styles ──────────────────────────────────────────
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: COLORS.white },
+  container: { flex: 1, width: "100%", maxWidth: SHOP_WIDTH, alignSelf: "center" },
   masthead: { paddingTop: 10 },
-  header: { flexDirection: "row", alignItems: "center", paddingHorizontal: 16, gap: 8, marginBottom: 9 },
+  shortMasthead: { paddingTop: 6 },
+  toolbar: { marginHorizontal: SPACING.lg },
+  toolbarWide: { flexDirection: "row", alignItems: "center", gap: 16, paddingTop: 6, paddingBottom: 18 },
+  headerWide: { marginBottom: 0, width: 276 },
+  searchWide: { flex: 1, marginBottom: 0 },
+  searchCompact: { marginBottom: 10 },
+  inputCompact: { minHeight: 48 },
+  header: { flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 9 },
   wordmark: { flex: 1, fontFamily: FONTS.bold, fontSize: 28, letterSpacing: -1.7, color: COLORS.black },
   orange: { color: COLORS.primary },
   language: {
-    height: 40,
-    minWidth: 54,
+    height: 44,
+    borderRadius: 22,
+    minWidth: 64,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
@@ -627,9 +620,9 @@ const styles = StyleSheet.create({
   },
   langCode: { fontFamily: FONTS.bold, fontSize: 12, color: COLORS.black },
   notifButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: COLORS.white,
@@ -638,11 +631,12 @@ const styles = StyleSheet.create({
   },
   notifBadge: {
     position: "absolute",
-    top: 8,
-    right: 8,
-    width: 16,
-    height: 16,
-    borderRadius: 8,
+    top: -2,
+    right: -3,
+    minWidth: 19,
+    paddingHorizontal: 4,
+    height: 19,
+    borderRadius: 10,
     backgroundColor: COLORS.primary,
     alignItems: "center",
     justifyContent: "center",
@@ -650,15 +644,19 @@ const styles = StyleSheet.create({
   notifBadgeText: {
     fontSize: 9,
     fontFamily: FONTS.bold,
-    color: COLORS.white,
+    color: COLORS.black,
   },
   // Search
   searchBar: {
     flexDirection: "row",
     alignItems: "center",
-    marginHorizontal: 16,
-    marginBottom: 14,
-    borderRadius: 18,
+    marginBottom: 16,
+    borderRadius: 20,
+    shadowColor: "#B55B1D",
+    shadowOpacity: 0.09,
+    shadowRadius: 11,
+    shadowOffset: { width: 0, height: 5 },
+    elevation: 2,
     backgroundColor: COLORS.white,
     paddingRight: 5,
     borderWidth: 1,
@@ -666,7 +664,7 @@ const styles = StyleSheet.create({
   },
   searchInput: {
     flex: 1,
-    minHeight: 48,
+    minHeight: 52,
     flexDirection: "row",
     gap: 9,
     paddingHorizontal: 13,
@@ -674,9 +672,9 @@ const styles = StyleSheet.create({
   },
   searchPlaceholder: { flexShrink: 1, fontFamily: FONTS.regular, fontSize: 14, color: COLORS.textSecondary },
   searchAction: {
-    height: 38,
-    width: 38,
-    borderRadius: 13,
+    height: 44,
+    width: 44,
+    borderRadius: 16,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: COLORS.primary,
@@ -693,6 +691,8 @@ const styles = StyleSheet.create({
     marginBottom: SPACING.md,
   },
   gridHeaderLeft: {
+    flex: 1,
+    marginRight: 8,
     flexDirection: "row",
     alignItems: "center",
     gap: SPACING.sm,
@@ -732,31 +732,9 @@ const styles = StyleSheet.create({
     color: COLORS.primaryDark,
   },
   // Marketplace shortcuts — real icons
-  marketRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingVertical: 16,
-    marginHorizontal: 11,
-    borderBottomColor: COLORS.border,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    marginBottom: 18,
-  },
-  marketCard: { flex: 1, alignItems: "center", gap: 7 },
-  compactMarketName: { fontSize: 9.5, letterSpacing: -0.4 },
-  marketName: {
-    fontSize: 11,
-    maxWidth: "96%",
-    fontFamily: FONTS.semibold,
-    color: COLORS.black,
-    letterSpacing: -0.35,
-  },
-  // Product grid rows (virtualised: two ProductCards per row)
-  gridRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    paddingHorizontal: SPACING.lg,
-  },
-  gridOddSpacer: { width: "48.5%" },
+  marketRow: { marginTop: 14, marginBottom: 22 },
+  marketRowCompact: { marginTop: 10, marginBottom: 14 },
+  gridRow: { flexDirection: "row", paddingHorizontal: SPACING.lg },
   skeletonRow: {
     flexDirection: "row",
     justifyContent: "space-between",
@@ -775,7 +753,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: COLORS.border,
   },
-  fallbackEmoji: { fontSize: 48, marginBottom: SPACING.md },
+  fallbackIcon: { marginBottom: SPACING.md },
   fallbackTitle: {
     fontSize: 16,
     fontFamily: FONTS.semibold,
@@ -799,6 +777,6 @@ const styles = StyleSheet.create({
   retryButtonText: {
     fontSize: 14,
     fontFamily: FONTS.semibold,
-    color: COLORS.white,
+    color: COLORS.black,
   },
 });

@@ -1,3 +1,4 @@
+import { GlassPressable } from "@/components/ui/Glass";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Modal,
@@ -7,15 +8,16 @@ import {
   PanResponder,
   Animated,
   TouchableOpacity,
-  Dimensions,
+  useWindowDimensions,
   Easing,
-  AccessibilityInfo,
 } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { useI18n } from "@/lib/i18n";
+import { usePrefersReduceMotion } from "@/lib/useReduceMotion";
 import { Image } from "expo-image";
 import { X, ChevronLeft, ChevronRight } from "lucide-react-native";
-import { COLORS, SPACING, RADIUS, FONTS } from "@/lib/theme";
+import { COLORS, SPACING, FONTS } from "@/lib/theme";
 
-const { width: SW, height: SH } = Dimensions.get("window");
 
 interface GalleryZoomModalProps {
   visible: boolean;
@@ -53,7 +55,9 @@ export default function GalleryZoomModal({
   onClose,
 }: GalleryZoomModalProps) {
   const [index, setIndex] = useState(initialIndex);
-  const [reduceMotion, setReduceMotion] = useState(false);
+  const { width: SW, height: SH } = useWindowDimensions();
+  const reduceMotion = usePrefersReduceMotion();
+  const so = useI18n().locale === "so";
   const [failed, setFailed] = useState(false);
 
   const scale = useRef(new Animated.Value(1)).current;
@@ -72,18 +76,11 @@ export default function GalleryZoomModal({
     return () => scale.removeListener(id);
   }, [scale]);
 
-  useEffect(() => {
-    let mounted = true;
-    AccessibilityInfo.isReduceMotionEnabled().then((v) => mounted && setReduceMotion(v));
-    return () => {
-      mounted = false;
-    };
-  }, []);
-
   // Fresh state on every open / page change.
   useEffect(() => {
     if (visible) {
       setIndex(initialIndex);
+      setFailed(false);
     }
   }, [visible, initialIndex]);
 
@@ -111,7 +108,10 @@ export default function GalleryZoomModal({
   const goTo = useCallback(
     (next: number) => {
       const clamped = Math.min(images.length - 1, Math.max(0, next));
-      if (clamped === index) return;
+      if (clamped === index) {
+        resetTransform(true);
+        return;
+      }
       resetTransform(false);
       setFailed(false);
       setIndex(clamped);
@@ -188,15 +188,16 @@ export default function GalleryZoomModal({
           }
         },
       }),
-    [goTo, index, reduceMotion, scale, translateX, translateY]
+    [goTo, index, reduceMotion, scale, translateX, translateY, SW, SH]
   );
 
   const toggleZoom = useCallback(() => {
     if (scaleRef.current > 1.05) resetTransform(true);
     else {
-      const target = reduceMotion ? 2.5 : 2.5;
+      const target = 2.5;
       scaleRef.current = target;
-      Animated.spring(scale, { toValue: target, useNativeDriver: true, speed: 60, bounciness: 4 }).start(() => {});
+      if (reduceMotion) scale.setValue(target);
+      else Animated.spring(scale, { toValue: target, useNativeDriver: true, speed: 60, bounciness: 4 }).start();
       xRef.current = clampOffset(0, target, SW);
       yRef.current = clampOffset(0, target, SH);
       Animated.parallel([
@@ -204,7 +205,7 @@ export default function GalleryZoomModal({
         Animated.timing(translateY, { toValue: 0, duration: reduceMotion ? 0 : 180, useNativeDriver: true }),
       ]).start();
     }
-  }, [reduceMotion, resetTransform, scale, translateX, translateY]);
+  }, [reduceMotion, resetTransform, scale, translateX, translateY, SW, SH]);
 
   const uri = images[index];
   const showImage = Boolean(uri) && !failed;
@@ -219,21 +220,20 @@ export default function GalleryZoomModal({
         onClose();
       }}
     >
-      <View style={styles.backdrop}>
+      <SafeAreaView style={styles.backdrop}>
         <View style={styles.topBar}>
           <Text style={styles.counter}>{images.length ? index + 1 : 0}/{images.length}</Text>
-          <TouchableOpacity
+          <GlassPressable tone="dark"
             style={styles.closeBtn}
             onPress={() => {
               resetTransform(false);
               onClose();
             }}
-            activeOpacity={0.7}
             accessibilityRole="button"
-            accessibilityLabel="Close"
+            accessibilityLabel={so ? "Xir" : "Close"}
           >
             <X size={24} color={COLORS.white} />
-          </TouchableOpacity>
+          </GlassPressable>
         </View>
 
         <Animated.View style={[styles.stage, { transform: [{ translateX }, { translateY }, { scale }] }]} {...panResponder.panHandlers}>
@@ -252,7 +252,7 @@ export default function GalleryZoomModal({
           ) : (
             <View style={styles.imageFallback}>
               <Text style={styles.imageFallbackText}>
-                {failed ? "This image could not be loaded" : "No image"}
+                {failed ? so ? "Sawirka lama soo dejin karo" : "This image could not be loaded" : so ? "Sawir ma jiro" : "No image"}
               </Text>
             </View>
           )}
@@ -262,21 +262,21 @@ export default function GalleryZoomModal({
             activeOpacity={1}
             onPress={toggleZoom}
             accessibilityRole="button"
-            accessibilityLabel="Toggle zoom"
+            accessibilityLabel={so ? "Weynee ama yaree" : "Toggle zoom"}
           />
         </Animated.View>
 
         {index > 0 && (
-          <TouchableOpacity style={[styles.nav, styles.navLeft]} onPress={() => goTo(index - 1)} activeOpacity={0.7}>
+          <GlassPressable tone="dark" accessibilityLabel={so ? "Sawirkii hore" : "Previous photo"} style={[styles.nav, styles.navLeft]} onPress={() => goTo(index - 1)}>
             <ChevronLeft size={30} color={COLORS.white} />
-          </TouchableOpacity>
+          </GlassPressable>
         )}
         {index < images.length - 1 && (
-          <TouchableOpacity style={[styles.nav, styles.navRight]} onPress={() => goTo(index + 1)} activeOpacity={0.7}>
+          <GlassPressable tone="dark" accessibilityLabel={so ? "Sawirka xiga" : "Next photo"} style={[styles.nav, styles.navRight]} onPress={() => goTo(index + 1)}>
             <ChevronRight size={30} color={COLORS.white} />
-          </TouchableOpacity>
+          </GlassPressable>
         )}
-      </View>
+      </SafeAreaView>
     </Modal>
   );
 }
@@ -287,7 +287,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-    paddingTop: SPACING.xl + 20,
+    paddingTop: SPACING.md, zIndex: 2,
     paddingHorizontal: SPACING.lg,
     paddingBottom: SPACING.sm,
   },
@@ -301,18 +301,18 @@ const styles = StyleSheet.create({
     backgroundColor: "rgba(255,255,255,0.14)",
   },
   stage: { flex: 1, alignItems: "center", justifyContent: "center" },
-  image: { width: SW, height: SH * 0.8 },
+  image: { width: "100%", height: "100%" },
   imageFallback: { alignItems: "center", justifyContent: "center", padding: SPACING.xxl },
   imageFallbackText: { color: COLORS.gray300, fontFamily: FONTS.medium, fontSize: 14 },
   nav: {
     position: "absolute",
-    top: SH * 0.45,
+    top: "48%",
     width: 44,
     height: 44,
     borderRadius: 22,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "rgba(255,255,255,0.14)",
+    backgroundColor: "rgba(25,20,18,0.76)",
   },
   navLeft: { left: SPACING.md },
   navRight: { right: SPACING.md },

@@ -1,3 +1,4 @@
+import { GlassPressable } from "@/components/ui/Glass";
 import { ScreenHeader } from "@/components/ui/ScreenHeader";
 import React, { useState } from "react";
 import {
@@ -45,8 +46,8 @@ const FAQ_ITEMS: FAQItem[] = [
   {
     q_en: "How do I place an order?",
     q_so: "Sideen u dalban karaa dalab?",
-    a_en: "Browse products from 1688, Taobao, or YiwuGo, add them to your cart, and proceed to checkout. You'll receive a WhatsApp confirmation within minutes.",
-    a_so: "Eeg alaabta 1688, Taobao, ama YiwuGo, ku dar karadaaga, oo aad u gudub bixinta. Waxaad heli doontaa xaqiijin WhatsApp daqiiqado gudahood.",
+    a_en: "Search by name, photo or product link. Add available products to your basket or ask us for a quote from 1688, Alibaba.com, YiwuGo or ChinaGoods.",
+    a_so: "Ku raadi magac, sawir ama isku xir. Alaabta aad hesho ku dar dambiisha ama noo soo dir codsi qiime oo ku saabsan 1688, Alibaba.com, YiwuGo ama ChinaGoods.",
   },
   {
     q_en: "What shipping methods are available?",
@@ -125,7 +126,7 @@ export default function HelpScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.container} edges={["top"]}>
+    <SafeAreaView style={styles.container}>
       {/* Header */}
       <ScreenHeader>{locale === "en" ? "Help & FAQ" : "Caawimaad & Su'aalo"}</ScreenHeader>
 
@@ -226,7 +227,7 @@ export default function HelpScreen() {
         </View>
 
         {/* Support Ticket Link */}
-        <Pressable
+        <GlassPressable
           style={styles.ticketLinkCard}
           onPress={() => {
             Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
@@ -252,7 +253,7 @@ export default function HelpScreen() {
             color={COLORS.gray400}
             style={{ transform: [{ rotate: "-90deg" }] }}
           />
-        </Pressable>
+        </GlassPressable>
 
         {/* FAQ Accordion */}
         <View style={styles.faqCard}>
@@ -320,7 +321,7 @@ export default function HelpScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.warmWhite },
-  content: { padding: SPACING.lg },
+  content: { width: "100%", maxWidth: 720, alignSelf: "center", padding: SPACING.lg, paddingBottom: 40 },
 
   // Hero section
   heroWrap: {
@@ -333,12 +334,14 @@ const styles = StyleSheet.create({
     marginBottom: SPACING.sm,
   },
   heroTitle: {
+    textAlign: "center",
     fontSize: 22,
     fontFamily: FONTS.bold,
     color: COLORS.black,
     marginBottom: 4,
   },
   heroSub: {
+    textAlign: "center",
     fontSize: 14,
     fontFamily: FONTS.regular,
     color: COLORS.textSecondary,

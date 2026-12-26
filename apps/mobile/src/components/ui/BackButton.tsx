@@ -1,4 +1,5 @@
-import { Pressable, StyleSheet } from "react-native";
+import { GlassPressable } from "@/components/ui/Glass";
+import { StyleSheet } from "react-native";
 import { ArrowLeft } from "lucide-react-native";
 import { useRouter, type Href } from "expo-router";
 import { COLORS, RADIUS } from "@/lib/theme";
@@ -13,12 +14,12 @@ export function BackButton({ fallback = "/(tabs)/home", disabled = false, onPres
   const router = useRouter();
   const { t } = useI18n();
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={t("common.back")}
+    <GlassPressable accessibilityRole="button" accessibilityLabel={t("common.back")}
       disabled={disabled} accessibilityState={{ disabled }}
       onPress={onPress ?? (() => router.canGoBack() ? router.back() : router.replace(fallback))}
       style={({ pressed }) => [styles.button, pressed && styles.pressed, disabled && styles.disabled]}>
       <ArrowLeft size={21} color={COLORS.black} />
-    </Pressable>
+    </GlassPressable>
   );
 }
 

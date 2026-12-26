@@ -7,8 +7,9 @@
  * diagnosed exactly this way). Screens pass the caught error in; the component
  * classifies it so the message — and the retry — match what actually happened.
  */
+import { GlassPressable } from "@/components/ui/Glass";
 import React from "react";
-import { View, Text, StyleSheet, TouchableOpacity } from "react-native";
+import { View, Text, StyleSheet } from "react-native";
 import { AlertTriangle, CloudOff, RefreshCw, Inbox } from "lucide-react-native";
 import { COLORS } from "@/lib/theme";
 
@@ -105,25 +106,23 @@ export function ErrorState({
       {(onRetry || extra) && (
         <View style={styles.actions}>
           {onRetry && (
-            <TouchableOpacity
+            <GlassPressable tone="primary"
               onPress={onRetry}
               style={styles.primary}
-              activeOpacity={0.85}
               accessibilityRole="button"
             >
-              <RefreshCw size={14} color={COLORS.white} />
+              <RefreshCw size={14} color={COLORS.black} />
               <Text style={styles.primaryText}>{retryLabel}</Text>
-            </TouchableOpacity>
+            </GlassPressable>
           )}
           {extra && (
-            <TouchableOpacity
+            <GlassPressable
               onPress={extra.onPress}
               style={styles.secondary}
-              activeOpacity={0.7}
               accessibilityRole="button"
             >
               <Text style={styles.secondaryText}>{extra.label}</Text>
-            </TouchableOpacity>
+            </GlassPressable>
           )}
         </View>
       )}
@@ -171,7 +170,7 @@ const styles = StyleSheet.create({
     paddingVertical: 9,
     borderRadius: 10,
   },
-  primaryText: { color: COLORS.white, fontSize: 13, fontWeight: "700" },
+  primaryText: { color: COLORS.black, fontSize: 13, fontWeight: "700" },
   secondary: {
     paddingHorizontal: 14,
     paddingVertical: 9,

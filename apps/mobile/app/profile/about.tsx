@@ -1,3 +1,5 @@
+import { GlassFace } from "@/components/ui/Glass";
+import { FadeIn } from "@/components/animations/FadeIn";
 import { SITE_URL } from "@/lib/constants";
 import { expo as appConfig } from "../../app.json";
 import { ScreenHeader } from "@/components/ui/ScreenHeader";
@@ -30,7 +32,7 @@ export default function AboutScreen() {
   const router = useRouter();
 
   return (
-    <SafeAreaView style={styles.container} edges={["top"]}>
+    <SafeAreaView style={styles.container}>
       {/* Header */}
       <ScreenHeader>{locale === "en" ? "About ChinaSuuq" : "Ku saabsan ChinaSuuq"}</ScreenHeader>
 
@@ -39,17 +41,18 @@ export default function AboutScreen() {
         showsVerticalScrollIndicator={false}
       >
         {/* App Logo / Brand */}
-        <View style={styles.brandCard}>
+        <FadeIn style={styles.brandCard} fromY={8}>
+          <GlassFace radius={RADIUS.lg} />
           <BrandSignature />
           <Text style={styles.version}>Version {appConfig.version}</Text>
-        </View>
+        </FadeIn>
 
         {/* Mission Statement */}
         <View style={styles.sectionCard}>
           <View style={styles.sectionHeader}>
             <Globe size={18} color={COLORS.primary} />
             <Text style={styles.sectionTitle}>
-              {locale === "en" ? "Our Mission" : "Hawsha Noo"}
+              {locale === "en" ? "Our Mission" : "Hadafkayaga"}
             </Text>
           </View>
           <Text style={styles.bodyText}>
@@ -62,7 +65,7 @@ export default function AboutScreen() {
         {/* What We Do */}
         <View style={styles.sectionCard}>
           <Text style={styles.sectionTitle}>
-            {locale === "en" ? "What We Offer" : "Waa Maxay Aannu Bixinno"}
+            {locale === "en" ? "What We Offer" : "Adeegyadayada"}
           </Text>
 
           <View style={styles.featureRow}>
@@ -71,12 +74,12 @@ export default function AboutScreen() {
             </View>
             <View style={styles.featureText}>
               <Text style={styles.featureLabel}>
-                {locale === "en" ? "1688, Taobao & YiwuGo Access" : "Galinta 1688, Taobao & YiwuGo"}
+                {locale === "en" ? "1688, Alibaba.com, YiwuGo & ChinaGoods" : "1688, Alibaba.com, YiwuGo iyo ChinaGoods"}
               </Text>
               <Text style={styles.featureDesc}>
                 {locale === "en"
-                  ? "Millions of products from verified Chinese suppliers"
-                  : "Malaayiin alaab ah oo ka yimid dhaamisayaal Shiineese ah oo la xaqiijiyay"}
+                  ? "Send a product link or photo to request a quote."
+                  : "Noo soo dir isku xir ama sawir si aad u hesho qiime."}
               </Text>
             </View>
           </View>
@@ -195,7 +198,7 @@ export default function AboutScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.warmWhite },
-  content: { padding: SPACING.lg },
+  content: { width: "100%", maxWidth: 720, alignSelf: "center", padding: SPACING.lg },
 
   // Brand
   brandCard: {

@@ -16,6 +16,7 @@ import Help from "@/components/landing/Help";
 
 export default function LandingPage() {
   const [campaign, setCampaign] = useState(defaultLanding);
+  const [freight, setFreight] = useState<"air" | "sea">("air");
   const [preview, setPreview] = useState(false);
   const { locale, setLocale } = useI18n();
   const so = locale === "so";
@@ -49,10 +50,10 @@ export default function LandingPage() {
   return (
     <div className="unified-market" data-motion={campaign.motion ? "on" : "off"}>
       {preview && <div className="market-draft">{so ? "Qabyo" : "Draft preview"} · <a href="/admin/landing/">{so ? "Tafatir" : "Back to editor"}</a></div>}
-      <Hero campaign={campaign} />
+      <Hero campaign={campaign} onShipping={setFreight} />
       <Marketplaces featured={campaign.featuredMarket} />
       <Journey motion={campaign.motion} />
-      <Shipping />
+      <Shipping method={freight} onMethodChange={setFreight} />
       {campaign.showBusiness && <section className="sf-wrap market-business sf-reveal">
         <Image src="/images/market/shop.webp" width={1536} height={1024} alt={so ? "Ganacsade Hargeysa ku hubinaya rarkiisa" : "A Hargeisa shop owner unpacking a shipment"} />
         <div>

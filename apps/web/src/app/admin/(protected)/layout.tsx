@@ -16,6 +16,7 @@ import { bumpLive, setLiveConnected, useLiveConnected, useLiveVersion } from "@/
 import Link from "next/link";
 import {
   Loader2,
+  ChevronRight,
   LayoutDashboard,
   PanelsTopLeft,
   Smartphone,
@@ -746,6 +747,8 @@ export default function ProtectedLayout({
     router.replace("/admin/login");
   };
 
+  const currentPage = navItems.find(item => item.href === pathname);
+  const section = NAV_SECTIONS.find(group => group.hrefs.includes(SECONDARY_PARENTS[pathname] ?? pathname));
   const initials = adminName.split(/\s+/).slice(0, 2).map(part => part.charAt(0)).join("").toUpperCase();
 
   return (
@@ -799,11 +802,16 @@ export default function ProtectedLayout({
               aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}>
               {collapsed ? <PanelLeftOpen size={19} /> : <PanelLeftClose size={19} />}
             </button>
+            <div className="desk-location" aria-label="Current workspace">
+              <span>{section?.title ?? "ChinaSuuq"}</span>
+              <ChevronRight size={14} aria-hidden />
+              <strong>{currentPage?.label ?? "Mission Control"}</strong>
+            </div>
             <button type="button" className="toolbar-search"
               onClick={() => setPaletteOpen(true)}
               aria-label="Open command palette" title="Search pages and actions (⌘K or Ctrl+K)">
               <Search size={17} />
-              <span>Find a page or action</span>
+              <span>Search pages and actions</span>
               <kbd>{shortcut}</kbd>
             </button>
             <div className="toolbar-actions">
@@ -827,7 +835,7 @@ export default function ProtectedLayout({
             </div>
           )}
           {/* Page content */}
-          <div className="admin-body mx-auto w-full max-w-[1600px] px-4 py-5 sm:px-6 md:px-7 md:py-7">
+          <div data-page={pathname.split("/")[2] || "dashboard"} className="admin-body mx-auto w-full max-w-[1600px] px-4 py-5 sm:px-6 md:px-7 md:py-7">
             {children}
           </div>
         </main>

@@ -316,11 +316,15 @@ export default function WarehousePage() {
         }
       />
 
-      <section className="mb-5 rounded-2xl border border-[#f5d2b7] bg-gradient-to-br from-[#fff4e8] to-[#fffdfa] p-5 text-[#43281a]" aria-label="Warehouse operations">
-        <p className="flex items-center gap-2 text-xs font-bold tracking-widest text-[#b74a17]"><Package size={15}/> FULFILMENT · INTAKE TO DISPATCH</p>
-        <h2 className="mt-2 text-xl font-bold">One package, one traceable handoff.</h2>
-        <p className="mt-2 text-sm text-[#74513d]">Receive, inspect and consolidate packages linked to customer orders. Warehouse stages are internal; customer mobile tracking changes through the linked order.</p>
-        <Link href="/admin/shipments/" className="admin-btn-outline mt-3">Open Shipments <ArrowRight size={15}/></Link>
+      <section className="desk-freight admin-card" aria-label="Warehouse operations">
+        <header>
+          <Package size={20} aria-hidden />
+          <div>
+            <h2>Link packages to customer orders at intake.</h2>
+            <p>Internal updates stay here. Update the linked order separately for customer tracking.</p>
+          </div>
+          <Link href="/admin/shipments/" className="admin-btn-outline">Open Shipments <ArrowRight size={15}/></Link>
+        </header>
       </section>
       {rowCapHit && <RowCapNotice noun="packages" />}
       {joinNotice && <PartialJoinNotice messages={[joinNotice]} />}

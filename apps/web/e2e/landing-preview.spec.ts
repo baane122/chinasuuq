@@ -49,3 +49,46 @@ test("the parcel sequence responds to scroll and motion controls", async ({ page
     await expect(page.locator(".parcel-scene")).toHaveAttribute("data-step",step);
   }
 });
+
+test("freight shortcuts and the bilingual method selector agree on the estimate", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/");
+  await expect(page.locator(".market-pause")).toBeHidden();
+  const art = page.locator(".market-portrait");
+  await expect.poll(() => art.evaluate(img => (img as HTMLImageElement).currentSrc)).toContain("guangzhou-sm.webp");
+  await page.getByRole("link", { name: /sea freight/i }).click();
+  const scene = page.locator("#freight-photo");
+  await expect(scene).toHaveAttribute("data-method", "sea");
+  await expect(scene).toContainText("25–40 days");
+  await page.getByRole("button", { name: "Switch language to Somali" }).click();
+  await expect(scene).toContainText("25–40 maalmood");
+  const air = page.locator(".sf-choices button").first();
+  await air.focus();
+  await page.keyboard.press("Enter");
+  await expect(air).toHaveAttribute("aria-pressed", "true");
+  await expect(scene).toHaveAttribute("data-method", "air");
+  await expect(scene).toContainText("7–14");
+});
+
+test("the hero and its primary controls fit in both languages", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/");
+  await page.evaluate(() => document.fonts.ready);
+  for (const locale of ["en", "so"]) {
+    if (locale === "so") await page.locator(".sf-lang").click();
+    for (const width of [320, 360, 390, 768, 820, 960, 1280, 1600]) {
+      await page.setViewportSize({ width, height: 800 });
+      const issues = await page.evaluate(() => {
+        const elements = Array.from(document.querySelectorAll<HTMLElement>(
+          ".sf-header .sf-tools > *, .market-actions > :not(dialog), .market-arrival, .market-strip a"
+        ));
+        return elements.filter(el => {
+          const r = el.getBoundingClientRect();
+          return r.width && (r.left < -1 || r.right > innerWidth + 1 || r.height < 44 || el.scrollWidth > el.clientWidth + 1);
+        }).map(el => el.className || el.innerText);
+      });
+      expect(issues, locale + " at " + width).toEqual([]);
+    }
+  }
+});

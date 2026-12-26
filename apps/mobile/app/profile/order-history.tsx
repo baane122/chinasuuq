@@ -1,3 +1,4 @@
+import { GlassPressable } from "@/components/ui/Glass";
 import { orderLabel, paymentLabel } from "@/lib/orderProgress";
 import { ScreenHeader } from "@/components/ui/ScreenHeader";
 import React, { useCallback, useState } from "react";
@@ -63,7 +64,7 @@ function OrderHistoryContent() {
   };
 
   return (
-    <SafeAreaView style={styles.container} edges={["top"]}>
+    <SafeAreaView style={styles.container}>
       {/* Header */}
       <ScreenHeader>{t("orders.historyTitle")}</ScreenHeader>
 
@@ -77,13 +78,13 @@ function OrderHistoryContent() {
           <Image source={EMPTY_ORDERS_IMG} style={styles.emptyImg} contentFit="contain" transition={150} />
           <Text style={styles.emptyTitle}>{t("orders.signInTitle")}</Text>
           <Text style={styles.emptySub}>{t("orders.signInSub")}</Text>
-          <Pressable
+          <GlassPressable tone="primary"
             style={styles.shopBtn}
             accessibilityRole="button"
             onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); router.push({ pathname: "/(auth)/login", params: { resume: "1" } }); }}
           >
             <Text style={styles.shopBtnText}>{t("wishlist.signIn")}</Text>
-          </Pressable>
+          </GlassPressable>
         </View>
       ) : loadError && orders.length === 0 ? (
         <ErrorState
@@ -97,14 +98,14 @@ function OrderHistoryContent() {
           <Image source={EMPTY_ORDERS_IMG} style={styles.emptyImg} contentFit="contain" transition={150} />
           <Text style={styles.emptyTitle}>{t("orders.emptyTitle")}</Text>
           <Text style={styles.emptySub}>{t("orders.emptySub")}</Text>
-          <Pressable style={styles.shopBtn} onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); router.replace("/(tabs)/home"); }}>
+          <GlassPressable tone="primary" style={styles.shopBtn} onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); router.replace("/(tabs)/home"); }}>
             <Text style={styles.shopBtnText}>{t("orders.startShopping")}</Text>
-          </Pressable>
+          </GlassPressable>
         </View>
       ) : (
         <FlatList
           style={{ flex: 1 }}
-          contentContainerStyle={{ padding: SPACING.lg, paddingBottom: 60 }}
+          contentContainerStyle={styles.list}
           showsVerticalScrollIndicator={false}
           data={orders}
           keyExtractor={(o) => o.id}
@@ -159,6 +160,7 @@ function OrderHistoryContent() {
 }
 
 const styles = StyleSheet.create({
+  list: { width: "100%", maxWidth: 720, alignSelf: "center", padding: SPACING.lg, paddingBottom: SPACING.xxl },
   container: { flex: 1, backgroundColor: COLORS.warmWhite },
   centerLoading: { flex: 1, alignItems: "center", justifyContent: "center" },
   count: { fontSize: 13, fontFamily: FONTS.medium, color: COLORS.textSecondary, marginBottom: SPACING.sm },
@@ -167,7 +169,7 @@ const styles = StyleSheet.create({
   emptyTitle: { fontSize: 18, fontFamily: FONTS.bold, color: COLORS.black, marginBottom: 4 },
   emptySub: { fontSize: 14, fontFamily: FONTS.regular, color: COLORS.textSecondary, textAlign: "center" },
   shopBtn: { marginTop: SPACING.lg, backgroundColor: COLORS.primary, paddingHorizontal: SPACING.xxl, paddingVertical: SPACING.md, borderRadius: RADIUS.pill },
-  shopBtnText: { color: COLORS.white, fontSize: 15, fontFamily: FONTS.semibold },
+  shopBtnText: { color: COLORS.black, fontSize: 15, fontFamily: FONTS.semibold },
   orderCard: { backgroundColor: COLORS.white, borderRadius: RADIUS.lg, borderWidth: 1, borderColor: COLORS.border, padding: SPACING.lg, marginBottom: SPACING.md },
   orderTop: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   orderRef: { fontSize: 15, fontFamily: FONTS.semibold, color: COLORS.black },

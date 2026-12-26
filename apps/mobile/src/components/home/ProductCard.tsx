@@ -1,3 +1,4 @@
+import { GlassFace } from "@/components/ui/Glass";
 import React, { useCallback, useMemo, useRef } from "react";
 import {
   View,
@@ -25,6 +26,7 @@ import { MarketLogo } from "./SearchMarkets";
 import { productPhotos } from "./popularSelection";
 
 interface ProductCardProps {
+  columns?: 2 | 3 | 4;
   pick?: {
     saved: boolean;
     saving: boolean;
@@ -45,7 +47,7 @@ interface ProductCardProps {
 const PHOTO_RATIO = 1.12;
 
 export const ProductCard = React.memo(
-  function ProductCard({ product, onPress, eventKind = "view", pick }: ProductCardProps) {
+  function ProductCard({ product, onPress, eventKind = "view", pick, columns = 2 }: ProductCardProps) {
     const { locale } = useI18n();
     const addItem = useCartStore((s) => s.addItem);
     const { cnyPerUsd } = useFx();
@@ -145,7 +147,7 @@ export const ProductCard = React.memo(
     const lowStock = product.stock_status !== "in_stock";
 
     return (
-      <Animated.View style={[styles.cardOuter, { transform: [{ scale: pressScale }] }]}>
+      <Animated.View style={[styles.cardOuter, { width: columns === 4 ? "23.5%" : columns === 3 ? "32%" : "48.5%", transform: [{ scale: pressScale }] }]}>
         {pick && (
           <View style={[styles.photoBox, styles.pickPhoto]}>
             <PickGallery
@@ -209,18 +211,25 @@ export const ProductCard = React.memo(
                 </View>
               )}
 
-              {/* Featured ribbon — the staff pick the website's Mission Control
-                  pins via the reserved `_curation` attribute; rank 1 reads "#1 pick". */}
-              {featured && (
-                <View style={styles.ribbonWrap}>
-                  <Star size={11} color={COLORS.primaryDark} fill={COLORS.primary} />
-                  <Text style={styles.ribbonText} numberOfLines={1}>
-                    {product.curation?.rank
-                      ? `${locale === "so" ? "Dooro" : "Pick"} #${product.curation.rank}`
-                      : locale === "so"
-                        ? "La Doortay"
-                        : "Featured"}
-                  </Text>
+              {(featured || !!sample) && (
+                <View style={styles.ribbons}>
+                  {!!sample && (
+                    <View style={[styles.ribbonWrap, styles.sampleRibbon]}>
+                      <Text style={styles.sampleLabel}>{locale === "so" ? "Tusaale" : "Illustration"}</Text>
+                    </View>
+                  )}
+                  {featured && (
+                    <View style={styles.ribbonWrap}>
+                      <Star size={11} color={COLORS.primaryDark} fill={COLORS.primary} />
+                      <Text style={styles.ribbonText} numberOfLines={1}>
+                        {product.curation?.rank
+                          ? `${locale === "so" ? "Dooro" : "Pick"} #${product.curation.rank}`
+                          : locale === "so"
+                            ? "La Doortay"
+                            : "Featured"}
+                      </Text>
+                    </View>
+                  )}
                 </View>
               )}
             </View>
@@ -234,7 +243,6 @@ export const ProductCard = React.memo(
                 <Store size={15} color={COLORS.primaryDark} />
               )}
               <Text style={styles.marketName} numberOfLines={1}>{marketName}</Text>
-              {!!sample && !pick && <Text style={styles.stat}>{locale === "so" ? "Tusaale" : "Illustration"}</Text>}
               {pick && featured && (
                 <Star size={12} color={COLORS.primaryDark} fill={COLORS.primary} />
               )}
@@ -300,7 +308,8 @@ export const ProductCard = React.memo(
               accessibilityLabel={[addLabel, displayTitle].join(", ")}
             >
               <View style={styles.addCircle}>
-                <Plus size={20} color={COLORS.white} strokeWidth={2.6} />
+                <GlassFace tone="primary" radius={17} />
+                <Plus size={20} color={COLORS.black} strokeWidth={2.6} />
               </View>
             </TouchableOpacity>
           </Animated.View>
@@ -309,14 +318,13 @@ export const ProductCard = React.memo(
     );
   },
   // List rows recreate navigation closures for the same product ID.
-  (prev, next) => prev.product === next.product && prev.eventKind === next.eventKind
+  (prev, next) => prev.product === next.product && prev.columns === next.columns && prev.eventKind === next.eventKind
     && prev.pick?.saved === next.pick?.saved && prev.pick?.saving === next.pick?.saving
     && prev.pick?.toggle === next.pick?.toggle
 );
 
 const styles = StyleSheet.create({
   cardOuter: {
-    width: "48.5%",
     marginBottom: SPACING.md,
     backgroundColor: COLORS.white,
     borderRadius: RADIUS.xl,
@@ -362,11 +370,17 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.medium,
     color: COLORS.textSecondary,
   },
-  ribbonWrap: {
+  ribbons: {
     position: "absolute",
     top: SPACING.sm,
     left: SPACING.sm,
     maxWidth: "90%",
+    alignItems: "flex-start",
+    gap: 3,
+  },
+  sampleRibbon: { backgroundColor: "rgba(255,255,255,0.94)" },
+  sampleLabel: { color: COLORS.textSecondary, fontFamily: FONTS.medium, fontSize: 10 },
+  ribbonWrap: {
     flexDirection: "row",
     alignItems: "center",
     gap: 4,

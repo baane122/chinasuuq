@@ -77,7 +77,7 @@ export default function PriceTable({
         <Text style={[styles.head, styles.unitCol]}>
           {so ? "Qiimaha keligii" : "Unit price"}
         </Text>
-        <Text style={[styles.head, styles.totalCol]}>
+        <Text style={[styles.head, styles.totalCol, styles.totalHeader]}>
           {so ? "Wadar" : "Total"}
         </Text>
       </View>
@@ -117,8 +117,8 @@ export default function PriceTable({
 
       <Text style={styles.footnote}>
         {so
-          ? "Qiimaha dhabta waa ¥ (yuan). $-ku waa qiyaas sicirka maanta — ma aha qiime rasmi ah."
-          : "Wholesale price is in ¥ (CNY). The $ figures are estimates at today's rate, not an official price."}
+          ? "Qiimaha jumladdu waa yuan (¥). Qiimaha doolarku waa qiyaas ku salaysan sarifka maanta."
+          : "Wholesale prices are in yuan (¥). Dollar amounts are estimates at today’s exchange rate."}
       </Text>
     </View>
   );
@@ -143,7 +143,8 @@ const styles = StyleSheet.create({
   head: { fontSize: 11, fontFamily: FONTS.bold, color: COLORS.primaryDark, textTransform: "uppercase" },
   qtyCol: { flex: 1.1 },
   unitCol: { flex: 1.3 },
-  totalCol: { flex: 1.1 },
+  totalCol: { flex: 1.2 },
+  totalHeader: { textAlign: "right" },
   row: {
     flexDirection: "row",
     alignItems: "center",
@@ -155,12 +156,12 @@ const styles = StyleSheet.create({
   rowLast: { borderBottomWidth: 0 },
   rowCurrent: { backgroundColor: COLORS.primaryBg },
   qtyText: { fontSize: 13, fontFamily: FONTS.medium, color: COLORS.black },
-  qtyTextCurrent: { fontFamily: FONTS.bold, color: COLORS.primary },
+  qtyTextCurrent: { fontFamily: FONTS.bold, color: COLORS.primaryDark },
   cnyText: { fontSize: 13, fontFamily: FONTS.semibold, color: COLORS.black },
-  cnyTextCurrent: { color: COLORS.primary },
-  usdText: { fontSize: 11, fontFamily: FONTS.regular, color: COLORS.textMuted },
+  cnyTextCurrent: { color: COLORS.primaryDark },
+  usdText: { fontSize: 11, fontFamily: FONTS.regular, color: COLORS.textSecondary, marginTop: 3 },
   alignRight: { alignItems: "flex-end" },
-  totalCny: { fontSize: 13, fontFamily: FONTS.bold, color: COLORS.primary },
+  totalCny: { fontSize: 13, fontFamily: FONTS.bold, color: COLORS.primaryDark },
   dim: { fontSize: 13, color: COLORS.gray300 },
   footnote: {
     fontSize: 11,

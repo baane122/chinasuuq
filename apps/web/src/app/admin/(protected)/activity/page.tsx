@@ -82,13 +82,13 @@ export default function ActivityPage() {
           <Download size={15}/> Export page
         </button>
       </>} />
-    <section aria-label="Current page summary" className="grid gap-3 sm:grid-cols-3">
-      {stats.map(({label, value, icon: Icon}) => <div key={label} className="rounded-2xl border border-[var(--admin-border)] bg-[var(--admin-surface)] p-4">
+    <section aria-label="Current page summary" className="desk-summary">
+      {stats.map(({label, value, icon: Icon}) => <div key={label} className="admin-card p-4">
         <div className="flex items-center justify-between gap-2 text-xs font-semibold text-[var(--admin-text)]"><span>{label}</span><span className="rounded-xl bg-orange-100 p-2 text-orange-700"><Icon size={17}/></span></div>
         <div className="mt-2 text-2xl font-semibold text-[var(--admin-text)] tabular-nums">{loading || error ? "—" : value}</div>
       </div>)}
     </section>
-    <div className="rounded-2xl border border-[var(--admin-border)] bg-[var(--admin-surface)] p-4 space-y-3">
+    <div className="admin-card p-4 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm font-semibold text-[var(--admin-text)]">Investigate changes</p>
         <button className="admin-btn-outline" disabled={!filtered && !query} onClick={() => { setQuery(""); setStaff(""); setEntity(""); setAction(""); setPeriod("all"); setPage(0); }}><FilterX size={15}/> Clear filters</button>

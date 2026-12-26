@@ -1,3 +1,4 @@
+import { GlassFace } from "@/components/ui/Glass";
 import { type ReactNode } from "react";
 import {
   ActivityIndicator,
@@ -60,6 +61,7 @@ export function AuthSubmitButton({
           end={{ x: 1, y: 0.65 }}
           style={styles.face}
         >
+          <GlassFace tone="primary" radius={RADIUS.lg} />
           {loading ? (
             <ActivityIndicator color="#191816" />
           ) : (

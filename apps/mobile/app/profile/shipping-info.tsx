@@ -1,3 +1,4 @@
+import { GlassPressable } from "@/components/ui/Glass";
 import { Image } from "expo-image";
 import { ScreenHeader } from "@/components/ui/ScreenHeader";
 import React, { useState } from "react";
@@ -6,8 +7,8 @@ import {
   Text,
   StyleSheet,
   ScrollView,
-  TouchableOpacity,
   TextInput,
+  useWindowDimensions,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import {
@@ -40,6 +41,8 @@ const CITIES = [
 ];
 
 export default function ShippingInfoScreen() {
+  const { width, fontScale } = useWindowDimensions();
+  const compact = width / fontScale < 390;
   const { locale } = useI18n();
 
   // Shipping calculator state
@@ -64,11 +67,12 @@ export default function ShippingInfoScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.container} edges={["top"]}>
+    <SafeAreaView style={styles.container}>
       {/* Header */}
       <ScreenHeader>{locale === "en" ? "Shipping Info" : "Macluumaadka Rarka"}</ScreenHeader>
 
       <ScrollView
+        keyboardShouldPersistTaps="handled"
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
       >
@@ -77,7 +81,7 @@ export default function ShippingInfoScreen() {
           {locale === "en" ? "Shipping Methods" : "Hababka Rarka"}
         </Text>
         <View style={styles.methodRow}>
-          <View style={[styles.methodCard, styles.airCard]}>
+          <View style={[styles.methodCard, compact && styles.methodCompact, styles.airCard]}>
             <Image source={require("../../assets/icons/air.webp")} style={{ width: 54, height: 54 }} contentFit="contain" />
             <Text style={styles.methodTitle}>
               {locale === "en" ? "Air Freight" : "Rarka Hawada"}
@@ -92,7 +96,7 @@ export default function ShippingInfoScreen() {
                 : "Gaarsiin degdeg ah, ugu fiican dalabyada degdegga ah. $15 ugu yar."}
             </Text>
           </View>
-          <View style={[styles.methodCard, styles.seaCard]}>
+          <View style={[styles.methodCard, compact && styles.methodCompact, styles.seaCard]}>
             <Image source={require("../../assets/icons/sea.webp")} style={{ width: 54, height: 54 }} contentFit="contain" />
             <Text style={styles.methodTitle}>
               {locale === "en" ? "Sea Freight" : "Rarka Badda"}
@@ -150,15 +154,14 @@ export default function ShippingInfoScreen() {
                 placeholderTextColor={COLORS.textMuted}
               />
             </View>
-            <TouchableOpacity
-              style={styles.calcBtn}
+            <GlassPressable tone="primary"
+              style={[styles.calcBtn, compact && styles.calcWideButton]}
               onPress={calculate}
-              activeOpacity={0.8}
             >
               <Text style={styles.calcBtnText}>
                 {locale === "en" ? "Estimate" : "Qiyaasi"}
               </Text>
-            </TouchableOpacity>
+            </GlassPressable>
           </View>
 
           {/* Results */}
@@ -276,7 +279,7 @@ export default function ShippingInfoScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.warmWhite },
-  content: { padding: SPACING.lg },
+  content: { width: "100%", maxWidth: 720, alignSelf: "center", padding: SPACING.lg, paddingBottom: 40 },
 
   // Section labels
   sectionLabel: {
@@ -305,14 +308,17 @@ const styles = StyleSheet.create({
   },
   airCard: { borderColor: COLORS.air + "40" },
   seaCard: { borderColor: COLORS.sea + "40" },
+  methodCompact: { paddingHorizontal: SPACING.sm },
   methodTitle: {
-    fontSize: 16,
+    textAlign: "center",
+    fontSize: 15,
     fontFamily: FONTS.bold,
     color: COLORS.black,
     marginTop: SPACING.md,
   },
   methodTime: {
-    fontSize: 20,
+    textAlign: "center",
+    fontSize: 18,
     fontFamily: FONTS.bold,
     marginTop: SPACING.xs,
   },
@@ -346,6 +352,7 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   calcTitle: {
+    flex: 1,
     fontSize: 15,
     fontFamily: FONTS.semibold,
     color: COLORS.black,
@@ -357,11 +364,12 @@ const styles = StyleSheet.create({
     marginBottom: SPACING.md,
   },
   calcRow: {
+    flexWrap: "wrap",
     flexDirection: "row",
     gap: SPACING.sm,
     alignItems: "flex-end",
   },
-  calcField: { flex: 1 },
+  calcField: { flex: 1, minWidth: 96 },
   calcLabel: {
     fontSize: 11,
     fontFamily: FONTS.medium,
@@ -380,21 +388,23 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontFamily: FONTS.regular,
     color: COLORS.black,
-    height: 40,
+    minHeight: 44,
     textAlign: "center",
   },
+  calcWideButton: { width: "100%" },
   calcBtn: {
     backgroundColor: COLORS.primary,
-    borderRadius: RADIUS.sm,
+    borderRadius: RADIUS.md,
     paddingHorizontal: SPACING.lg,
-    height: 40,
+    minHeight: 44,
     alignItems: "center",
     justifyContent: "center",
   },
   calcBtnText: {
+    textAlign: "center",
     fontSize: 14,
     fontFamily: FONTS.semibold,
-    color: COLORS.white,
+    color: COLORS.black,
   },
   calcResults: {
     marginTop: SPACING.md,
@@ -452,7 +462,7 @@ const styles = StyleSheet.create({
   },
   processIconWrap: {
     width: 40,
-    height: 40,
+    minHeight: 44,
     borderRadius: RADIUS.md,
     backgroundColor: COLORS.softOrange,
     alignItems: "center",

@@ -1,3 +1,4 @@
+import { GlassPressable, GlassFace } from "@/components/ui/Glass";
 import React, { useState, useCallback } from "react";
 import {
   View,
@@ -10,7 +11,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter, useFocusEffect } from "expo-router";
-import { Search } from "lucide-react-native";
+import { Search, Package, Truck } from "lucide-react-native";
 import { orderLabel, paidOrderTotal } from "@/lib/orderProgress";
 import * as Haptics from "expo-haptics";
 import { COLORS, SPACING, RADIUS, FONTS } from "@/lib/theme";
@@ -22,8 +23,8 @@ import { OrderCardSkeleton } from "@/components/ui/SkeletonLoader";
 import { ErrorState } from "@/components/ui/ErrorState";
 import { ErrorBoundary } from "@/components/ui/ErrorBoundary";
 import { formatUSD } from "@/lib/utils";
-import { SignInPrompt } from "@/components/ui/SignInPrompt";
-import { EmptyState } from "@/components/EmptyState";
+import { ShoppingPrompt, TabWash } from "@/components/home/TabCanvas";
+import { useDockInset } from "@/components/ui/dockMetrics";
 import { FadeIn } from "@/components/animations/FadeIn";
 import { ActiveOrderCard } from "@/components/orders/ActiveOrderCard";
 
@@ -66,6 +67,7 @@ export default function OrdersScreen() {
 
 function OrdersScreenContent() {
   const { t, locale } = useI18n();
+  const dockInset = useDockInset();
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<TabId>("orders");
 
@@ -133,6 +135,9 @@ function OrdersScreenContent() {
 
   const l = (en: string, so: string) => (locale === "en" ? en : so);
 
+  const signIn = () => router.push({ pathname: "/(auth)/login", params: { resume: "1" } });
+  const empty = !loading && (activeTab === "orders" ? !orders.length : !trackingOrders.length);
+  const scrollContent = [styles.scrollContent, empty && styles.emptyContent, { paddingBottom: dockInset + 16 }];
   const tabs: { id: TabId; label: string; count?: number }[] = [
     { id: "orders", label: l("Orders", "Dalabka"), count: orders.length || undefined },
     { id: "tracking", label: l("Tracking", "Raadinta"), count: trackingOrders.length || undefined },
@@ -140,55 +145,60 @@ function OrdersScreenContent() {
 
   return (
     <ErrorBoundary>
-      <SafeAreaView style={styles.container} edges={["top"]}>
-        {/* ── Header ── */}
-        <View style={styles.header}>
-          <Text style={styles.headerTitle} accessibilityRole="header">{l("My Orders", "Dalabkayga")}</Text>
-          <Pressable accessibilityRole="button" style={({pressed}) => [styles.findOrder, pressed && styles.cardPressed]}
-            onPress={() => router.push("/orders/tracking")}>
-            <Search color={COLORS.black} size={17} />
-            <Text style={styles.findText}>{l("Track", "Raadi")}</Text>
-          </Pressable>
-        </View>
+      <SafeAreaView style={styles.container} edges={["top", "left", "right"]}>
+        <TabWash />
+        <View style={styles.toolbar}>
+          {/* ── Header ── */}
+          <View style={styles.header}>
+            <Text style={styles.headerTitle} accessibilityRole="header">{l("My Orders", "Dalabkayga")}</Text>
+            <GlassPressable accessibilityRole="button" style={({pressed}) => [styles.findOrder, pressed && styles.cardPressed]}
+              onPress={() => router.push("/orders/tracking")}>
+              <Search color={COLORS.black} size={17} />
+              <Text style={styles.findText}>{l("Track", "Raadi")}</Text>
+            </GlassPressable>
+          </View>
 
-        {/* ── Tab Bar ── */}
-        <View style={styles.tabBar}>
-          {tabs.map((tab) => {
-            const isActive = activeTab === tab.id;
-            return (
-              <TouchableOpacity
-                key={tab.id}
-                accessibilityRole="tab"
-                accessibilityState={{ selected: isActive }}
-                style={[styles.tab, isActive && styles.tabActive]}
-                activeOpacity={0.7}
-                onPress={() => {
-                  Haptics.selectionAsync();
-                  setActiveTab(tab.id);
-                }}
-              >
-                <Text style={[styles.tabText, isActive && styles.tabTextActive]}>
-                  {tab.label}
-                </Text>
-                {tab.count != null && (
-                  <View style={[styles.tabBadge, isActive && styles.tabBadgeActive]}>
-                    <Text style={[styles.tabBadgeText, isActive && styles.tabBadgeTextActive]}>
-                      {tab.count}
-                    </Text>
-                  </View>
-                )}
-              </TouchableOpacity>
-            );
-          })}
+          {/* ── Tab Bar ── */}
+          <View style={styles.tabBar}>
+            {tabs.map((tab) => {
+              const isActive = activeTab === tab.id;
+              const Icon = tab.id === "orders" ? Package : Truck;
+              return (
+                <TouchableOpacity
+                  key={tab.id}
+                  accessibilityRole="tab"
+                  aria-selected={isActive}
+                  style={[styles.tab, isActive && styles.tabActive]}
+                  activeOpacity={0.7}
+                  onPress={() => {
+                    Haptics.selectionAsync();
+                    setActiveTab(tab.id);
+                  }}
+                >
+                  {isActive && <GlassFace tone="primary" radius={RADIUS.md} />}
+                  <Icon size={17} color={isActive ? COLORS.black : COLORS.textSecondary} />
+                  <Text style={[styles.tabText, isActive && styles.tabTextActive]}>
+                    {tab.label}
+                  </Text>
+                  {tab.count != null && (
+                    <View style={[styles.tabBadge, isActive && styles.tabBadgeActive]}>
+                      <Text style={[styles.tabBadgeText, isActive && styles.tabBadgeTextActive]}>
+                        {tab.count}
+                      </Text>
+                    </View>
+                  )}
+                </TouchableOpacity>
+              );
+            })}
+          </View>
         </View>
-
         <FadeIn key={activeTab} duration={210} fromY={6} style={{ flex: 1 }}>
 
         {activeTab === "orders" && (
           <ScrollView
             style={styles.scroll}
             showsVerticalScrollIndicator={false}
-            contentContainerStyle={styles.scrollContent}
+            contentContainerStyle={scrollContent}
             refreshControl={
               <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={COLORS.primary} colors={[COLORS.primary]} />
             }
@@ -208,9 +218,9 @@ function OrdersScreenContent() {
                 onRetry={loadOrders}
               />
             ) : !authUser ? (
-              <SignInPrompt image={require("../../assets/hargeisa/screens-empty_orders.webp")} title={t("orders.signInTitle")} detail={t("orders.signInSub")} />
+              <ShoppingPrompt onAction={signIn} actionLabel={l("Sign in", "Soo gal")} image={require("../../assets/hargeisa/screens-empty_orders.webp")} title={t("orders.signInTitle")} subtitle={t("orders.signInSub")} />
             ) : orders.length === 0 ? (
-              <EmptyState compact image={require("../../assets/hargeisa/screens-empty_orders.webp")} title={l("No orders yet", "Weli dalab ma jiro")}
+              <ShoppingPrompt image={require("../../assets/hargeisa/screens-empty_orders.webp")} title={l("No orders yet", "Weli dalab ma jiro")}
                 subtitle={l("Your first order will appear here.", "Dalabkaaga koowaad halkan ayuu ka muuqan doonaa.")}
                 actionLabel={t("cart.startShopping")} onAction={() => router.push("/(tabs)/markets")} />
             ) : (
@@ -307,7 +317,6 @@ function OrdersScreenContent() {
                 )}
               </>
             )}
-            <View style={{ height: 120 }} />
           </ScrollView>
         )}
 
@@ -315,7 +324,7 @@ function OrdersScreenContent() {
           <ScrollView
             style={styles.scroll}
             showsVerticalScrollIndicator={false}
-            contentContainerStyle={styles.scrollContent}
+            contentContainerStyle={scrollContent}
             refreshControl={
               <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={COLORS.primary} colors={[COLORS.primary]} />
             }
@@ -335,10 +344,10 @@ function OrdersScreenContent() {
                 onRetry={loadOrders}
               />
             ) : !authUser ? (
-              <SignInPrompt image={require("../../assets/hargeisa/screens-tracking.webp")} title={l("Sign in to track deliveries", "Soo gal si aad ula socoto rarka")}
-                detail={l("Follow your shipments from purchase to delivery.", "La soco halka uu marayo dalabkaagu.")} />
+              <ShoppingPrompt onAction={signIn} actionLabel={l("Sign in", "Soo gal")} image={require("../../assets/hargeisa/screens-tracking.webp")} title={l("Sign in to track deliveries", "Soo gal si aad ula socoto rarka")}
+                subtitle={l("Follow your shipments from purchase to delivery.", "La soco halka uu marayo dalabkaagu.")} />
             ) : trackingOrders.length === 0 ? (
-              <EmptyState compact image={require("../../assets/hargeisa/screens-tracking.webp")} title={l("Nothing in transit", "Wax socda ma jiro")}
+              <ShoppingPrompt image={require("../../assets/hargeisa/screens-tracking.webp")} title={l("Nothing in transit", "Wax socda ma jiro")}
                 subtitle={l("Track active orders here as they ship.", "Dalabyada socda halkan kala soco.")}
                 actionLabel={l("View orders", "Eeg dalabyada")} onAction={() => setActiveTab("orders")} />
             ) : (
@@ -346,7 +355,6 @@ function OrdersScreenContent() {
                 <ActiveOrderCard key={order.id} order={order} index={i} />
               ))
             )}
-            <View style={{ height: 120 }} />
           </ScrollView>
         )}
 
@@ -359,14 +367,14 @@ function OrdersScreenContent() {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.warmWhite },
 
+  toolbar: { width: "100%", maxWidth: 760, alignSelf: "center", paddingHorizontal: SPACING.lg },
   /* ── Header ── */
   findOrder: { flexDirection: "row", alignItems: "center", gap: 6, minHeight: 44, paddingHorizontal: 14,
     backgroundColor: COLORS.white, borderRadius: RADIUS.pill, borderWidth: 1, borderColor: COLORS.border },
   findText: { fontFamily: FONTS.semibold, fontSize: 13, color: COLORS.black },
   header: {
     flexDirection: "row", alignItems: "center", gap: 8,
-    paddingHorizontal: SPACING.xl,
-    paddingTop: SPACING.sm,
+    paddingTop: 10,
     paddingBottom: SPACING.md,
   },
   headerTitle: {
@@ -380,8 +388,8 @@ const styles = StyleSheet.create({
   /* ── Tab Bar ── */
   tabBar: {
     flexDirection: "row",
-    marginHorizontal: SPACING.xl,
-    backgroundColor: COLORS.gray100,
+    borderWidth: 1, borderColor: COLORS.border,
+    backgroundColor: "#FFFFFFC9",
     borderRadius: RADIUS.lg,
     padding: 3,
     marginBottom: SPACING.lg,
@@ -397,15 +405,15 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.md,
   },
   tabActive: {
-    backgroundColor: COLORS.darkSurface,
+    backgroundColor: COLORS.primary,
     shadowColor: COLORS.black,
     shadowOpacity: 0.06,
     shadowRadius: 4,
     shadowOffset: { width: 0, height: 2 },
     elevation: 2,
   },
-  tabText: { flexShrink: 1, textAlign: "center", fontSize: 13, fontFamily: FONTS.semibold, color: COLORS.gray500 },
-  tabTextActive: { color: COLORS.white, fontFamily: FONTS.bold },
+  tabText: { flexShrink: 1, textAlign: "center", fontSize: 13, fontFamily: FONTS.semibold, color: COLORS.textSecondary },
+  tabTextActive: { color: COLORS.black, fontFamily: FONTS.bold },
   tabBadge: {
     minWidth: 18, height: 18, borderRadius: 9,
     backgroundColor: COLORS.gray200,
@@ -413,13 +421,14 @@ const styles = StyleSheet.create({
   },
   tabBadgeActive: { backgroundColor: COLORS.primaryBg },
   tabBadgeText: { fontSize: 10, fontFamily: FONTS.bold, color: COLORS.gray500 },
-  tabBadgeTextActive: { color: COLORS.primary },
+  tabBadgeTextActive: { color: COLORS.primaryDark },
 
   /* ── Scroll ── */
   scroll: { flex: 1 },
-  scrollContent: { paddingHorizontal: SPACING.xl },
+  scrollContent: { alignSelf: "center", width: "100%", maxWidth: 760, paddingHorizontal: SPACING.lg },
+  emptyContent: { flexGrow: 1, justifyContent: "center", paddingHorizontal: 0 },
 
-  cardPressed: { opacity: 0.88, transform: [{ scale: 0.98 }] },
+  cardPressed: { opacity: 0.88 },
 
   /* ── Orders: stats + filters + brand cards ── */
   statsRow: { flexDirection: "row", gap: SPACING.sm, marginBottom: SPACING.md },
@@ -435,7 +444,7 @@ const styles = StyleSheet.create({
 
   filterRow: { flexDirection: "row", flexWrap: "wrap", gap: SPACING.sm, marginBottom: SPACING.md },
   filterChip: {
-    paddingHorizontal: SPACING.md, paddingVertical: 10, borderRadius: RADIUS.pill,
+    justifyContent: "center", minHeight: 44, paddingHorizontal: SPACING.md, paddingVertical: 10, borderRadius: RADIUS.pill,
     backgroundColor: COLORS.white, borderWidth: 1, borderColor: COLORS.border,
   },
   filterChipActive: { backgroundColor: COLORS.primary, borderColor: COLORS.primary },

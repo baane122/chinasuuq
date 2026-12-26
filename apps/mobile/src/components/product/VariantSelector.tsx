@@ -1,5 +1,8 @@
 import React from "react";
-import { View, Text, TouchableOpacity, StyleSheet, ScrollView } from "react-native";
+import { View, Text, StyleSheet, ScrollView } from "react-native";
+import { GlassPressable } from "@/components/ui/Glass";
+import { usePrefersReduceMotion } from "@/lib/useReduceMotion";
+import { Check } from "lucide-react-native";
 import { Image } from "expo-image";
 import { COLORS, SPACING, RADIUS, FONTS } from "@/lib/theme";
 
@@ -43,6 +46,7 @@ export default function VariantSelector({
   onSelect,
   heading,
 }: VariantSelectorProps) {
+  const reduced = usePrefersReduceMotion();
   const dimensions = groups.filter((g) => g && g.options.length > 0);
   if (dimensions.length === 0) return null;
 
@@ -74,9 +78,8 @@ export default function VariantSelector({
                 {g.options.map((opt) => {
                   const active = selected === opt.label;
                   return (
-                    <TouchableOpacity
+                    <GlassPressable tone={active ? "peach" : "clear"}
                       key={`${g.name}-${opt.label}`}
-                      activeOpacity={0.8}
                       onPress={() => onSelect(g.name, opt.label)}
                       style={[styles.swatchBox, active && styles.swatchBoxActive]}
                       accessibilityRole="button"
@@ -87,7 +90,7 @@ export default function VariantSelector({
                         source={{ uri: opt.image ?? "" }}
                         style={styles.swatchImage}
                         contentFit="cover"
-                        transition={150}
+                        transition={reduced ? 0 : 150}
                         cachePolicy="memory-disk"
                         recyclingKey={opt.image ?? opt.label}
                         placeholder={COLORS.gray100}
@@ -95,6 +98,7 @@ export default function VariantSelector({
                         // the text label below it, never an empty hole.
                         onError={() => undefined}
                       />
+                      {active && <View style={styles.check}><Check size={14} color={COLORS.black} /></View>}
                       <View style={styles.swatchLabelWrap}>
                         <Text
                           style={[styles.swatchLabel, active && styles.swatchLabelActive]}
@@ -103,7 +107,7 @@ export default function VariantSelector({
                           {opt.label}
                         </Text>
                       </View>
-                    </TouchableOpacity>
+                    </GlassPressable>
                   );
                 })}
               </ScrollView>
@@ -112,22 +116,20 @@ export default function VariantSelector({
                 {g.options.map((opt) => {
                   const active = selected === opt.label;
                   return (
-                    <TouchableOpacity
+                    <GlassPressable tone={active ? "peach" : "clear"}
                       key={`${g.name}-${opt.label}`}
                       style={[styles.pill, active && styles.pillActive]}
                       onPress={() => onSelect(g.name, opt.label)}
-                      activeOpacity={0.7}
                       accessibilityRole="button"
                       accessibilityState={{ selected: active }}
                       accessibilityLabel={`${g.name}: ${opt.label}`}
                     >
                       <Text
                         style={[styles.pillText, active && styles.pillTextActive]}
-                        numberOfLines={1}
                       >
                         {opt.label}
                       </Text>
-                    </TouchableOpacity>
+                    </GlassPressable>
                   );
                 })}
               </View>
@@ -146,7 +148,7 @@ const styles = StyleSheet.create({
     color: COLORS.black,
     marginTop: SPACING.lg,
     marginBottom: -SPACING.xs,
-    paddingHorizontal: SPACING.xs,
+    paddingHorizontal: SPACING.lg,
   },
   card: {
     backgroundColor: COLORS.white,
@@ -154,6 +156,7 @@ const styles = StyleSheet.create({
     borderColor: COLORS.border,
     borderRadius: RADIUS.lg,
     padding: SPACING.lg,
+    marginHorizontal: SPACING.md,
     marginTop: SPACING.md,
   },
   groupHeader: {
@@ -172,24 +175,24 @@ const styles = StyleSheet.create({
   selectedValue: {
     fontSize: 12,
     fontFamily: FONTS.medium,
-    color: COLORS.primary,
+    color: COLORS.primaryDark,
     flexShrink: 1,
   },
-  swatchRow: { gap: SPACING.sm, paddingVertical: 2 },
+  swatchRow: { gap: SPACING.sm, paddingVertical: 5, paddingHorizontal: 3 },
+  check: { position: "absolute", top: 6, right: 6, borderRadius: 10, backgroundColor: COLORS.primary, padding: 3 },
   swatchBox: {
-    width: 76,
+    width: 86, padding: 3,
     borderRadius: RADIUS.md,
     borderWidth: 1.5,
     borderColor: COLORS.border,
-    overflow: "hidden",
-    backgroundColor: COLORS.white,
+    elevation: 1, shadowOpacity: .04,
   },
   swatchBoxActive: {
     borderColor: COLORS.primary,
   },
   swatchImage: {
     width: "100%",
-    height: 76,
+    height: 76, borderRadius: 9,
     backgroundColor: COLORS.gray100,
   },
   swatchLabelWrap: { paddingHorizontal: 4, paddingVertical: 4 },
@@ -199,15 +202,15 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
     textAlign: "center",
   },
-  swatchLabelActive: { color: COLORS.primary, fontFamily: FONTS.semibold },
+  swatchLabelActive: { color: COLORS.primaryDark, fontFamily: FONTS.semibold },
   pillRow: { flexDirection: "row", flexWrap: "wrap", gap: SPACING.sm },
   pill: {
-    minHeight: 40,
+    minHeight: 44, paddingVertical: 8, maxWidth: "100%",
     paddingHorizontal: SPACING.lg,
     borderRadius: RADIUS.pill,
     borderWidth: 1.5,
     borderColor: COLORS.border,
-    backgroundColor: COLORS.white,
+    elevation: 1, shadowOpacity: .04,
     justifyContent: "center",
     alignItems: "center",
   },
@@ -215,6 +218,6 @@ const styles = StyleSheet.create({
     borderColor: COLORS.primary,
     backgroundColor: COLORS.softOrange,
   },
-  pillText: { fontSize: 14, fontFamily: FONTS.semibold, color: COLORS.black },
-  pillTextActive: { color: COLORS.primary },
+  pillText: { textAlign: "center", fontSize: 14, fontFamily: FONTS.semibold, color: COLORS.black },
+  pillTextActive: { color: COLORS.primaryDark },
 });

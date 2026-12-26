@@ -10,15 +10,15 @@ import type { Product } from "@/types";
 import { ProductCard } from "./ProductCard";
 import { selectPopularPicks } from "./popularSelection";
 
-export function PopularPicks({ products }: { products: Product[] }) {
+export function PopularPicks({ products, columns = 2 }: { products: Product[]; columns?: 2 | 3 | 4 }) {
   const userId = useAuthStore((s) => s.user?.id);
   const picks = useMemo(() => selectPopularPicks(products), [products]);
   if (!picks.length) return null;
   // Never display one user's saved state to a second signed-in user.
-  return <Shelf key={userId ?? "guest"} userId={userId} products={picks} />;
+  return <Shelf key={userId ?? "guest"} userId={userId} products={picks} columns={columns} />;
 }
 
-function Shelf({ userId, products }: { userId?: string; products: Product[] }) {
+function Shelf({ userId, products, columns }: { userId?: string; products: Product[]; columns: 2 | 3 | 4 }) {
   const router = useRouter();
   const { locale } = useI18n();
   const so = locale === "so";
@@ -92,11 +92,12 @@ function Shelf({ userId, products }: { userId?: string; products: Product[] }) {
         </TouchableOpacity>
       </View>
       {/* Bounded at ten items. The parent list keeps exclusive vertical scrolling. */}
-      <View style={styles.grid}>
+      <View style={[styles.grid, { columnGap: columns === 2 ? "3%" : "2%" }]}>
         {products.map((product) => (
           <ProductCard
             key={product.id}
             product={product}
+            columns={columns}
             pick={{ saved: saved.has(product.id), saving: busy.has(product.id), toggle }}
             onPress={() => router.push({ pathname: "/product/[id]", params: { id: product.id } })}
           />
@@ -112,5 +113,5 @@ const styles = StyleSheet.create({
   title: { flexShrink: 1, fontSize: 20, fontFamily: FONTS.bold, color: COLORS.black, letterSpacing: -0.8 },
   more: { flexDirection: "row", alignItems: "center", gap: 1, minHeight: 44 },
   link: { fontSize: 12, color: COLORS.primaryDark, fontFamily: FONTS.semibold },
-  grid: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between" },
+  grid: { flexDirection: "row", flexWrap: "wrap" },
 });

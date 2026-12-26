@@ -1,3 +1,4 @@
+import { GlassPressable } from "@/components/ui/Glass";
 import { refreshUnreadBadge } from "@/lib/notificationPreferences";
 import { ScreenHeader } from "@/components/ui/ScreenHeader";
 import React, { useState, useEffect, useCallback } from "react";
@@ -176,19 +177,22 @@ function Inbox() {
   };
 
   return (
-    <SafeAreaView style={styles.container} edges={["top"]}>
+    <SafeAreaView style={styles.container}>
       <ScreenHeader fallback="/(tabs)/home" action={user ? (
-        <TouchableOpacity accessibilityRole="button" accessibilityLabel={tt("Notification settings", "Dejinta ogeysiisyada")}
+        <GlassPressable accessibilityRole="button" accessibilityLabel={tt("Notification settings", "Dejinta ogeysiisyada")}
           onPress={() => router.push("/notifications/settings")} style={styles.headerBtn}>
           <Settings2 color={COLORS.black} size={21} />
-        </TouchableOpacity>
+        </GlassPressable>
       ) : undefined}>{tt("Notifications", "Ogeysiisyada")}</ScreenHeader>
 
       {items.some((i) => !i.read) && (
-        <TouchableOpacity accessibilityRole="button" disabled={marking} onPress={markAllRead} style={styles.markBtn}>
-          {marking ? <ActivityIndicator color={COLORS.primary} /> :
-            <Text style={styles.markBtnText}>{tt("Mark all read", "Calaamadee dhammaan")}</Text>}
-        </TouchableOpacity>
+        <View style={styles.toolbar}>
+          <GlassPressable tone="peach" disabled={marking} onPress={markAllRead} style={styles.markBtn}
+            accessibilityState={{ disabled: marking, busy: marking }} accessibilityLabel={tt("Mark all read", "Calaamadee dhammaan")}>
+            {marking ? <ActivityIndicator color={COLORS.primary} /> :
+              <Text style={styles.markBtnText}>{tt("Mark all read", "Calaamadee dhammaan")}</Text>}
+          </GlassPressable>
+        </View>
       )}
 
       {!user ? (
@@ -260,11 +264,12 @@ function Inbox() {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.warmWhite },
   headerBtn: { minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" },
-  markBtn: { alignSelf: "flex-end", minHeight: 44, justifyContent: "center", paddingHorizontal: SPACING.lg },
+  toolbar: { width: "100%", maxWidth: 720, alignSelf: "center", paddingHorizontal: SPACING.lg, paddingTop: SPACING.md },
+  markBtn: { borderRadius: RADIUS.pill, alignSelf: "flex-end", minHeight: 44, justifyContent: "center", paddingHorizontal: SPACING.lg },
   markBtnText: { fontSize: 14, fontFamily: FONTS.semibold, color: "#A23A08" },
   center: { flex: 1, alignItems: "center", justifyContent: "center" },
-  guestWrap: { flex: 1, alignItems: "center", justifyContent: "center", padding: SPACING.lg },
-  list: { padding: SPACING.md, paddingBottom: SPACING.xxxl },
+  guestWrap: { width: "100%", maxWidth: 620, alignSelf: "center", flex: 1, alignItems: "center", justifyContent: "center", padding: SPACING.lg },
+  list: { width: "100%", maxWidth: 720, alignSelf: "center", padding: SPACING.md, paddingBottom: SPACING.xxxl },
   sep: { height: 1, backgroundColor: COLORS.border, marginHorizontal: SPACING.md },
   row: {
     flexDirection: "row",

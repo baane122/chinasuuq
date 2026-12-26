@@ -91,15 +91,15 @@ export default function SignupScreen() {
           : null,
       password:
         password.length === 0
-          ? t("Choose a password", "Dooro code-xufis")
+          ? t("Choose a password", "Dooro fure sir ah")
           : password.length < 6
-            ? t("Password must be at least 6 characters", "Code-xufis waa inuu noqdaa ugu yaraan 6 xaraf")
+            ? t("Password must be at least 6 characters", "Furaha sirta ahi waa inuu ka koobnaadaa ugu yaraan 6 xaraf")
             : null,
       confirm:
         confirmPassword.length === 0
-          ? t("Re-enter your password", "Dib geli code-xufiskaaga")
+          ? t("Re-enter your password", "Ku celi furaha")
           : confirmPassword !== password
-            ? t("Passwords do not match", "Code-xufisyadu isku ma aha")
+            ? t("Passwords do not match", "Labada fure isku mid ma aha")
             : null,
     };
   }, [name, email, phone, password, confirmPassword, t]);
@@ -258,15 +258,15 @@ export default function SignupScreen() {
       />
 
       <AuthField
-        label={t("Password", "Code-xufis")}
+        label={t("Password", "Furaha sirta ah")}
         value={password}
         onChangeText={setPassword}
         placeholder={t("Min 6 characters", "Ugu yaraan 6 xaraf")}
         icon={<Lock size={18} color={COLORS.textMuted} />}
         error={touched.password ? errors.password : null}
         secure
-        showLabel={t("Show password", "Muuji code-xufiska")}
-        hideLabel={t("Hide password", "Qari code-xufiska")}
+        showLabel={t("Show password", "Muuji furaha sirta ah")}
+        hideLabel={t("Hide password", "Qari furaha sirta ah")}
         labelTrailing={
           password.length > 0 ? (
             <Text style={[styles.strengthLabel, { color: strength.color }]}>
@@ -285,7 +285,7 @@ export default function SignupScreen() {
       />
 
       {password.length > 0 ? (
-        <View style={styles.strengthTrack} accessibilityLabel={t("Password strength", "Xooga code-xufiska")}>
+        <View style={styles.strengthTrack} accessibilityLabel={t("Password strength", "Xoogga furaha sirta ah")}>
           {[0, 1, 2, 3].map((i) => (
             <View
               key={i}
@@ -299,20 +299,20 @@ export default function SignupScreen() {
       ) : null}
 
       <AuthField
-        label={t("Confirm password", "Xaqiiji code-xufiska")}
+        label={t("Confirm password", "Xaqiiji furaha sirta ah")}
         value={confirmPassword}
         onChangeText={setConfirmPassword}
-        placeholder={t("Re-enter your password", "Dib geli code-xufiskaaga")}
+        placeholder={t("Re-enter your password", "Ku celi furaha")}
         icon={<Lock size={18} color={COLORS.textMuted} />}
         error={touched.confirm ? errors.confirm : null}
         secure
-        showLabel={t("Show password", "Muuji code-xufiska")}
-        hideLabel={t("Hide password", "Qari code-xufiska")}
+        showLabel={t("Show password", "Muuji furaha sirta ah")}
+        hideLabel={t("Hide password", "Qari furaha sirta ah")}
         trailing={
           passwordsMatch ? (
             <View
               style={styles.matchBox}
-              accessibilityLabel={t("Passwords match", "Code-xufisyadu way is waafaqsan yihiin")}
+              accessibilityLabel={t("Passwords match", "Labada fure way isku mid yihiin")}
             >
               <CheckCircle2 size={18} color={COLORS.success} />
             </View>

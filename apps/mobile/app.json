@@ -52,7 +52,7 @@
         "projectId": "a8484922-0c4f-4f79-b4be-f93fe1dd5747"
       }
     },
-    "runtimeVersion": "1.0.0-unified",
+    "runtimeVersion": "1.0.0-glass",
     "updates": {
       "fallbackToCacheTimeout": 0,
       "checkAutomatically": "ON_ERROR_RECOVERY",

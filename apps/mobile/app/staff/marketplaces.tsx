@@ -3,12 +3,14 @@
  * 
  * Staff-only view showing all marketplaces with session status and sync controls
  */
+import { GlassPressable } from "@/components/ui/Glass";
+import { ScreenHeader } from "@/components/ui/ScreenHeader";
 import React, { useEffect, useState } from "react";
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, Alert } from "react-native";
+import { View, Text, StyleSheet, ScrollView, ActivityIndicator, Alert } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
-import { ArrowLeft, Cookie } from "lucide-react-native";
-import { COLORS, SPACING, RADIUS } from "@/lib/theme";
+import { Cookie } from "lucide-react-native";
+import { COLORS, SPACING, RADIUS, FONTS } from "@/lib/theme";
 import { STAFF_MARKETPLACES } from "@/lib/staffMarketplaceCatalog";
 import { StaffMarketplaceCard } from "@/components/staff/StaffMarketplaceCard";
 import { useI18n } from "@/lib/i18n";
@@ -107,7 +109,7 @@ export default function StaffMarketplacesScreen() {
 
   if (!roleChecked) {
     return (
-      <SafeAreaView style={styles.container} edges={["top"]}>
+      <SafeAreaView style={styles.container}>
         <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
           <ActivityIndicator size="small" color={COLORS.primary} />
         </View>
@@ -117,27 +119,21 @@ export default function StaffMarketplacesScreen() {
 
   if (roleError && !isStaff) {
     return (
-      <SafeAreaView style={styles.container} edges={["top"]}>
-        <View style={styles.header}>
-          <TouchableOpacity onPress={() => router.canGoBack() ? router.back() : router.replace("/(tabs)/home")} style={styles.backButton}>
-            <ArrowLeft size={20} color="#111111" />
-          </TouchableOpacity>
-          <Text style={styles.title}>{tt("Staff Marketplaces", "Suuqyada Shaqaalaha")}</Text>
-          <View style={styles.spacer} />
-        </View>
-        <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: SPACING.xl }}>
-          <Text style={{ fontSize: 15, color: "#374151", textAlign: "center", marginBottom: SPACING.md }}>
+      <SafeAreaView style={styles.container}>
+        <ScreenHeader fallback="/(tabs)/home">{tt("Staff Marketplaces", "Suuqyada Shaqaalaha")}</ScreenHeader>
+        <ScrollView contentContainerStyle={styles.notice}>
+          <Text style={styles.noticeText}>
             {roleError}
           </Text>
-          <TouchableOpacity
+          <GlassPressable tone="primary"
             onPress={() => setAttempt((a) => a + 1)}
-            style={{ backgroundColor: "#FF5A0A", paddingHorizontal: SPACING.xl, paddingVertical: SPACING.sm, borderRadius: RADIUS.md }}
+            style={styles.noticeAction}
           >
-            <Text style={{ color: "#FFFFFF", fontSize: 14, fontWeight: "600" }}>
+            <Text style={styles.noticeActionText}>
               {tt("Retry", "Isku day mar kale")}
             </Text>
-          </TouchableOpacity>
-        </View>
+          </GlassPressable>
+        </ScrollView>
       </SafeAreaView>
     );
   }
@@ -147,116 +143,64 @@ export default function StaffMarketplacesScreen() {
        dismissible (Android hardware back / tap outside), and once dismissed the
        user was stranded with no header and no way out. */
     return (
-      <SafeAreaView style={styles.container} edges={["top"]}>
-        <View style={styles.header}>
-          <TouchableOpacity onPress={() => router.canGoBack() ? router.back() : router.replace("/(tabs)/home")} style={styles.backButton}>
-            <ArrowLeft size={20} color="#111111" />
-          </TouchableOpacity>
-          <Text style={styles.title}>{tt("Staff Marketplaces", "Suuqyada Shaqaalaha")}</Text>
-          <View style={styles.spacer} />
-        </View>
-        <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: SPACING.xl }}>
-          <Text style={{ fontSize: 15, color: "#374151", textAlign: "center", marginBottom: SPACING.md }}>
+      <SafeAreaView style={styles.container}>
+        <ScreenHeader fallback="/(tabs)/home">{tt("Staff Marketplaces", "Suuqyada Shaqaalaha")}</ScreenHeader>
+        <ScrollView contentContainerStyle={styles.notice}>
+          <Text style={styles.noticeText}>
             {tt(
               "This screen is for staff accounts only. Sign in with a staff account to manage marketplace sessions.",
               "Shaashaddan waa kuwa shaqaalaha ah oo kaliya. Gal akoon shaqaale si aad u maamusho fadhiga suuqyada."
             )}
           </Text>
-          <TouchableOpacity
+          <GlassPressable tone="primary"
             onPress={() => router.replace("/(auth)/login")}
-            style={{ backgroundColor: "#FF5A0A", paddingHorizontal: SPACING.xl, paddingVertical: SPACING.sm, borderRadius: RADIUS.md }}
+            style={styles.noticeAction}
           >
-            <Text style={{ color: "#FFFFFF", fontSize: 14, fontWeight: "600" }}>
+            <Text style={styles.noticeActionText}>
               {tt("Sign in", "Gal")}
             </Text>
-          </TouchableOpacity>
-        </View>
+          </GlassPressable>
+        </ScrollView>
       </SafeAreaView>
     );
   }
 
   return (
-    <SafeAreaView style={styles.container} edges={["top"]}>
+    <SafeAreaView style={styles.container}>
       {/* Header */}
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.canGoBack() ? router.back() : router.replace("/(tabs)/home")} style={styles.backButton}>
-          <ArrowLeft size={20} color="#111111" />
-        </TouchableOpacity>
-        <Text style={styles.title}>{tt("Staff Marketplaces", "Suuqyada Shaqaalaha")}</Text>
-        <View style={styles.spacer} />
-      </View>
+      <ScreenHeader fallback="/(tabs)/home">{tt("Staff Marketplaces", "Suuqyada Shaqaalaha")}</ScreenHeader>
 
-      {/* Info Banner */}
-      <View style={styles.infoBanner}>
-        <Cookie size={16} color="#FF5A0A" />
-        <Text style={styles.infoText}>
-          {tt(
-            'Open each marketplace below, log in inside the webview, then tap "Sync session" in the header to save the cookies.',
-            'Fur suuq kasta hoos, kudhex gal webview-ka, kadib taabo "Isku xidh fadhiga" ee madaxa si aad u kaydiso cookies-ka.'
-          )}
-        </Text>
-      </View>
-
-      {/* Marketplace List */}
-      <ScrollView style={styles.scroll}>
+      <ScrollView contentContainerStyle={styles.scroll}>
+        <View style={styles.infoBanner}>
+          <Cookie size={18} color={COLORS.primaryDark} />
+          <Text style={styles.infoText}>
+            {tt(
+              'Open each marketplace below, log in inside the webview, then tap "Sync session" in the header to save the cookies.',
+              'Fur suuq kasta hoos, kudhex gal webview-ka, kadib taabo "Isku xidh fadhiga" ee madaxa si aad u kaydiso cookies-ka.'
+            )}
+          </Text>
+        </View>
         {STAFF_MARKETPLACES.map((mp) => (
           <StaffMarketplaceCard key={mp.id} marketplace={mp} />
         ))}
-
-        <View style={styles.footer} />
       </ScrollView>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: "#FAFAFA",
+  container: { flex: 1, backgroundColor: COLORS.warmWhite },
+  notice: {
+    flexGrow: 1, width: "100%", maxWidth: 460, alignSelf: "center",
+    alignItems: "center", justifyContent: "center", gap: SPACING.lg, padding: SPACING.xl,
   },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingHorizontal: SPACING.lg,
-    paddingVertical: SPACING.md,
-    backgroundColor: "#FFFFFF",
-    borderBottomWidth: 1,
-    borderColor: "#E5E7EB",
-  },
-  backButton: {
-    padding: SPACING.xs,
-  },
-  title: {
-    fontSize: 18,
-    fontWeight: "700",
-    color: "#111111",
-  },
-  spacer: {
-    width: 40,
-  },
+  noticeText: { fontSize: 15, fontFamily: FONTS.regular, lineHeight: 22, color: COLORS.textSecondary, textAlign: "center" },
+  noticeAction: { minHeight: 48, borderRadius: RADIUS.pill, paddingHorizontal: SPACING.xxl, justifyContent: "center" },
+  noticeActionText: { textAlign: "center", color: COLORS.black, fontSize: 15, fontFamily: FONTS.semibold },
+  scroll: { width: "100%", maxWidth: 680, alignSelf: "center", padding: SPACING.lg, gap: SPACING.md },
   infoBanner: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: "#FFF7ED",
-    marginHorizontal: SPACING.lg,
-    marginTop: SPACING.md,
-    padding: SPACING.md,
-    borderRadius: RADIUS.md,
-    gap: SPACING.sm,
-    borderWidth: 1,
-    borderColor: "#FED7AA",
+    flexDirection: "row", alignItems: "flex-start", backgroundColor: COLORS.softOrange,
+    padding: SPACING.lg, borderRadius: RADIUS.lg, gap: SPACING.sm,
   },
-  infoText: {
-    flex: 1,
-    fontSize: 12,
-    color: "#C2410C",
-    lineHeight: 18,
-  },
-  scroll: {
-    flex: 1,
-    padding: SPACING.lg,
-  },
-  footer: {
-    height: 100,
-  },
+  infoText: { flex: 1, fontSize: 13, fontFamily: FONTS.medium, color: COLORS.primaryDark, lineHeight: 19 },
 });

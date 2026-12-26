@@ -1,3 +1,4 @@
+import { GlassFace, GlassPressable } from "@/components/ui/Glass";
 import { PickDetail } from "@/components/product/PickDetail";
 import { pickIndex } from "@/components/home/SavedPicks";
 import { listingMedia } from "@/lib/somaliaPicks";
@@ -9,13 +10,14 @@ import {
   View,
   Text,
   ScrollView,
-  TouchableOpacity,
   StyleSheet,
   Linking,
   Platform,
   Alert,
 } from "react-native";
-import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
+import { LinearGradient } from "expo-linear-gradient";
+import { marketplaceLabel } from "@/lib/marketApi";
+import { SafeAreaView } from "react-native-safe-area-context";
 import {
   Star,
   Truck,
@@ -54,9 +56,6 @@ import ProductSkeleton from "@/components/product/ProductSkeleton";
 import ScreenReveal from "@/components/product/ScreenReveal";
 import { useProductVariants } from "@/components/product/useProductVariants";
 import { RouteErrorBoundary } from "@/components/ui/ErrorBoundary";
-
-/** The sticky CTA bar is absolutely positioned; content must clear its height. */
-const BAR_BASE_HEIGHT = 50 + SPACING.lg * 2;
 
 /**
  * The MOQ evidence a stored product carries: the marketplace wording its MOQ was
@@ -131,7 +130,6 @@ export default function ProductDetailScreen() {
 
 function ProductDetailScreenContent() {
   const router = useRouter();
-  const insets = useSafeAreaInsets();
   const { id } = useLocalSearchParams<{ id: string }>();
   const { t, locale } = useI18n();
   const addItem = useCartStore((s) => s.addItem);
@@ -364,12 +362,11 @@ function ProductDetailScreenContent() {
     <View style={styles.header}>
       <BackButton fallback="/(tabs)/home" />
       <Text style={styles.headerTitle} numberOfLines={1}>
-        {locale === "so" ? "Faahfaahinta Alaabta" : "Product Detail"}
+        {locale === "so" ? "Faahfaahinta alaabta" : "Product details"}
       </Text>
-      <TouchableOpacity
+      <GlassPressable
         style={styles.headerBtn}
         onPress={handleToggleFavorite}
-        activeOpacity={0.7}
         disabled={togglingFav || loading || !product}
         accessibilityRole="button"
         accessibilityState={{ selected: isFavorite }}
@@ -380,13 +377,13 @@ function ProductDetailScreenContent() {
           color={isFavorite ? COLORS.error : COLORS.black}
           fill={isFavorite ? COLORS.error : "transparent"}
         />
-      </TouchableOpacity>
+      </GlassPressable>
     </View>
   );
 
   if (loading) {
     return (
-      <SafeAreaView style={styles.container} edges={["top"]}>
+      <SafeAreaView style={styles.container}>
         {header}
         <ProductSkeleton />
       </SafeAreaView>
@@ -396,9 +393,9 @@ function ProductDetailScreenContent() {
   // Genuine failure: read as failure, with a way to try again.
   if (error && !product) {
     return (
-      <SafeAreaView style={styles.container} edges={["top"]}>
+      <SafeAreaView style={styles.container}>
         {header}
-        <View style={styles.stateWrap}>
+        <ScrollView contentContainerStyle={styles.stateWrap}>
           <View style={styles.stateIcon}>
             <WifiOff size={30} color={COLORS.warning} />
           </View>
@@ -410,11 +407,11 @@ function ProductDetailScreenContent() {
               ? "Xiriirka internetka ayaa u muuqda mid go'an. Isku day mar kale."
               : "The connection dropped before the item arrived. Try again."}
           </Text>
-          <TouchableOpacity style={styles.statePrimaryBtn} onPress={retry} activeOpacity={0.8}>
-            <RefreshCw size={16} color={COLORS.white} />
+          <GlassPressable tone="primary" style={styles.statePrimaryBtn} onPress={retry}>
+            <RefreshCw size={16} color={COLORS.black} />
             <Text style={styles.statePrimaryText}>{locale === "so" ? "Isku day mar kale" : "Try again"}</Text>
-          </TouchableOpacity>
-        </View>
+          </GlassPressable>
+        </ScrollView>
       </SafeAreaView>
     );
   }
@@ -422,9 +419,9 @@ function ProductDetailScreenContent() {
   // Distinct "not found": the row genuinely isn't there — empty, not broken.
   if (notFound || !product) {
     return (
-      <SafeAreaView style={styles.container} edges={["top"]}>
+      <SafeAreaView style={styles.container}>
         {header}
-        <View style={styles.stateWrap}>
+        <ScrollView contentContainerStyle={styles.stateWrap}>
           <View style={styles.stateIcon}>
             <SearchX size={30} color={COLORS.gray400} />
           </View>
@@ -436,20 +433,19 @@ function ProductDetailScreenContent() {
               ? "Alaabtan waa laga yaabaa in la saaray ama aanan diyaar ahayn."
               : "This item may have been removed or isn't available yet."}
           </Text>
-          <TouchableOpacity style={styles.stateSecondaryBtn} onPress={retry} activeOpacity={0.8}>
+          <GlassPressable style={styles.stateSecondaryBtn} onPress={retry}>
             <RefreshCw size={15} color={COLORS.primary} />
             <Text style={styles.stateSecondaryText}>{locale === "so" ? "Dib u eeg" : "Check again"}</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
+          </GlassPressable>
+          <GlassPressable tone="peach"
             style={styles.stateLink}
             onPress={() => router.push("/search")}
-            activeOpacity={0.7}
           >
             <Text style={styles.stateLinkText}>
               {locale === "so" ? "Raadi alaab kale" : "Browse other products"}
             </Text>
-          </TouchableOpacity>
-        </View>
+          </GlassPressable>
+        </ScrollView>
       </SafeAreaView>
     );
   }
@@ -484,13 +480,14 @@ function ProductDetailScreenContent() {
   const description = displayDescription(product, locale);
 
   return (
-    <SafeAreaView style={styles.container} edges={["top", "left", "right"]}>
+    <SafeAreaView style={styles.container}>
+      <LinearGradient colors={["#FFF0DE", "#FFFBF6", "#FFFFFF"]} locations={[0, .44, 1]} style={StyleSheet.absoluteFill} />
       {header}
 
       <ScrollView
         showsVerticalScrollIndicator={false}
         style={styles.scroll}
-        contentContainerStyle={[styles.scrollContent, { paddingBottom: BAR_BASE_HEIGHT + insets.bottom + SPACING.xl }]}
+        contentContainerStyle={styles.scrollContent}
       >
         <ScreenReveal>
           {images.length > 0 || product.video ? (
@@ -517,7 +514,7 @@ function ProductDetailScreenContent() {
               <View style={styles.platformBadge}>
                 <ShieldCheck size={12} color={COLORS.primaryDark} />
                 <Text style={styles.platformText}>
-                  {t("product.platform")}: {product.marketplace}
+                  {t("product.platform")} · {marketplaceLabel(product.marketplace)}
                 </Text>
               </View>
               {Boolean(product.category) && (
@@ -529,7 +526,7 @@ function ProductDetailScreenContent() {
               )}
             </View>
 
-            <Text style={styles.productName} numberOfLines={3}>
+            <Text accessibilityRole="header" style={styles.productName} numberOfLines={3}>
               {displayTitle(product, locale)}
             </Text>
 
@@ -543,9 +540,9 @@ function ProductDetailScreenContent() {
                   {cnyRange} · {locale === "so" ? "qiimaha warshadda" : "supplier price"}
                 </Text>}
               </View>
-              <View style={styles.stockWrap}>
+              <View style={[styles.stockWrap, { backgroundColor: product.stock_status === "in_stock" ? COLORS.successBg : COLORS.warningBg }]}>
                 <View style={[styles.stockDot, { backgroundColor: stockInfo.color }]} />
-                <Text style={[styles.stockText, { color: stockInfo.color }]}>
+                <Text style={[styles.stockText, { color: product.stock_status === "in_stock" ? "#096342" : "#854507" }]}>
                   {stockInfo.label}
                 </Text>
               </View>
@@ -657,17 +654,19 @@ function ProductDetailScreenContent() {
             <Text style={styles.qtyQuickLabel}>{locale === "so" ? "Xulasho degdeg ah" : "Quick quantities"}</Text>
             <View style={styles.qtyQuickRow}>
               {suggestedQtys.map((q) => (
-                <TouchableOpacity
+                <GlassPressable
                   key={q}
+                  tone={qty === q ? "peach" : "clear"}
+                  accessibilityState={{ selected: qty === q }}
+                  accessibilityLabel={locale === "so" ? `Tirada ${q}` : `Quantity ${q}`}
                   style={[styles.qtyQuickBtn, qty === q && styles.qtyQuickBtnActive]}
                   onPress={() => {
                     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
                     setQty(q);
                   }}
-                  activeOpacity={0.7}
                 >
                   <Text style={[styles.qtyQuickText, qty === q && styles.qtyQuickTextActive]}>{q}</Text>
-                </TouchableOpacity>
+                </GlassPressable>
               ))}
             </View>
 
@@ -718,9 +717,9 @@ function ProductDetailScreenContent() {
                 {description}
               </Text>
               {description.length > 180 && (
-                <TouchableOpacity
+                <GlassPressable
                   onPress={() => setDescExpanded(!descExpanded)}
-                  activeOpacity={0.7}
+                  accessibilityState={{ expanded: descExpanded }}
                   style={styles.expandBtn}
                 >
                   <Text style={styles.expandText}>
@@ -737,7 +736,7 @@ function ProductDetailScreenContent() {
                   ) : (
                     <ChevronDown size={16} color={COLORS.primary} />
                   )}
-                </TouchableOpacity>
+                </GlassPressable>
               )}
             </View>
           </ScreenReveal>
@@ -750,36 +749,31 @@ function ProductDetailScreenContent() {
         />
       </ScrollView>
 
-      {/* Sticky bottom bar — safe-area aware, sits above the home indicator. */}
-      <View
-        style={[
-          styles.bottomBar,
-          { paddingBottom: insets.bottom + SPACING.lg },
-        ]}
-      >
+      {/* The dock participates in layout so wrapped labels never cover the last action. */}
+      <View style={styles.bottomBar}>
+        <GlassFace radius={33} />
         {orderable ? (
           <>
-            <TouchableOpacity style={styles.buyNowBtn} onPress={() => addProduct(true)} accessibilityRole="button" activeOpacity={0.8}>
+            <GlassPressable tone="primary" style={styles.buyNowBtn} onPress={() => addProduct(true)} accessibilityRole="button">
               <Text style={styles.buyNowText}>{user?.id ? t("product.buyNow") : locale === "so" ? "Soo gal si aad u iibsato" : "Sign in to buy"}</Text>
-            </TouchableOpacity>
-            {!!user?.id && <TouchableOpacity style={styles.addToCartBtn} onPress={() => addProduct(false)} accessibilityRole="button" activeOpacity={0.8}>
+            </GlassPressable>
+            {!!user?.id && <GlassPressable tone="dark" style={styles.addToCartBtn} onPress={() => addProduct(false)} accessibilityRole="button">
               <Text style={styles.addToCartText}>{t("product.addToCart")}</Text>
-            </TouchableOpacity>}
+            </GlassPressable>}
           </>
         ) : (
-          <TouchableOpacity style={styles.buyNowBtn} onPress={requestQuote} accessibilityRole="button" activeOpacity={0.8}>
+          <GlassPressable tone="primary" style={styles.buyNowBtn} onPress={requestQuote} accessibilityRole="button">
             <Text style={styles.buyNowText}>{locale === "so" ? "Codso qiime" : "Request a quote"}</Text>
-          </TouchableOpacity>
+          </GlassPressable>
         )}
-        <TouchableOpacity
+        <GlassPressable tone="whatsapp"
           style={styles.whatsappBtn}
           onPress={handleWhatsAppOrder}
-          activeOpacity={0.8}
           accessibilityRole="button"
-          accessibilityLabel="Order on WhatsApp"
+          accessibilityLabel={locale === "so" ? "Ku dalbo WhatsApp" : "Order on WhatsApp"}
         >
-          <MessageCircle size={22} color={COLORS.white} />
-        </TouchableOpacity>
+          <MessageCircle size={22} color={COLORS.black} />
+        </GlassPressable>
       </View>
     </SafeAreaView>
   );
@@ -795,15 +789,13 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     alignItems: "center",
     paddingHorizontal: SPACING.lg,
-    paddingVertical: SPACING.md,
-    backgroundColor: COLORS.white,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.border,
+    paddingVertical: 9,
+    alignSelf: "center", width: "100%", maxWidth: 650,
   },
-  headerBtn: { width: 44, height: 44, justifyContent: "center", alignItems: "center" },
+  headerBtn: { width: 44, height: 44, borderRadius: 22, justifyContent: "center", alignItems: "center" },
   headerTitle: { letterSpacing: -0.35, fontSize: 16, fontFamily: FONTS.bold, color: COLORS.black, flexShrink: 1, marginHorizontal: SPACING.sm },
   scroll: { flex: 1 },
-  scrollContent: {},
+  scrollContent: { width: "100%", alignSelf: "center", maxWidth: 650, paddingBottom: 22 },
   infoCard: {
     padding: SPACING.lg,
     backgroundColor: COLORS.white,
@@ -819,11 +811,11 @@ const styles = StyleSheet.create({
     elevation: 2,
   },
   productName: {
-    fontSize: 19,
+    fontSize: 21,
     fontFamily: FONTS.bold,
     color: COLORS.black,
-    lineHeight: 26,
-    letterSpacing: -0.2,
+    lineHeight: 27,
+    letterSpacing: -0.55,
     marginTop: SPACING.sm,
   },
   provenanceRow: {
@@ -840,24 +832,24 @@ const styles = StyleSheet.create({
     maxWidth: "55%",
   },
   categoryPillText: {
-    fontSize: 10,
+    fontSize: 11,
     fontFamily: FONTS.semibold,
     color: COLORS.textSecondary,
     textTransform: "uppercase",
     letterSpacing: 0.5,
   },
   priceRow: {
-    flexDirection: "row",
+    flexDirection: "row", flexWrap: "wrap", gap: 8,
     justifyContent: "space-between",
-    alignItems: "flex-end",
+    alignItems: "center",
     marginTop: SPACING.md,
   },
-  priceBlock: { flexDirection: "column", flexShrink: 1 },
-  usdLine: { flexDirection: "row", alignItems: "baseline", gap: SPACING.xs },
-  price: { fontSize: 28, fontFamily: FONTS.bold, color: COLORS.primary, letterSpacing: -0.6 },
+  priceBlock: { flexDirection: "column", flexShrink: 1, maxWidth: "100%" },
+  usdLine: { flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", gap: SPACING.xs },
+  price: { fontSize: 29, fontFamily: FONTS.bold, color: COLORS.primaryDark, letterSpacing: -0.8, fontVariant: ["tabular-nums"] },
   estTag: { fontSize: 11, fontFamily: FONTS.medium, color: COLORS.textMuted },
   priceCNY: { fontSize: 13, color: COLORS.textSecondary, marginTop: 2 },
-  stockWrap: { flexDirection: "row", alignItems: "center", gap: 5, marginBottom: 3 },
+  stockWrap: { flexDirection: "row", alignItems: "center", gap: 6, borderRadius: 17, paddingHorizontal: 10, paddingVertical: 7 },
   stockDot: { width: 7, height: 7, borderRadius: 3.5 },
   stockText: { fontSize: 12, fontFamily: FONTS.semibold },
   statStrip: {
@@ -871,8 +863,8 @@ const styles = StyleSheet.create({
   statCell: { flex: 1, alignItems: "center", gap: 2 },
   statDivider: { width: StyleSheet.hairlineWidth, height: 26, backgroundColor: COLORS.gray300 },
   statValueRow: { flexDirection: "row", alignItems: "center", gap: 4 },
-  statValue: { fontSize: 15, fontFamily: FONTS.bold, color: COLORS.black },
-  statLabel: { fontSize: 10, fontFamily: FONTS.medium, color: COLORS.textMuted },
+  statValue: { flexShrink: 1, fontSize: 15, fontFamily: FONTS.bold, color: COLORS.black },
+  statLabel: { fontSize: 11, fontFamily: FONTS.medium, color: COLORS.textMuted },
   provenanceNote: {
     fontSize: 11,
     fontFamily: FONTS.regular,
@@ -889,12 +881,12 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
     borderRadius: RADIUS.pill,
   },
-  platformText: { fontSize: 10, fontFamily: FONTS.bold, color: COLORS.primaryDark, textTransform: "uppercase", letterSpacing: 0.4 },
+  platformText: { flexShrink: 1, fontSize: 11, fontFamily: FONTS.bold, color: COLORS.primaryDark, textTransform: "uppercase", letterSpacing: 0.4 },
   shippingCard: {
     marginTop: SPACING.md,
     padding: SPACING.md,
-    backgroundColor: COLORS.softOrange,
-    borderRadius: RADIUS.md,
+    backgroundColor: COLORS.primaryBg,
+    borderRadius: RADIUS.lg,
   },
   shippingRow: { flexDirection: "row", alignItems: "flex-start", gap: SPACING.sm },
   shippingBody: { flex: 1 },
@@ -920,7 +912,7 @@ const styles = StyleSheet.create({
     marginTop: SPACING.md,
   },
   sectionTitle: {
-    fontSize: 15,
+    fontSize: 17,
     fontFamily: FONTS.bold,
     color: COLORS.black,
     marginBottom: SPACING.md,
@@ -936,7 +928,7 @@ const styles = StyleSheet.create({
   moqBadge: {
     fontSize: 12,
     fontFamily: FONTS.semibold,
-    color: COLORS.primary,
+    color: COLORS.primaryDark,
     backgroundColor: COLORS.primaryBg,
     paddingHorizontal: SPACING.sm,
     paddingVertical: 4,
@@ -954,10 +946,8 @@ const styles = StyleSheet.create({
   qtyQuickLabel: { fontSize: 12, fontFamily: FONTS.semibold, color: COLORS.textSecondary, marginBottom: SPACING.sm },
   qtyQuickRow: { flexDirection: "row", gap: SPACING.sm, marginBottom: SPACING.md, flexWrap: "wrap" },
   qtyQuickBtn: {
-    minWidth: 48,
-    height: 38,
-    borderRadius: RADIUS.md,
-    backgroundColor: COLORS.white,
+    minWidth: 48, minHeight: 44, paddingVertical: 7,
+    borderRadius: RADIUS.lg, shadowOpacity: .04, elevation: 1,
     borderWidth: 1,
     borderColor: COLORS.border,
     alignItems: "center",
@@ -989,6 +979,7 @@ const styles = StyleSheet.create({
   attrValue: { fontSize: 13, color: COLORS.black, fontFamily: FONTS.medium, lineHeight: 18 },
   descText: { fontSize: 14, color: COLORS.textSecondary, lineHeight: 22 },
   expandBtn: {
+    borderRadius: 22, paddingHorizontal: 14, alignSelf: "flex-start",
     flexDirection: "row",
     alignItems: "center",
     gap: 4,
@@ -996,55 +987,27 @@ const styles = StyleSheet.create({
     minHeight: 44,
     justifyContent: "center",
   },
-  expandText: { fontSize: 14, fontFamily: FONTS.semibold, color: COLORS.primary },
+  expandText: { flexShrink: 1, fontSize: 14, fontFamily: FONTS.semibold, color: COLORS.primaryDark },
   bottomBar: {
-    position: "absolute",
-    bottom: 0,
-    left: 0,
-    right: 0,
-    paddingHorizontal: SPACING.lg,
-    paddingTop: SPACING.lg,
-    backgroundColor: COLORS.white,
-    flexDirection: "row",
-    gap: SPACING.sm,
-    borderTopWidth: 1,
-    borderTopColor: COLORS.border,
-    shadowColor: COLORS.black,
-    shadowOffset: { width: 0, height: -4 },
-    shadowOpacity: 0.06,
-    shadowRadius: 8,
-    elevation: 8,
+    width: "95%", maxWidth: 628, alignSelf: "center", flexDirection: "row", gap: 8,
+    padding: 7, borderRadius: 33, marginVertical: 7, borderWidth: 1, borderColor: COLORS.border, backgroundColor: "#FFFFFFED",
+    shadowColor: "#552708", shadowOpacity: .13, shadowOffset: { width: 0, height: 3 }, shadowRadius: 13, elevation: 4,
   },
   buyNowBtn: {
-    flex: 1.2,
-    height: 50,
-    borderRadius: 14,
-    backgroundColor: COLORS.primary,
-    justifyContent: "center",
-    alignItems: "center",
+    flex: 1.2, minHeight: 52, padding: 8, borderRadius: 26, justifyContent: "center", alignItems: "center",
   },
   requestPrice: { fontSize: 18, fontFamily: FONTS.bold, color: COLORS.black },
   buyNowText: { fontSize: 15, fontFamily: FONTS.bold, textAlign: "center", color: COLORS.black },
   addToCartBtn: {
-    flex: 1,
-    height: 50,
-    borderRadius: 14,
-    backgroundColor: COLORS.black,
-    justifyContent: "center",
-    alignItems: "center",
+    flex: 1, minHeight: 52, padding: 8, borderRadius: 26, justifyContent: "center", alignItems: "center",
   },
   addToCartText: { textAlign: "center", fontSize: 15, fontFamily: FONTS.bold, color: COLORS.white },
   whatsappBtn: {
-    width: 50,
-    height: 50,
-    borderRadius: 14,
-    backgroundColor: COLORS.whatsapp,
-    justifyContent: "center",
-    alignItems: "center",
+    width: 52, height: 52, alignSelf: "center", borderRadius: 26, justifyContent: "center", alignItems: "center",
   },
   // Loading / error / empty states
   stateWrap: {
-    flex: 1,
+    flexGrow: 1, paddingVertical: SPACING.lg,
     justifyContent: "center",
     alignItems: "center",
     paddingHorizontal: SPACING.xxl,
@@ -1078,7 +1041,7 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.lg,
     marginBottom: SPACING.md,
   },
-  statePrimaryText: { color: COLORS.white, fontSize: 15, fontFamily: FONTS.bold },
+  statePrimaryText: { color: COLORS.black, fontSize: 15, fontFamily: FONTS.bold },
   stateSecondaryBtn: {
     flexDirection: "row",
     alignItems: "center",
@@ -1089,7 +1052,7 @@ const styles = StyleSheet.create({
     paddingVertical: SPACING.md,
     borderRadius: RADIUS.lg,
   },
-  stateSecondaryText: { color: COLORS.primary, fontSize: 14, fontFamily: FONTS.semibold },
-  stateLink: { padding: SPACING.md, minHeight: 44, justifyContent: "center" },
-  stateLinkText: { color: COLORS.textSecondary, fontSize: 14, fontFamily: FONTS.medium, textDecorationLine: "underline" },
+  stateSecondaryText: { color: COLORS.primaryDark, fontSize: 14, fontFamily: FONTS.semibold },
+  stateLink: { marginTop: 12, borderRadius: 22, paddingHorizontal: SPACING.lg, paddingVertical: SPACING.md, minHeight: 44, justifyContent: "center" },
+  stateLinkText: { color: COLORS.primaryDark, fontSize: 14, fontFamily: FONTS.semibold, textAlign: "center" },
 });

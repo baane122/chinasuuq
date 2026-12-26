@@ -52,7 +52,7 @@ export default function QuotePage() {
           <Link className="sf-quote-browse" href="/#markets">
             {locale === "so" ? "Fiiri suuqyada" : "Explore the markets"}
           </Link>
-          <Image className="mt-9 hidden rounded-3xl md:block" width={1000} height={667}
+          <Image loading="eager" className="mt-9 hidden rounded-3xl md:block" width={1000} height={667}
             src="/images/storefront/boutique.webp" alt="" />
         </div>
         <Suspense fallback={<Loader2 className="mx-auto size-8 animate-spin text-brand-600" />}>

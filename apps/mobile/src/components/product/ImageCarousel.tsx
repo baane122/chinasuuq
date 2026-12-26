@@ -1,16 +1,17 @@
-import React, { useCallback, useMemo, useRef, useState } from "react";
-import { type ComponentRef } from "react";
+import React, { type ComponentRef, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   View,
   Text,
   ScrollView,
   TouchableOpacity,
-  Dimensions,
+  useWindowDimensions,
   Linking,
   StyleSheet,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from "react-native";
+import { GlassFace } from "@/components/ui/Glass";
+import { usePrefersReduceMotion } from "@/lib/useReduceMotion";
 import { useI18n } from "@/lib/i18n";
 import { Image } from "expo-image";
 import { Play, Maximize, Package } from "lucide-react-native";
@@ -18,8 +19,6 @@ import * as Haptics from "expo-haptics";
 import { COLORS, SPACING, RADIUS, FONTS } from "@/lib/theme";
 import GalleryZoomModal from "./GalleryZoomModal";
 
-const { width: SCREEN_WIDTH } = Dimensions.get("window");
-const IMAGE_SIZE = SCREEN_WIDTH - SPACING.lg * 2;
 
 /**
  * A scraped listing can carry 30+ full-size photos. Only the page you are on and
@@ -46,6 +45,10 @@ interface ImageCarouselProps {
 
 export default function ImageCarousel({ images, videoUrl, illustration }: ImageCarouselProps) {
   const so = useI18n().locale === "so";
+  const reduced = usePrefersReduceMotion();
+  const { width, height } = useWindowDimensions();
+  const [pageWidth, setPageWidth] = useState(Math.min(width, 650) - SPACING.lg * 2);
+  const frame = { width: pageWidth, height: Math.min(pageWidth, Math.max(220, height * .44)) };
   const [activeIndex, setActiveIndex] = useState(0);
   // Which pages failed to load — a dead CDN URL shows the bundled placeholder,
   // never a blank box.
@@ -53,6 +56,12 @@ export default function ImageCarousel({ images, videoUrl, illustration }: ImageC
   const [zoomOpen, setZoomOpen] = useState(false);
   const [zoomIndex, setZoomIndex] = useState(0);
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
+
+  // Keep the current photo centered after rotation or split-screen resizing.
+  const pageRef = useRef(0);
+  useEffect(() => {
+    scrollRef.current?.scrollTo({ x: pageRef.current * pageWidth, animated: false });
+  }, [pageWidth]);
 
   const hasVideo = Boolean(videoUrl);
   // The video occupies page 0 when present, shifting image pages by one so the
@@ -91,8 +100,12 @@ export default function ImageCarousel({ images, videoUrl, illustration }: ImageC
     (e: NativeSyntheticEvent<NativeScrollEvent>) => {
       // Recompute the page only when it actually changes; scrolling fires every
       // frame and a setState per frame re-rendered the whole gallery.
-      const idx = Math.round(e.nativeEvent.contentOffset.x / IMAGE_SIZE);
-      setActiveIndex((prev) => (prev === idx ? prev : Math.min(Math.max(idx, 0), totalPages - 1)));
+      const visible = e.nativeEvent.layoutMeasurement.width;
+      if (!visible) return;
+      const idx = Math.max(0, Math.min(Math.round(e.nativeEvent.contentOffset.x / visible), totalPages - 1));
+      if (pageRef.current === idx) return;
+      pageRef.current = idx;
+      setActiveIndex(idx);
     },
     [totalPages]
   );
@@ -107,8 +120,8 @@ export default function ImageCarousel({ images, videoUrl, illustration }: ImageC
   }, []);
 
   const scrollToPage = useCallback((page: number) => {
-    scrollRef.current?.scrollTo({ x: page * IMAGE_SIZE, animated: true });
-  }, []);
+    scrollRef.current?.scrollTo({ x: page * pageWidth, animated: !reduced });
+  }, [pageWidth, reduced]);
 
   const pages = useMemo(() => {
     const list: Array<{ key: string; kind: "video" | "image"; uri?: string }> = [];
@@ -120,11 +133,11 @@ export default function ImageCarousel({ images, videoUrl, illustration }: ImageC
   if (totalPages === 0) {
     return (
       <View style={styles.container}>
-        <View style={styles.emptyBox}>
-          <Image source={PLACEHOLDER} style={styles.image} contentFit="cover" transition={120} />
+        <View style={[styles.emptyBox, frame]}>
+          <Image source={PLACEHOLDER} style={styles.image} contentFit="cover" transition={reduced ? 0 : 120} />
           <View style={styles.emptyOverlay}>
             <Package size={26} color={COLORS.gray400} strokeWidth={1.6} />
-            <Text style={styles.emptyText}>No photo yet</Text>
+            <Text style={styles.emptyText}>{so ? "Sawir ma jiro" : "No photo yet"}</Text>
           </View>
         </View>
       </View>
@@ -137,6 +150,9 @@ export default function ImageCarousel({ images, videoUrl, illustration }: ImageC
     <View style={styles.container}>
       <ScrollView
         ref={scrollRef}
+        onLayout={({ nativeEvent }) => {
+          if (nativeEvent.layout.width > 0) setPageWidth(nativeEvent.layout.width);
+        }}
         horizontal
         pagingEnabled
         showsHorizontalScrollIndicator={false}
@@ -151,7 +167,9 @@ export default function ImageCarousel({ images, videoUrl, illustration }: ImageC
             return (
               <TouchableOpacity
                 key={page.key}
-                style={styles.imageWrapper}
+                style={[styles.imageWrapper, frame]}
+                accessibilityLabel={so ? "Daawo fiidiyowga" : "Play video"}
+                accessibilityRole="button"
                 activeOpacity={0.9}
                 onPress={() => openZoom(i)}
               >
@@ -160,7 +178,7 @@ export default function ImageCarousel({ images, videoUrl, illustration }: ImageC
                     source={{ uri: poster }}
                     style={styles.image}
                     contentFit="cover"
-                    transition={150}
+                    transition={reduced ? 0 : 150}
                     cachePolicy="memory-disk"
                     recyclingKey={poster}
                     onError={() => markFailed(0)}
@@ -175,6 +193,7 @@ export default function ImageCarousel({ images, videoUrl, illustration }: ImageC
                 </View>
                 <View style={styles.playCenter}>
                   <View style={styles.playCircle}>
+                    <GlassFace radius={29} tone="dark" />
                     <Play size={26} color={COLORS.white} fill={COLORS.white} />
                   </View>
                 </View>
@@ -185,19 +204,19 @@ export default function ImageCarousel({ images, videoUrl, illustration }: ImageC
           return (
             <TouchableOpacity
               key={page.key}
-              style={styles.imageWrapper}
+              style={[styles.imageWrapper, frame]}
               activeOpacity={0.9}
               onPress={() => openZoom(i)}
               disabled={failedPages.has(i)}
               accessibilityRole="button"
-              accessibilityLabel={`View photo ${i - imageOffset + 1} full screen`}
+              accessibilityLabel={so ? `Weynee sawirka ${i - imageOffset + 1}` : `View photo ${i - imageOffset + 1} full screen`}
             >
               {near && page.uri && !failedPages.has(i) ? (
                 <Image
                   source={{ uri: page.uri }}
                   style={styles.image}
-                  contentFit="cover"
-                  transition={150}
+                  contentFit="contain"
+                  transition={reduced ? 0 : 150}
                   cachePolicy="memory-disk"
                   recyclingKey={page.uri}
                   placeholder={COLORS.gray100}
@@ -211,7 +230,7 @@ export default function ImageCarousel({ images, videoUrl, illustration }: ImageC
               ) : failedPages.has(i) ? (
                 <View style={styles.imageFallback}>
                   <Image source={PLACEHOLDER} style={styles.fallbackImg} contentFit="cover" />
-                  <Text style={styles.fallbackText}>Photo unavailable</Text>
+                  <Text style={styles.fallbackText}>{so ? "Sawir ma jiro" : "Photo unavailable"}</Text>
                 </View>
               ) : (
                 <View style={styles.imagePlaceholder} />
@@ -222,7 +241,8 @@ export default function ImageCarousel({ images, videoUrl, illustration }: ImageC
       </ScrollView>
 
       {/* Page counter — "3/8". Video page counts as a page, photo label as idx. */}
-      {photoIndexForZoom >= 0 && !failedPages.has(activeIndex) && <View style={styles.counter}>
+      {photoIndexForZoom >= 0 && !failedPages.has(activeIndex) && <View style={styles.counter} pointerEvents="none">
+        <GlassFace radius={18} tone="dark" />
         <Maximize size={12} color={COLORS.white} />
         <Text style={styles.counterText}>
           {photoIndexForZoom + 1}/{images.length}
@@ -246,13 +266,14 @@ export default function ImageCarousel({ images, videoUrl, illustration }: ImageC
                 activeOpacity={0.8}
                 style={[styles.thumbBox, active && styles.thumbBoxActive]}
                 accessibilityRole="button"
-                accessibilityLabel={`Photo ${i + 1}`}
+                accessibilityState={{ selected: active }}
+                accessibilityLabel={so ? `Sawir ${i + 1}` : `Photo ${i + 1}`}
               >
                 <Image
                   source={{ uri }}
                   style={styles.thumbImage}
                   contentFit="cover"
-                  transition={120}
+                  transition={reduced ? 0 : 120}
                   cachePolicy="memory-disk"
                   recyclingKey={uri}
                   placeholder={COLORS.gray100}
@@ -281,8 +302,8 @@ export default function ImageCarousel({ images, videoUrl, illustration }: ImageC
 }
 
 const styles = StyleSheet.create({
-  container: { backgroundColor: COLORS.white, padding: SPACING.lg },
-  imageWrapper: { width: IMAGE_SIZE, height: IMAGE_SIZE },
+  container: { paddingHorizontal: SPACING.lg, paddingVertical: SPACING.sm },
+  imageWrapper: { backgroundColor: COLORS.white, overflow: "hidden", borderRadius: RADIUS.xxl },
   image: { width: "100%", height: "100%", borderRadius: RADIUS.xl },
   imagePlaceholder: {
     width: "100%",
@@ -301,7 +322,7 @@ const styles = StyleSheet.create({
   fallbackImg: { width: "60%", height: "60%", borderRadius: RADIUS.md, opacity: 0.5 },
   sampleLabel: { position: "absolute", bottom: 8, fontSize: 12, fontFamily: FONTS.medium, color: COLORS.gray700, backgroundColor: COLORS.white, padding: 6, borderRadius: 8 },
   fallbackText: { fontSize: 12, fontFamily: FONTS.medium, color: COLORS.textMuted },
-  emptyBox: { width: IMAGE_SIZE, height: IMAGE_SIZE, borderRadius: RADIUS.xl, overflow: "hidden" },
+  emptyBox: { borderRadius: RADIUS.xl, overflow: "hidden" },
   emptyOverlay: {
     ...FILL,
     alignItems: "center",
@@ -334,15 +355,15 @@ const styles = StyleSheet.create({
   },
   counter: {
     position: "absolute",
-    top: SPACING.xl,
-    right: SPACING.xl,
+    top: SPACING.lg,
+    right: SPACING.xxl,
     flexDirection: "row",
     alignItems: "center",
     gap: 4,
-    paddingHorizontal: SPACING.sm,
-    paddingVertical: 4,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: 7,
     borderRadius: RADIUS.pill,
-    backgroundColor: "rgba(0,0,0,0.5)",
+    backgroundColor: "rgba(32,25,19,0.72)",
   },
   counterText: { fontSize: 12, fontFamily: FONTS.semibold, color: COLORS.white },
   dotsRow: {

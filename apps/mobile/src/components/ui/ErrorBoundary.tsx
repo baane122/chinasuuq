@@ -1,5 +1,6 @@
+import { GlassPressable } from "@/components/ui/Glass";
 import React from "react";
-import { View, Text, TouchableOpacity, StyleSheet } from "react-native";
+import { View, Text, StyleSheet } from "react-native";
 import { useRouter } from "expo-router";
 import { AlertTriangle } from "lucide-react-native";
 import { COLORS, SPACING, RADIUS, FONTS } from "@/lib/theme";
@@ -64,9 +65,9 @@ export class ErrorBoundary extends React.Component<Props, State> {
           <Text style={styles.message}>
             {this.props.fallbackMessage || this.state.error?.message || "An unexpected error occurred."}
           </Text>
-          <TouchableOpacity style={styles.button} onPress={this.handleReset} activeOpacity={0.8}>
+          <GlassPressable tone="primary" style={styles.button} onPress={this.handleReset}>
             <Text style={styles.buttonText}>{this.props.retryLabel || "Try Again"}</Text>
-          </TouchableOpacity>
+          </GlassPressable>
         </View>
       );
     }
@@ -158,7 +159,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   buttonText: {
-    color: COLORS.white,
+    color: COLORS.black,
     fontSize: 16,
     fontFamily: FONTS.bold,
   },

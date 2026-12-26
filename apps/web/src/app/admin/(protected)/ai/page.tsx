@@ -1,5 +1,6 @@
 "use client";
 
+import { PageHeader } from "@/components/admin/ui";
 import { useState, useRef, useEffect } from "react";
 import { Sparkles, Send, Trash2, Loader2, Bot, User, Languages, PackageSearch, MessageSquareText, Copy, ShieldCheck, Package, Truck, ClipboardList, RefreshCw } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
@@ -194,31 +195,17 @@ export default function AdminAiPage() {
 
   return (
     <div className="flex min-w-0 flex-col gap-5">
-      {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand-500/10">
-            <Sparkles className="h-5 w-5 text-brand-500" />
-          </div>
-          <div>
-            <h1 className="text-lg font-bold text-dark-900 dark:text-neutral-100">AI Copilot</h1>
-            <p className="text-xs text-dark-900/60 dark:text-neutral-400">
-              Operational insights · draft studio · Somali translation
-            </p>
-          </div>
-        </div>
-        {chat.length > 0 && (
-          <button
-            disabled={busy}
-            onClick={() => { setChat([]); setError(null); setCopied(null); setCopyError(false); }}
-            className="flex items-center gap-1.5 rounded-lg border border-dark-900/10 px-3 py-1.5 text-xs font-medium text-dark-900/70 transition hover:bg-dark-900/5 dark:border-white/10 dark:text-neutral-300 dark:hover:bg-white/5"
-          >
-            <Trash2 className="h-3.5 w-3.5" /> Clear
+      <PageHeader title="AI Copilot" className="mb-0"
+        subtitle="Review operations, draft replies and translate to Somali."
+        actions={chat.length > 0 && (
+          <button disabled={busy} className="admin-btn-outline"
+            onClick={() => { setChat([]); setError(null); setCopied(null); setCopyError(false); }}>
+            <Trash2 size={15} /> Clear
           </button>
         )}
-      </div>
+      />
 
-      <section className="rounded-2xl border border-orange-200 bg-gradient-to-br from-orange-50 to-white p-5 text-dark-900 dark:border-orange-500/30 dark:from-dark-800 dark:to-dark-900 dark:text-neutral-100">
+      <section className="admin-card desk-briefing p-5">
         <div className="flex items-start gap-3">
           <ShieldCheck className="h-6 w-6 shrink-0 text-orange-600" />
           <div><h2 className="font-semibold">Operations briefing</h2><p className="mt-1 text-sm">Choose records, review the aggregate, then ask Copilot for risks and next steps. No identifiers or customer details are sent from this briefing.</p></div>
@@ -244,7 +231,7 @@ export default function AdminAiPage() {
             </label>)}
           </div>
           <details className="mt-3 text-xs"><summary className="cursor-pointer font-semibold">Preview exact aggregate sent ({chosen.length} selected)</summary><pre className="mt-1 whitespace-pre-wrap break-all rounded-lg bg-white p-3 dark:bg-dark-900">{JSON.stringify(selectionSummary(dataset, chosen), null, 2)}</pre></details>
-          <button disabled={!chosen.length || busy} onClick={summarize} className="mt-3 flex min-h-11 items-center gap-2 rounded-xl bg-brand-500 px-4 text-sm font-semibold text-dark-950 disabled:opacity-40"><Sparkles className="h-4 w-4" /> Generate briefing</button>
+          <button disabled={!chosen.length || busy} onClick={summarize} className="admin-btn-primary mt-3"><Sparkles className="h-4 w-4" /> Generate briefing</button>
         </>}
       </section>
       <section aria-label="Draft studio" className="admin-card p-4">
@@ -328,12 +315,12 @@ export default function AdminAiPage() {
           onChange={(e) => setInput(e.target.value)}
           aria-label="Message the copilot"
           placeholder={activeTaskDef ? activeTaskDef.placeholder : "Ask the copilot anything…"}
-          className="h-11 min-w-0 flex-1 rounded-lg border border-dark-900/10 bg-white px-4 text-sm text-dark-900 outline-none transition placeholder:text-dark-900/40 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 dark:border-white/10 dark:bg-dark-900 dark:text-neutral-100 dark:placeholder:text-neutral-500"
+          className="admin-input h-11 min-w-0 flex-1"
         />
         <button
           type="submit"
           disabled={busy || !input.trim()}
-          className="flex h-11 w-11 items-center justify-center rounded-lg bg-brand-500 text-dark-950 shadow-sm transition hover:brightness-110 disabled:opacity-40"
+          className="admin-btn-primary h-11 w-11 px-0"
           aria-label="Send"
         >
           <Send className="h-4.5 w-4.5" />

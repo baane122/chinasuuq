@@ -18,13 +18,13 @@ const screens = [
   },
   {
     image: "basket",
-    en: ["Review your basket", "Check quantities and service fees before you confirm an order."],
-    so: ["Hubi dambiishaada", "Hubi tirada alaabta iyo khidmadda adeegga ka hor intaadan xaqiijin dalabka."],
+    en: ["Review your basket", "Check items and adjust quantities before checkout."],
+    so: ["Hubi dambiishaada", "Hubi alaabta oo beddel tirada ka hor intaadan dalabka xaqiijin."],
   },
   {
     image: "tracking",
-    en: ["Follow a shipment", "See where a shipment is on its way from Yiwu to Hargeisa."],
-    so: ["La soco rarka", "Eeg halka uu marayo rarkaaga ka imanaya Yiwu ee ku socda Hargeysa."],
+    en: ["Follow a shipment", "Check the latest order status, from purchase to delivery."],
+    so: ["La soco rarka", "La soco xaaladda dalabkaaga laga bilaabo iibsiga ilaa gaarsiinta."],
   },
 ];
 
@@ -63,7 +63,7 @@ export default function AppTour() {
           <button type="button" className="cs-close" aria-label={so ? "Xir" : "Close preview"} onClick={() => dialog.current?.close()}><X /></button>
           <div className="cs-tour-image">
             <Image key={step.image} src={`/images/unified/${step.image}-${locale}.webp`}
-              alt={heading} width={780} height={1640} unoptimized />
+              alt={heading} width={780} height={1688} unoptimized />
           </div>
           <div className="cs-tour-info">
             <div aria-live="polite" aria-atomic="true">

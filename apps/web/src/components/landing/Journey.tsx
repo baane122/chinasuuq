@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowRight, ChevronLeft, ChevronRight, Check, ScanLine, MapPin } from "lucide-react";
+import { ArrowRight, ChevronLeft, ChevronRight, Check, ScanLine, MapPin, Search, Camera } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { useI18n } from "@/lib/i18n";
@@ -27,10 +27,18 @@ function ParcelScene({ step, so }: { step: number; so: boolean }) {
       {[110,145,187,229,277,337,398].map(r => <circle key={r} cx="280" cy="240" r={r} stroke="white" opacity=".29"/>)}
       <path d="M2 350Q235 2 573 139" stroke="white" strokeWidth="2" strokeDasharray="6 7" className="airway" />
     </svg>
-    <div className="parcel-floor" />
-    {["left","right","main"].map(pos => <Image key={pos} className={"parcel parcel-"+pos} src="/images/market/parcel.webp" width={850} height={850} alt="" />)}
+    <div className="parcel-start">
+      <div className="parcel-floor" />
+      <Image className="parcel parcel-main" src="/images/market/parcel.webp" width={850} height={850} alt="" />
+      <svg className="parcel-focus" viewBox="0 0 200 170" fill="none" stroke="white" strokeWidth="3" strokeLinecap="round">
+        <path d="M2 28V17Q2 2 17 2H30M170 2H183Q198 2 198 17V28M2 142V153Q2 168 17 168H30M170 168H183Q198 168 198 153V142"/>
+      </svg>
+      <div className="parcel-search"><Search />{so ? "Raadi ama geli xiriiriye" : "Search or paste a link"}<Camera /></div>
+    </div>
+    <Image className="parcel-inspect" src="/images/storefront/inspection.webp" width={1000} height={667} alt="" />
     <div className="parcel-laser"><ScanLine /></div>
-    <span className="parcel-seal"><Check /></span>
+    <span className="parcel-seal"><Check /> {so ? "Hubinta tayada" : "Quality inspection"}</span>
+    <Image className="parcel-recipient" src="/images/unified/recipient.webp" width={1100} height={1100} alt="" />
     <Image className="parcel-air" src="/images/storefront/plane.webp" width={680} height={453} alt=""/>
     <span className="parcel-pin"><MapPin />{so ? "Hargeysa" : "Hargeisa"}</span>
   </div>;
@@ -43,6 +51,7 @@ export default function Journey({motion, standalone = false}: {motion: boolean; 
   const [step, setStep] = useState(0);
   const [collapsed, setCollapsed] = useState(false);
   const section = useRef<HTMLElement>(null);
+  const swipe = useRef<{ x: number; y: number } | null>(null);
   const lastScrollStep = useRef(0);
   useEffect(() => {
     const stage = section.current;
@@ -81,10 +90,23 @@ export default function Journey({motion, standalone = false}: {motion: boolean; 
   return <section ref={section} className="market-story" id="how-it-works" aria-labelledby="market-story-title">
     <div className="market-sticky">
       <div className="sf-wrap market-journey">
-        <div className="market-demo">
+        <div className="market-demo"
+          onTouchStart={e => {
+            swipe.current = e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null;
+          }}
+          onTouchCancel={() => { swipe.current = null; }}
+          onTouchEnd={e => {
+            const start = swipe.current;
+            swipe.current = null;
+            if (!start) return;
+            const dx = e.changedTouches[0].clientX - start.x;
+            const dy = e.changedTouches[0].clientY - start.y;
+            if (Math.abs(dx) > Math.max(45, Math.abs(dy) * 1.4)) select(step + (dx < 0 ? 1 : -1));
+          }}>
           <ParcelScene step={step} so={so} />
           <div className="market-transport">
             <span aria-hidden="true">0{step+1} / 03</span>
+            <span className="sr-only" aria-live="polite">{steps[step][locale][0]}</span>
             <button onClick={() => select(step-1)} aria-label={so ? "Tallaabadii hore" : "Previous step"}><ChevronLeft /></button>
             <button onClick={() => select(step+1)} aria-label={so ? "Tallaabada xigta" : "Next step"}><ChevronRight /></button>
           </div>

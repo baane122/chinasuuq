@@ -73,7 +73,7 @@ export default function LoginScreen() {
       ok = false;
     }
     if (!password) {
-      setPasswordError(t("Enter your password", "Geli code-xufiskaaga"));
+      setPasswordError(t("Enter your password", "Geli furahaaga"));
       ok = false;
     }
     return ok;
@@ -185,7 +185,7 @@ export default function LoginScreen() {
       />
 
       <AuthField
-        label={t("Password", "Code-xufis")}
+        label={t("Password", "Furaha sirta ah")}
         value={password}
         onChangeText={(v) => {
           setPassword(v);
@@ -193,18 +193,18 @@ export default function LoginScreen() {
           if (errorMsg) setErrorMsg(null);
           if (sessionNotice) clearSessionNotice();
         }}
-        placeholder={t("Enter your password", "Geli code-xufiskaaga")}
+        placeholder={t("Enter your password", "Geli furahaaga")}
         icon={<Lock size={18} color={COLORS.textMuted} />}
         error={passwordError}
         secure
-        showLabel={t("Show password", "Muuji code-xufiska")}
-        hideLabel={t("Hide password", "Qari code-xufiska")}
+        showLabel={t("Show password", "Muuji furaha sirta ah")}
+        hideLabel={t("Hide password", "Qari furaha sirta ah")}
         labelTrailing={
           <Link replace href={{ pathname: "/(auth)/forgot-password", params: { resume } }} asChild>
             <TouchableOpacity
               hitSlop={{ top: 12, bottom: 12, left: 8, right: 8 }}
               accessibilityRole="link"
-              accessibilityLabel={t("Forgot password?", "Ma ilowday code-xufiska?")}
+              accessibilityLabel={t("Forgot password?", "Ma ilowday furaha sirta ah?")}
             >
               <Text style={styles.forgotLink}>{t("Forgot?", "Ma ilowday?")}</Text>
             </TouchableOpacity>

@@ -1,3 +1,4 @@
+import { GlassFace } from "@/components/ui/Glass";
 import React from "react";
 import { View, Text, StyleSheet } from "react-native";
 import { Check } from "lucide-react-native";
@@ -25,8 +26,9 @@ export default function StepIndicator({ steps, currentStep }: StepIndicatorProps
                   isActive && styles.circleActive,
                 ]}
               >
+                {(isCompleted || isActive) && <GlassFace tone="primary" radius={16} />}
                 {isCompleted ? (
-                  <Check size={14} color={COLORS.white} strokeWidth={3} />
+                  <Check size={14} color={COLORS.black} strokeWidth={3} />
                 ) : (
                   <Text
                     style={[
@@ -66,6 +68,7 @@ export default function StepIndicator({ steps, currentStep }: StepIndicatorProps
 
 const styles = StyleSheet.create({
   container: {
+    width: "100%", maxWidth: 720, alignSelf: "center",
     flexDirection: "row",
     alignItems: "flex-start",
     justifyContent: "center",
@@ -101,9 +104,10 @@ const styles = StyleSheet.create({
     color: COLORS.gray500,
   },
   stepNumActive: {
-    color: COLORS.white,
+    color: COLORS.black,
   },
   label: {
+    flexShrink: 1,
     fontSize: 11,
     fontFamily: FONTS.medium,
     color: COLORS.textSecondary,
@@ -111,10 +115,10 @@ const styles = StyleSheet.create({
     textAlign: "center",
   },
   labelCompleted: {
-    color: COLORS.primary,
+    color: COLORS.primaryDark,
   },
   labelActive: {
-    color: COLORS.primary,
+    color: COLORS.primaryDark,
     fontFamily: FONTS.semibold,
   },
   connector: {

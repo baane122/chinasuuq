@@ -1,3 +1,4 @@
+import { GlassPressable } from "@/components/ui/Glass";
 import { BackButton } from "@/components/ui/BackButton";
 import { ScreenHeader } from "@/components/ui/ScreenHeader";
 import React, { useCallback, useEffect, useRef, useState } from "react";
@@ -257,7 +258,7 @@ function OrderDetailScreenContent() {
 
   if (loading) {
     return (
-      <SafeAreaView style={styles.container} edges={["top"]}>
+      <SafeAreaView style={styles.container}>
         <ScreenHeader fallback="/(tabs)/orders">{tt("Loading...", "Soo dejin…")}</ScreenHeader>
         <View style={styles.loadingContainer}>
           <ActivityIndicator size="large" color={COLORS.primary} />
@@ -268,18 +269,18 @@ function OrderDetailScreenContent() {
 
   if (loadError && !order) {
     return (
-      <SafeAreaView style={styles.container} edges={["top"]}>
+      <SafeAreaView style={styles.container}>
         <ScreenHeader fallback="/(tabs)/orders">{tt("Order", "Dalabka")}</ScreenHeader>
         <View style={styles.loadingContainer}>
           <Text style={styles.notFoundText}>
             We couldn't reach the server to load this order. Check your connection and try again.
           </Text>
-          <Pressable
+          <GlassPressable tone="primary"
             style={({ pressed }) => [styles.primaryButtonSM, pressed && styles.primaryButtonPressed]}
             onPress={() => loadOrder()}
           >
             <Text style={styles.primaryButtonTextSmall}>{tt("Try again", "Isku day mar kale")}</Text>
-          </Pressable>
+          </GlassPressable>
         </View>
       </SafeAreaView>
     );
@@ -289,19 +290,19 @@ function OrderDetailScreenContent() {
     // Owner check failed (or guest) — deliberately vague so the screen never
     // confirms whether the UUID exists.
     return (
-      <SafeAreaView style={styles.container} edges={["top"]}>
+      <SafeAreaView style={styles.container}>
         <ScreenHeader fallback="/(tabs)/orders">{tt("Not available", "Lama heli karo")}</ScreenHeader>
         <View style={styles.loadingContainer}>
           <Lock size={36} color={COLORS.textMuted} style={{ marginBottom: SPACING.md }} />
           <Text style={styles.notFoundText}>
             {tt("This order isn't available on your account.", "Dalabkan lagama heli karo akoonkaaga.")}
           </Text>
-          <Pressable
+          <GlassPressable tone="primary"
             style={({ pressed }) => [styles.primaryButtonSM, pressed && styles.primaryButtonPressed]}
             onPress={() => router.canGoBack() ? router.back() : router.replace("/(tabs)/orders")}
           >
             <Text style={styles.primaryButtonTextSmall}>{tt("Go Back", "Dib u noqo")}</Text>
-          </Pressable>
+          </GlassPressable>
         </View>
       </SafeAreaView>
     );
@@ -309,23 +310,23 @@ function OrderDetailScreenContent() {
 
   if (!order) {
     return (
-      <SafeAreaView style={styles.container} edges={["top"]}>
+      <SafeAreaView style={styles.container}>
         <ScreenHeader fallback="/(tabs)/orders">{tt("Order Not Found", "Dalabka lama helin")}</ScreenHeader>
         <View style={styles.loadingContainer}>
           <Text style={styles.notFoundText}>{tt("This order could not be found.", "Dalabkan lama helin.")}</Text>
-          <View style={{ flexDirection: "row", gap: SPACING.md }}>
-            <Pressable
+          <View style={styles.retryActions}>
+            <GlassPressable tone="primary"
               style={({ pressed }) => [styles.primaryButtonSM, pressed && styles.primaryButtonPressed]}
               onPress={() => loadOrder()}
             >
               <Text style={styles.primaryButtonTextSmall}>{tt("Try again", "Isku day mar kale")}</Text>
-            </Pressable>
-            <Pressable
+            </GlassPressable>
+            <GlassPressable
               style={({ pressed }) => [styles.secondaryButton, pressed && styles.secondaryButtonPressed]}
               onPress={() => router.canGoBack() ? router.back() : router.replace("/(tabs)/orders")}
             >
               <Text style={styles.secondaryButtonText}>{tt("Go Back", "Dib u noqo")}</Text>
-            </Pressable>
+            </GlassPressable>
           </View>
         </View>
       </SafeAreaView>
@@ -337,7 +338,7 @@ function OrderDetailScreenContent() {
   const { events: timeline, current: statusLabel } = buildOrderProgress(order, so);
 
   return (
-    <SafeAreaView style={styles.container} edges={["top"]}>
+    <SafeAreaView style={styles.container}>
       {/* Header */}
       <View style={styles.header}>
         <BackButton fallback="/(tabs)/orders" />
@@ -351,9 +352,9 @@ function OrderDetailScreenContent() {
         {needsReview && <View style={styles.section}>
           <Text style={styles.sectionTitle}>{tt("Review cart", "Hubi dambiisha")}</Text>
           <Text style={styles.notFoundText}>{tt("This saved cart was not submitted because merchandise was below $150 after server pricing. Your selections are kept below. Reopen the products at current prices and add enough goods before placing a new order. No payment is requested.", "Dambiishan lama dirin sababtoo ah qiimaha alaabtu wuxuu ka hooseeyay $150. Alaabtii aad dooratay hoos ayay ku kaydsan tahay. Dib u fur alaabta qiimaha hadda jira oo ku dar alaab ku filan ka hor dalab cusub. Lacag laguma weydiin.")}</Text>
-          <Pressable style={styles.primaryButtonSM} onPress={() => router.push("/cart")}>
+          <GlassPressable tone="primary" style={styles.primaryButtonSM} onPress={() => router.push("/cart")}>
             <Text style={styles.primaryButtonTextSmall}>{tt("Open current basket", "Fur dambiisha hadda")}</Text>
-          </Pressable>
+          </GlassPressable>
         </View>}
         {/* Status Timeline */}
         <View style={styles.section}>
@@ -473,21 +474,21 @@ function OrderDetailScreenContent() {
 
         {/* Action Buttons */}
         <View style={styles.actions}>
-          {order.synced && <Pressable
+          {order.synced && <GlassPressable tone="primary"
             style={({ pressed }) => [
               styles.primaryButton,
               pressed && styles.primaryButtonPressed,
             ]}
             onPress={handleTrack}
           >
-            <Truck size={18} color={COLORS.white} />
+            <Truck size={18} color={COLORS.black} />
             <Text style={styles.primaryButtonText}>{tt("Track Shipment", "La soco rarka")}</Text>
-          </Pressable>}
+          </GlassPressable>}
 
           {/* Owner-or-staff only: reaching this render already passed the
               ownership gate above, `!locked` keeps that explicit. */}
           {!locked && order && order.status !== "delivered" && order.status !== "cancelled" ? (
-            <Pressable
+            <GlassPressable tone="peach"
               style={({ pressed }) => [
                 styles.updateButton,
                 pressed && styles.updateButtonPressed,
@@ -504,11 +505,11 @@ function OrderDetailScreenContent() {
               <Text style={[styles.updateButtonText, { color: COLORS.error }]}>
                 {updating ? tt("Cancelling…", "La joojinayo…") : tt("Cancel order", "Jooji dalabka")}
               </Text>
-            </Pressable>
+            </GlassPressable>
           ) : null}
 
           <View style={styles.secondaryButtons}>
-            <Pressable
+            <GlassPressable
               style={({ pressed }) => [
                 styles.secondaryButton,
                 pressed && styles.secondaryButtonPressed,
@@ -517,7 +518,7 @@ function OrderDetailScreenContent() {
             >
               <MessageCircle size={18} color={COLORS.success} />
               <Text style={[styles.secondaryButtonText, { color: COLORS.success }]}>{tt("Contact Support", "La xiriir taageerada")}</Text>
-            </Pressable>
+            </GlassPressable>
           </View>
         </View>
 
@@ -529,9 +530,10 @@ function OrderDetailScreenContent() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.warmWhite },
-  loadingContainer: { flex: 1, justifyContent: "center", alignItems: "center" },
+  loadingContainer: { width: "100%", maxWidth: 620, alignSelf: "center", padding: SPACING.lg, flex: 1, justifyContent: "center", alignItems: "center" },
   notFoundText: { fontSize: 16, color: COLORS.textSecondary, marginBottom: SPACING.lg, textAlign: "center" },
   header: {
+    width: "100%", maxWidth: 760, alignSelf: "center",
     flexDirection: "row",
     alignItems: "center",
     paddingHorizontal: SPACING.lg,
@@ -542,7 +544,7 @@ const styles = StyleSheet.create({
   },
   headerTitle: { letterSpacing: -0.35, flex: 1, fontSize: 18, fontWeight: "600", color: COLORS.black, fontFamily: FONTS.bold, marginLeft: SPACING.sm },
   headerRight: { maxWidth: "43%", marginLeft: SPACING.sm },
-  content: { flex: 1 },
+  content: { width: "100%", maxWidth: 720, alignSelf: "center", flex: 1 },
   section: { paddingHorizontal: SPACING.lg, paddingTop: SPACING.xl },
   sectionTitle: { fontSize: 16, fontWeight: "600", color: COLORS.black, marginBottom: SPACING.md, fontFamily: FONTS.semibold },
   itemRow: {
@@ -563,7 +565,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  itemInfo: { flex: 1, marginLeft: SPACING.md },
+  itemInfo: { flex: 1, marginRight: SPACING.sm, marginLeft: SPACING.md },
   itemName: { fontSize: 14, fontWeight: "500", color: COLORS.black, fontFamily: FONTS.medium },
   itemQty: { fontSize: 12, color: COLORS.textSecondary, marginTop: 4, fontFamily: FONTS.regular },
   itemPrice: { fontSize: 15, fontWeight: "600", color: COLORS.black, fontFamily: FONTS.semibold },
@@ -578,7 +580,7 @@ const styles = StyleSheet.create({
   summaryLabel: { fontSize: 14, color: COLORS.textSecondary, fontFamily: FONTS.regular, flex: 1, marginRight: SPACING.sm },
   summaryValue: { fontSize: 14, color: COLORS.black, fontFamily: FONTS.medium },
   summaryDivider: { height: 1, backgroundColor: COLORS.border, marginVertical: SPACING.md },
-  summaryTotalLabel: { fontSize: 15, fontWeight: "600", color: COLORS.black, fontFamily: FONTS.semibold },
+  summaryTotalLabel: { flex: 1, marginRight: SPACING.sm, fontSize: 15, fontWeight: "600", color: COLORS.black, fontFamily: FONTS.semibold },
   summaryTotalValue: { fontSize: 16, fontWeight: "700", color: COLORS.primary, fontFamily: FONTS.bold },
   paidValue: { flexShrink: 1, fontSize: 14, fontWeight: "600", color: COLORS.success, fontFamily: FONTS.semibold },
   infoCard: {
@@ -603,7 +605,8 @@ const styles = StyleSheet.create({
     minHeight: 52,
   },
   primaryButtonPressed: { opacity: 0.8 },
-  primaryButtonText: { color: COLORS.white, fontSize: 16, fontWeight: "600", marginLeft: SPACING.sm, fontFamily: FONTS.semibold },
+  primaryButtonText: { flexShrink: 1, textAlign: "center", color: COLORS.black, fontSize: 16, fontWeight: "600", marginLeft: SPACING.sm, fontFamily: FONTS.semibold },
+  retryActions: { width: "100%", maxWidth: 380, gap: SPACING.md },
   primaryButtonSM: {
     backgroundColor: COLORS.primary,
     borderRadius: RADIUS.md,
@@ -612,7 +615,7 @@ const styles = StyleSheet.create({
     minHeight: 48,
     justifyContent: "center",
   },
-  primaryButtonTextSmall: { color: COLORS.white, fontSize: 15, fontWeight: "600", textAlign: "center", fontFamily: FONTS.semibold },
+  primaryButtonTextSmall: { color: COLORS.black, fontSize: 15, fontWeight: "600", textAlign: "center", fontFamily: FONTS.semibold },
   updateButton: {
     flexDirection: "row",
     alignItems: "center",
@@ -624,11 +627,11 @@ const styles = StyleSheet.create({
     marginTop: SPACING.md,
   },
   updateButtonPressed: { opacity: 0.8 },
-  updateButtonText: { color: COLORS.primary, fontSize: 16, fontWeight: "600", marginLeft: SPACING.sm, fontFamily: FONTS.semibold },
+  updateButtonText: { flexShrink: 1, textAlign: "center", color: COLORS.primary, fontSize: 16, fontWeight: "600", marginLeft: SPACING.sm, fontFamily: FONTS.semibold },
   buttonDisabled: { opacity: 0.5 },
   secondaryButtons: { flexDirection: "row", marginTop: SPACING.md, gap: SPACING.md },
   secondaryButton: {
-    flex: 1,
+    flexGrow: 1,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
@@ -640,6 +643,6 @@ const styles = StyleSheet.create({
     minHeight: 48,
   },
   secondaryButtonPressed: { opacity: 0.7 },
-  secondaryButtonText: { color: COLORS.primary, fontSize: 14, fontWeight: "600", marginLeft: SPACING.sm, fontFamily: FONTS.semibold },
-  bottomPadding: { height: 100 },
+  secondaryButtonText: { flexShrink: 1, textAlign: "center", color: COLORS.primary, fontSize: 14, fontWeight: "600", marginLeft: SPACING.sm, fontFamily: FONTS.semibold },
+  bottomPadding: { height: SPACING.xxl },
 });

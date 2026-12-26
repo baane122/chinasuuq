@@ -1,5 +1,6 @@
+import { GlassPressable } from "@/components/ui/Glass";
 import React, { useEffect, useRef } from "react";
-import { Animated, View, Text, StyleSheet, Pressable, useWindowDimensions } from "react-native";
+import { Animated, View, Text, StyleSheet, useWindowDimensions } from "react-native";
 import { usePrefersReduceMotion } from "@/lib/useReduceMotion";
 import { Image } from "expo-image";
 import { Package } from "lucide-react-native";
@@ -63,13 +64,13 @@ export function EmptyState({
       <Text accessibilityRole="header" style={[styles.title, compact && styles.titleCompact]}>{title}</Text>
       {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
       {actionLabel && onAction ? (
-        <Pressable
+        <GlassPressable tone="primary"
           accessibilityRole="button"
           style={({ pressed }) => [styles.action, pressed && { opacity: 0.85 }]}
           onPress={onAction}
         >
           <Text style={styles.actionText}>{actionLabel}</Text>
-        </Pressable>
+        </GlassPressable>
       ) : null}
     </View>
   );

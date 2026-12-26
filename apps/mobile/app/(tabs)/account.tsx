@@ -1,7 +1,12 @@
+import { useDockInset } from "@/components/ui/dockMetrics";
+import { SHOP_WIDTH, TabWash } from "@/components/home/TabCanvas";
+import { Image } from "expo-image";
+import { LinearGradient } from "expo-linear-gradient";
+import { GlassPressable, GlassFace } from "@/components/ui/Glass";
 import { useSavedPicks } from "@/components/home/SavedPicks";
 import { expo as appConfig } from "../../app.json";
 import React, { useCallback, useState } from "react";
-import { View, Text, StyleSheet, ScrollView, Pressable, Alert, ActivityIndicator } from "react-native";
+import { View, Text, StyleSheet, ScrollView, Pressable, Alert, useWindowDimensions } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect, useRouter } from "expo-router";
 import {
@@ -46,6 +51,9 @@ type MenuItem = {
 
 export default function AccountScreen() {
   const saved = useSavedPicks();
+  const dockInset = useDockInset();
+  const { width, fontScale } = useWindowDimensions();
+  const wide = width >= 720 && fontScale <= 1.3;
   const { t, locale } = useI18n();
   const router = useRouter();
   const user = useAuthStore((s) => s.user);
@@ -237,48 +245,54 @@ export default function AccountScreen() {
     { title: so ? "ChinaSuuq" : "ChinaSuuq", ids: ["about", "privacy", "terms", ...(user ? ["logout"] : [])] },
   ];
   return (
-    <SafeAreaView style={styles.container} edges={["top"]}>
+    <SafeAreaView style={styles.container} edges={["top", "left", "right"]}>
+      <TabWash />
       <ScrollView
         style={styles.content}
+        contentContainerStyle={{ paddingBottom: dockInset + 16 }}
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.heading}>
           <Text accessibilityRole="header" style={styles.title}>{t("nav.account")}</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel={t("nav.notifications")}
-            style={styles.notifications} onPress={() => router.push("/notifications")}><Bell size={20} color={COLORS.black} /></Pressable>
+          <GlassPressable accessibilityRole="button" accessibilityLabel={t("nav.notifications")}
+            style={styles.notifications} onPress={() => router.push("/notifications")}><Bell size={20} color={COLORS.black} /></GlassPressable>
         </View>
         {/* Profile Card — guest or logged-in */}
         {!user ? (
-          <View style={styles.guestCard}>
-            <View style={styles.guestRow}>
-              <View style={styles.guestIcon}>
-                <User size={28} color={COLORS.white} />
-              </View>
+          <FadeIn fromY={7}>
+            <LinearGradient
+              colors={["#FFF0DE", "#FFE6CB", "#FFD09A"]}
+              start={{ x: 0, y: 0.35 }} end={{ x: 1, y: 1 }}
+              style={[styles.guestCard, wide && styles.guestWide]}
+            >
+              <View style={styles.guestHalo} />
               <View style={styles.guestInfo}>
-                <Text style={styles.guestTitle}>
-                  {locale === "en" ? "Welcome" : "Soo dhawoow"}
+                <Text style={[styles.guestTitle, wide && styles.titleWide]}>
+                  {so ? "Soo dhawoow" : "Welcome"}
                 </Text>
-                <Text style={styles.guestSub}>
-                  {locale === "en"
-                    ? "Sign in to save orders, addresses & wishlist"
-                    : "Soo gal si aad u kaydiso dalabyada iyo cinwaanada."}
-                </Text>
+                <Text style={[styles.guestSub, wide && styles.copyWide]}>{so
+                  ? "Soo gal si aad u kaydiso dalabyada iyo cinwaannada."
+                  : "Sign in to save orders, addresses and favourites."}</Text>
+                <GlassPressable tone="primary" accessibilityRole="button"
+                  style={styles.signInBtn}
+                  onPress={() => {
+                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                    router.push({pathname: "/(auth)/login", params: {resume: "1"}});
+                  }}
+                >
+                  <Text style={styles.signInText}>{so ? "Soo gal" : "Sign in"}</Text>
+                  <ChevronRight size={16} color={COLORS.black} />
+                </GlassPressable>
               </View>
-              <Pressable accessibilityRole="button"
-                style={({ pressed }) => [styles.signInBtn, pressed && { opacity: 0.8 }]}
-                onPress={() => {
-                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                  router.push({pathname: "/(auth)/login", params: {resume: "1"}});
-                }}
-              >
-                <Text style={styles.signInText}>
-                  {locale === "en" ? "Sign In" : "Gal"}
-                </Text>
-              </Pressable>
-            </View>
-          </View>
+              <Image
+                source={require("../../assets/hargeisa/orbit.webp")}
+                contentFit="contain" style={styles.guestArt} accessible={false}
+              />
+            </LinearGradient>
+          </FadeIn>
         ) : (
           <View style={styles.profileCard}>
+            <GlassFace tone="dark" radius={RADIUS.xl} />
             <View style={styles.profileRow}>
               <View style={styles.avatar}>
                 <User size={28} color={COLORS.white} />
@@ -330,52 +344,52 @@ export default function AccountScreen() {
           <Text style={{ color: COLORS.error, fontSize: 12, fontFamily: FONTS.medium }}>{so ? "Xiriir ma jiro" : "Offline"}</Text>
         </View>}
 
-        {groups.map((group, i) => (
-          <FadeIn key={group.title} delay={i * 42}>
-          <Text accessibilityRole="header" style={styles.section}>{group.title}</Text>
-          <View style={styles.menuCard}>
-          {group.ids.map((id, index) => {
-            const item = menuItems.find((entry) => entry.id === id)!;
-            return (
-            <React.Fragment key={item.id}>
-              {index > 0 && <View style={styles.menuDivider} />}
-              <Pressable
-                accessibilityRole="button"
-                style={({ pressed }) => [styles.menuItem, pressed && { backgroundColor: COLORS.softOrange }]}
-                onPress={() => handleMenuPress(item)}
-                android_ripple={{ color: COLORS.gray100 }}
-              >
-                <View style={styles.menuIcon}>{item.icon}</View>
-                <View style={styles.menuTextBlock}>
-                  <Text
-                    style={[
-                      styles.menuLabel,
-                      item.textColor ? { color: item.textColor } : null,
-                    ]}
-                  >
-                    {item.label}
-                  </Text>
-                  {item.subtitle ? (
-                    <Text style={styles.menuSubtitle}>
-                      {item.subtitle}
-                    </Text>
-                  ) : null}
-                </View>
-                <ChevronRight size={18} color={COLORS.gray400} />
-              </Pressable>
-            </React.Fragment>
-            );
-          })}
-          </View>
-          </FadeIn>
-        ))}
+        <View style={wide && styles.groupsWide}>
+          {groups.map((group, i) => (
+            <FadeIn key={group.title} delay={i * 42} style={wide && styles.groupWide}>
+              <Text accessibilityRole="header" style={[styles.section, wide && styles.headingWide]}>{group.title}</Text>
+              <View style={[styles.menuCard, wide && styles.groupCardWide]}>
+                {group.ids.map((id, index) => {
+                  const item = menuItems.find((entry) => entry.id === id)!;
+                  return (
+                    <React.Fragment key={item.id}>
+                      {index > 0 && <View style={styles.menuDivider} />}
+                      <Pressable
+                        accessibilityRole="button"
+                        style={({ pressed }) => [styles.menuItem, wide && styles.roomyItem, pressed && { backgroundColor: COLORS.softOrange }]}
+                        onPress={() => handleMenuPress(item)}
+                        android_ripple={{ color: COLORS.gray100 }}
+                      >
+                        <View style={styles.menuIcon}><GlassFace tone="peach" radius={12} />{item.icon}</View>
+                        <View style={styles.menuTextBlock}>
+                          <Text
+                            style={[
+                              styles.menuLabel,
+                              item.textColor ? { color: item.textColor } : null,
+                            ]}
+                          >
+                            {item.label}
+                          </Text>
+                          {item.subtitle ? (
+                            <Text style={styles.menuSubtitle}>
+                              {item.subtitle}
+                            </Text>
+                          ) : null}
+                        </View>
+                        <ChevronRight size={18} color={COLORS.gray400} />
+                      </Pressable>
+                    </React.Fragment>
+                  );
+                })}
+              </View>
+            </FadeIn>
+          ))}
+        </View>
 
         {/* Footer */}
         <View style={styles.footer}>
           <Text style={styles.version}>ChinaSuuq v{appConfig.version}</Text>
         </View>
-
-        <View style={styles.bottomPadding} />
       </ScrollView>
     </SafeAreaView>
   );
@@ -387,6 +401,7 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.warmWhite,
   },
   content: {
+    width: "100%", maxWidth: SHOP_WIDTH, alignSelf: "center",
     flex: 1,
   },
 
@@ -410,49 +425,29 @@ const styles = StyleSheet.create({
   section: { fontFamily: FONTS.bold, fontSize: 17, color: COLORS.black, letterSpacing: -0.4, marginHorizontal: 19, marginTop: 24 },
   // Guest sign-in card
   guestCard: {
-    marginHorizontal: SPACING.lg,
-    marginTop: SPACING.sm,
-    backgroundColor: COLORS.darkSurface,
-    borderRadius: RADIUS.xl,
-    padding: SPACING.xl,
-    shadowColor: COLORS.black,
-    shadowOpacity: 0.08,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 6,
+    overflow: "hidden",
+    flexDirection: "row", alignItems: "center", gap: 6,
+    marginHorizontal: SPACING.lg, marginTop: SPACING.md, borderRadius: 24,
+    paddingLeft: 20, paddingRight: 12, paddingVertical: 18,
   },
-  guestRow: {
-    flexWrap: "wrap",
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 14,
+  guestHalo: {
+    position: "absolute", width: "56%", aspectRatio: 1, right: "-9%", top: "6%", borderRadius: RADIUS.pill,
+    borderWidth: 1, borderColor: "#FFFFFFA6", backgroundColor: "#FFF6E755",
   },
-  guestIcon: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
-    backgroundColor: "rgba(255,255,255,0.12)",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  guestInfo: { flex: 1, minWidth: 140 },
+  guestWide: { paddingLeft: 32, paddingRight: 52, paddingVertical: 14 },
+  titleWide: { fontSize: 31, letterSpacing: -1.2, marginBottom: 8 },
+  copyWide: { fontSize: 15, lineHeight: 22, marginBottom: 6 },
+  guestArt: { width: "39%", maxWidth: 172, aspectRatio: 1 },
+  guestInfo: { flex: 1, minWidth: 0 },
   guestTitle: {
-    fontSize: 17,
-    fontFamily: FONTS.bold,
-    color: COLORS.white,
-    marginBottom: 4,
+    fontSize: 23, letterSpacing: -0.8, fontFamily: FONTS.bold,
+    color: COLORS.black, marginBottom: 5,
   },
-  guestSub: {
-    fontSize: 12,
-    fontFamily: FONTS.regular,
-    color: "rgba(255,255,255,0.78)",
-    lineHeight: 17,
-  },
+  guestSub: { fontSize: 13, fontFamily: FONTS.regular, color: COLORS.gray700, lineHeight: 18 },
   signInBtn: {
-    backgroundColor: COLORS.primary,
-    paddingHorizontal: SPACING.lg,
-    minHeight: 44, justifyContent: "center",
-    borderRadius: RADIUS.pill,
+    flexDirection: "row", alignItems: "center", gap: 5, alignSelf: "flex-start",
+    paddingHorizontal: SPACING.lg, marginTop: 12,
+    minHeight: 44, justifyContent: "center", borderRadius: RADIUS.pill,
   },
   signInText: {
     fontSize: 14,
@@ -493,6 +488,7 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   displayLocation: {
+    flexShrink: 1,
     fontSize: 13,
     fontFamily: FONTS.regular,
     color: "rgba(255,255,255,0.6)",
@@ -527,7 +523,13 @@ const styles = StyleSheet.create({
   backendChecking: { backgroundColor: COLORS.gray100 },
 
   // Menu
+  groupsWide: { paddingHorizontal: SPACING.lg, flexDirection: "row", flexWrap: "wrap", columnGap: "2%" },
+  groupWide: { width: "49%" },
+  groupCardWide: { marginHorizontal: 0, flexGrow: 1 },
+  roomyItem: { flexGrow: 1 },
+  headingWide: { marginHorizontal: 2 },
   menuCard: {
+    shadowColor: "#7B4422", shadowRadius: 10, shadowOffset: { width: 0, height: 3 }, shadowOpacity: 0.05, elevation: 1,
     backgroundColor: COLORS.white,
     borderRadius: RADIUS.lg,
     marginHorizontal: SPACING.lg,
@@ -546,14 +548,14 @@ const styles = StyleSheet.create({
   menuIcon: {
     width: 36,
     height: 36,
-    borderRadius: 10,
+    borderRadius: 12,
     backgroundColor: COLORS.softOrange,
     alignItems: "center",
     justifyContent: "center",
     marginRight: SPACING.md,
   },
   menuLabel: {
-    flex: 1,
+    flexShrink: 1,
     fontSize: 15,
     fontFamily: FONTS.medium,
     color: COLORS.black,
@@ -579,7 +581,5 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
     fontFamily: FONTS.regular,
   },
-  bottomPadding: {
-    height: 100,
-  },
+
 });

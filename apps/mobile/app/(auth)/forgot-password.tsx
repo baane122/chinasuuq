@@ -95,7 +95,7 @@ export default function ForgotPasswordScreen() {
   if (sent) {
     return (
       <AuthScreen
-        tagline={t("Password reset", "Dib-u-dejinta code-xufiska")}
+        tagline={t("Password reset", "Dib-u-dejinta furaha sirta ah")}
         footer={<AuthTrustFooter text={t("Your data is secure and encrypted", "Xogtaada waa ammaan")} />}
       >
         <AuthHeading
@@ -132,7 +132,7 @@ export default function ForgotPasswordScreen() {
 
   return (
     <AuthScreen
-      tagline={t("Password reset", "Dib-u-dejinta code-xufiska")}
+      tagline={t("Password reset", "Dib-u-dejinta furaha sirta ah")}
       headerLeft={
         <AuthBackButton
           label={t("Back", "Dib u noqo")}
@@ -142,10 +142,10 @@ export default function ForgotPasswordScreen() {
       footer={<AuthTrustFooter text={t("Your data is secure and encrypted", "Xogtaada waa ammaan")} />}
     >
       <AuthHeading
-        title={t("Forgot your password?", "Ma ilowday code-xufiska?")}
+        title={t("Forgot your password?", "Ma ilowday furaha sirta ah?")}
         subtitle={t(
           "Enter your email and we'll send you a link to set a new password.",
-          "Geli iimaylkaaga waxaana ku soo diri doonnaa xiriir aad ku dejiso code-xufis cusub."
+          "Geli iimaylkaaga waxaana ku soo diri doonnaa xiriir aad ku dejiso fure cusub."
         )}
       />
 

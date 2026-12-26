@@ -37,6 +37,7 @@ export default function Story({ business = false }: { business?: boolean }) {
     <>
       <section className="sf-wrap sf-section sf-story sf-enter">
         <div>
+          <span className="market-kicker">{business ? (so ? "Ganacsatada" : "ChinaSuuq for business") : (so ? "Nagu saabsan" : "About ChinaSuuq")}</span>
           <h1 className="sf-title">{copy.title}<em>.</em></h1>
           <p className="sf-body">{copy.text}</p>
           <p id="benefits" className="sf-body">{copy.detail}</p>

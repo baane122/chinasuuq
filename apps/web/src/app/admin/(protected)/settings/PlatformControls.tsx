@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowUpRight, Smartphone, PanelsTopLeft, MessageCircle, ScanSearch, ShieldCheck, Activity, Database, Globe, KeyRound, Download, RefreshCw } from "lucide-react";
+import { ArrowUpRight, Smartphone, PanelsTopLeft, MessageCircle, ScanSearch, ShieldCheck, Database, Globe, KeyRound, Download, RefreshCw } from "lucide-react";
 import { useState, useRef } from "react";
 import { supabase } from "@/lib/supabase";
 import { androidDownload } from "@/lib/androidDownload";
@@ -16,12 +16,10 @@ const tools = [
 ];
 
 export function PlatformBanner() {
-  return <div className={s.hero}>
-    <div><div className={s.eyebrow}><Activity size={13}/> CONTROL CENTER · UNIFIED MARKET</div>
-      <h2>One platform. In your control.</h2>
-      <p>Manage the storefront, app, operations and service connections in one workspace.</p>
-    </div>
-    <div className={s.release}><Smartphone size={22}/><div><span>Android download</span><strong>v{androidDownload.version} · Build {androidDownload.build}</strong></div><a href={androidDownload.href} download aria-label="Download current Android APK"><Download size={18}/></a></div>
+  return <div className={s.release}>
+    <Smartphone size={19} aria-hidden />
+    <div><span>Android download</span><strong>v{androidDownload.version} · Build {androidDownload.build}</strong></div>
+    <a href={androidDownload.href} download aria-label="Download current Android APK"><Download size={17}/></a>
   </div>;
 }
 
@@ -29,7 +27,7 @@ export function PlatformControls() {
   return <section className={s.controls} aria-label="App and website controls">
     {tools.map(({ name, desc, label, href, Icon }) => (
       <Link key={name} href={href} className={s.control}>
-        <div className={s.controlTop}><span className={s.icon}><Icon size={22}/></span><span className={s.tag}>{label}</span><ArrowUpRight size={18}/></div>
+        <div className={s.controlTop}><span className={s.icon}><Icon size={22}/></span><span className={s.tag}>{label}</span></div>
         <h3>{name}</h3><p>{desc}</p><span className={s.open}>Open editor <ArrowUpRight size={14}/></span>
       </Link>
     ))}

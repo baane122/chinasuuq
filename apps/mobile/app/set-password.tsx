@@ -106,13 +106,13 @@ export default function SetPasswordScreen() {
       setErrorMsg(
         t(
           `Password must be at least ${MIN_LENGTH} characters`,
-          `Code-xufisku waa inuu ka badan yahay ${MIN_LENGTH} xaraf`
+          `Furaha sirta ahi waa inuu ka koobnaadaa ugu yaraan ${MIN_LENGTH} xaraf`
         )
       );
       return;
     }
     if (password !== confirm) {
-      setErrorMsg(t("The two passwords do not match", "Labada code-xufis isku ma aha"));
+      setErrorMsg(t("The two passwords do not match", "Labada fure isku mid ma aha"));
       return;
     }
     setLoading(true);
@@ -148,10 +148,10 @@ export default function SetPasswordScreen() {
             <CheckCircle2 size={32} color={COLORS.success} />
           </View>
           <AuthHeading
-            title={t("Password updated", "Code-xufiskii waa la beddelay")}
+            title={t("Password updated", "Furaha sirta ah waa la beddelay")}
             subtitle={t(
               "You are signed in. Use your new password next time.",
-              "Waa laguu gelinayaa. Code-xufiska cusub isticmaal markan xigta."
+              "Waad gashay. Marka xigta isticmaal furahaaga cusub."
             )}
           />
           <AuthSubmitButton
@@ -182,7 +182,7 @@ export default function SetPasswordScreen() {
   return (
     <ErrorBoundary>
       <AuthScreen
-        tagline={t("Password reset", "Dib-u-dejinta code-xufiska")}
+        tagline={t("Password reset", "Dib-u-dejinta furaha sirta ah")}
         headerLeft={
           <AuthBackButton
             label={t("Back to sign in", "Ku noqo galitaanka")}
@@ -195,10 +195,10 @@ export default function SetPasswordScreen() {
       >
         <View style={{ alignSelf: "center", marginBottom: 16 }}><Image source={require("../assets/icons/lock.webp")} style={{ width: 78, height: 78 }} contentFit="contain" /></View>
         <AuthHeading
-          title={t("Choose a new password", "Dooro code-xufis cusub")}
+          title={t("Choose a new password", "Dooro fure cusub")}
           subtitle={t(
             "Your new password must be at least 6 characters.",
-            "Code-xufiskaaga cusub waa inuu ugu yaraan 6 xaraf ka kooban yahay."
+            "Furahaaga cusub waa inuu ka koobnaadaa ugu yaraan 6 xaraf."
           )}
         />
 
@@ -208,7 +208,7 @@ export default function SetPasswordScreen() {
         ) : null}
 
         <AuthField
-          label={t("New password", "Code-xufis cusub")}
+          label={t("New password", "Fure cusub")}
           value={password}
           onChangeText={(v) => {
             setPassword(v);
@@ -225,8 +225,8 @@ export default function SetPasswordScreen() {
               : null
           }
           secure
-          showLabel={t("Show password", "Muuji code-xufiska")}
-          hideLabel={t("Hide password", "Qari code-xufiska")}
+          showLabel={t("Show password", "Muuji furaha sirta ah")}
+          hideLabel={t("Hide password", "Qari furaha sirta ah")}
           autoComplete="new-password"
           textContentType="newPassword"
           autoCapitalize="none"
@@ -237,7 +237,7 @@ export default function SetPasswordScreen() {
         />
 
         <AuthField
-          label={t("Confirm new password", "Xaqiiji code-xufiska cusub")}
+          label={t("Confirm new password", "Xaqiiji furaha cusub")}
           value={confirm}
           onChangeText={(v) => {
             setConfirm(v);
@@ -251,11 +251,11 @@ export default function SetPasswordScreen() {
             )
           }
           error={
-            mismatch ? t("The passwords do not match", "Code-xufisyadu isku ma aha") : null
+            mismatch ? t("The passwords do not match", "Labada fure isku mid ma aha") : null
           }
           secure
-          showLabel={t("Show password", "Muuji code-xufiska")}
-          hideLabel={t("Hide password", "Qari code-xufiska")}
+          showLabel={t("Show password", "Muuji furaha sirta ah")}
+          hideLabel={t("Hide password", "Qari furaha sirta ah")}
           autoComplete="new-password"
           textContentType="newPassword"
           autoCapitalize="none"
@@ -267,7 +267,7 @@ export default function SetPasswordScreen() {
         />
 
         <AuthSubmitButton
-          label={t("Save new password", "Kaydi code-xufiska cusub")}
+          label={t("Save new password", "Kaydi furaha cusub")}
           onPress={handleSubmit}
           loading={loading}
           disabled={!canSubmit}

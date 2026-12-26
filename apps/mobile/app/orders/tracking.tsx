@@ -1,3 +1,4 @@
+import { GlassPressable } from "@/components/ui/Glass";
 import { useAuthStore } from "@/store/auth";
 import { ScreenHeader } from "@/components/ui/ScreenHeader";
 import React, { useState, useEffect } from "react";
@@ -6,7 +7,6 @@ import {
   Text,
   StyleSheet,
   ScrollView,
-  Pressable,
   TextInput,
   ActivityIndicator,
   RefreshControl,
@@ -39,7 +39,7 @@ const TRACKING_IMG = require("../../assets/screens/tracking.webp");
 export default function TrackingScreen() {
   const owner = useAuthStore((s) => s.user?.id);
   const { locale, t } = useI18n();
-  if (!owner) return <SafeAreaView style={styles.container} edges={["top"]}>
+  if (!owner) return <SafeAreaView style={styles.container}>
     <ScreenHeader fallback="/(tabs)/orders">{t("orders.track")}</ScreenHeader>
     <SignInPrompt title={t("orders.signInTitle")} detail={locale === "so" ? "Soo gal si aad ula socoto dalabkaaga." : "Sign in to track an order on your account."} />
   </SafeAreaView>;
@@ -108,7 +108,7 @@ function TrackingScreenContent() {
   const progress = order ? buildOrderProgress(order, locale === "so") : null;
 
   return (
-    <SafeAreaView style={styles.container} edges={["top"]}>
+    <SafeAreaView style={styles.container}>
       {/* Header */}
       <ScreenHeader fallback="/(tabs)/orders">{t("orders.track")}</ScreenHeader>
 
@@ -146,7 +146,7 @@ function TrackingScreenContent() {
               returnKeyType="search"
             />
           </View>
-          <Pressable
+          <GlassPressable tone="primary"
             style={({ pressed }) => [
               styles.searchButton,
               pressed && styles.searchButtonPressed,
@@ -156,11 +156,11 @@ function TrackingScreenContent() {
             accessibilityRole="button" disabled={searching || !searchQuery.trim()}
           >
             {searching ? (
-              <ActivityIndicator size="small" color={COLORS.white} />
+              <ActivityIndicator size="small" color={COLORS.black} />
             ) : (
               <Text style={styles.searchButtonText}>{tt("Track", "Raac")}</Text>
             )}
-          </Pressable>
+          </GlassPressable>
         </View>
 
         {/* Loading */}
@@ -246,7 +246,7 @@ function TrackingScreenContent() {
 
             {/* Contact Support */}
             <View style={styles.actions}>
-              <Pressable
+              <GlassPressable tone="primary"
                 style={({ pressed }) => [
                   styles.supportButton,
                   pressed && styles.supportButtonPressed,
@@ -272,9 +272,9 @@ function TrackingScreenContent() {
                   });
                 }}
               >
-                <MessageCircle size={18} color={COLORS.white} />
+                <MessageCircle size={18} color={COLORS.black} />
                 <Text style={styles.supportButtonText}>{tt("Contact Support", "La xiriir taageerada")}</Text>
-              </Pressable>
+              </GlassPressable>
             </View>
           </>
         )}
@@ -298,7 +298,7 @@ function TrackingScreenContent() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.warmWhite },
-  content: { flex: 1 },
+  content: { width: "100%", maxWidth: 720, alignSelf: "center", flex: 1 },
   searchContainer: {
     flexDirection: "row",
     paddingHorizontal: SPACING.lg,
@@ -316,7 +316,7 @@ const styles = StyleSheet.create({
     borderColor: COLORS.border,
     minHeight: 48,
   },
-  searchInput: { flex: 1, fontSize: 15, color: COLORS.black, marginLeft: SPACING.sm, fontFamily: FONTS.regular },
+  searchInput: { flex: 1, minWidth: 0, fontSize: 15, color: COLORS.black, marginLeft: SPACING.sm, fontFamily: FONTS.regular },
   searchButton: {
     backgroundColor: COLORS.primary,
     borderRadius: RADIUS.md,
@@ -355,7 +355,7 @@ const styles = StyleSheet.create({
     padding: SPACING.md,
   },
   summaryDetailItem: { flex: 1, alignItems: "center" },
-  summaryDetailLabel: { fontSize: 12, color: COLORS.textMuted, fontFamily: FONTS.regular },
+  summaryDetailLabel: { textAlign: "center", fontSize: 12, color: COLORS.textMuted, fontFamily: FONTS.regular },
   summaryDetailValue: { textAlign: "center", fontSize: 14, fontWeight: "600", color: COLORS.black, marginTop: 4, fontFamily: FONTS.semibold },
   summaryDividerV: { width: 1, height: 32, backgroundColor: COLORS.border },
   timelineSection: { paddingHorizontal: SPACING.lg, paddingTop: SPACING.xl },
@@ -371,10 +371,10 @@ const styles = StyleSheet.create({
     minHeight: 52,
   },
   supportButtonPressed: { opacity: 0.8 },
-  supportButtonText: { color: COLORS.white, fontSize: 16, fontWeight: "600", marginLeft: SPACING.sm, fontFamily: FONTS.semibold },
-  emptyState: { alignItems: "center", paddingTop: SPACING.xxxl * 2, paddingHorizontal: SPACING.lg },
-  emptyImg: { width: 220, height: 220, marginBottom: SPACING.lg },
+  supportButtonText: { flexShrink: 1, textAlign: "center", color: COLORS.black, fontSize: 16, fontWeight: "600", marginLeft: SPACING.sm, fontFamily: FONTS.semibold },
+  emptyState: { alignItems: "center", paddingTop: SPACING.xxl, paddingHorizontal: SPACING.lg },
+  emptyImg: { width: "65%", maxWidth: 220, aspectRatio: 1, borderRadius: RADIUS.xxl, marginBottom: SPACING.lg },
   emptyTitle: { fontSize: 18, fontFamily: FONTS.semibold, color: COLORS.black, marginTop: SPACING.lg, marginBottom: SPACING.sm },
   emptySubtitle: { fontSize: 14, color: COLORS.textSecondary, textAlign: "center", fontFamily: FONTS.regular },
-  bottomPadding: { height: 100 },
+  bottomPadding: { height: SPACING.xxl },
 });

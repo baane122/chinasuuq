@@ -1,3 +1,4 @@
+import { GlassPressable } from "@/components/ui/Glass";
 import { Image } from "expo-image";
 import { ScreenHeader } from "@/components/ui/ScreenHeader";
 import React, { useCallback, useEffect, useState } from "react";
@@ -70,7 +71,6 @@ export default function SettingsScreen() {
   const [phone, setPhone] = useState(user?.phone || "");
   const [city, setCity] = useState(user?.city || "");
   const [selectedShipping, setSelectedShipping] = useState<string>("air");
-  const [selectedLanguage, setSelectedLanguage] = useState<"en" | "so">(locale);
   const [backendOnline, setBackendOnline] = useState<boolean | null>(null);
   const [checkingBackend, setCheckingBackend] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -169,7 +169,6 @@ export default function SettingsScreen() {
 
   const handleLanguageChange = async (lang: "en" | "so") => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    setSelectedLanguage(lang);
     await setLocale(lang);
   };
 
@@ -194,7 +193,7 @@ export default function SettingsScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.container} edges={["top"]}>
+    <SafeAreaView style={styles.container}>
       <KeyboardAvoidingView
         style={{ flex: 1 }}
         behavior={Platform.OS === "ios" ? "padding" : undefined}
@@ -317,21 +316,21 @@ export default function SettingsScreen() {
               </View>
             </View>
 
-            <Pressable
+            <GlassPressable tone="primary"
               style={[styles.saveButton, saving && styles.saveButtonDisabled]}
               onPress={handleSaveProfile}
               disabled={saving}
               android_ripple={{ color: "rgba(255,255,255,0.2)" }}
             >
               {saving ? (
-                <ActivityIndicator size="small" color={COLORS.white} />
+                <ActivityIndicator size="small" color={COLORS.black} />
               ) : (
                 <>
-                  <Save size={18} color={COLORS.white} />
+                  <Save size={18} color={COLORS.black} />
                   <Text style={styles.saveButtonText}>{t("common.save")}</Text>
                 </>
               )}
-            </Pressable>
+            </GlassPressable>
           </View>}
 
           {/* Shipping Preference Section */}
@@ -348,6 +347,8 @@ export default function SettingsScreen() {
               return (
                 <Pressable
                   key={method.id}
+                  accessibilityRole="radio"
+                  aria-checked={isSelected}
                   style={[
                     styles.shippingOption,
                     isSelected && styles.shippingOptionSelected,
@@ -361,19 +362,23 @@ export default function SettingsScreen() {
                       isSelected && styles.radioSelected,
                     ]}
                   >
-                    {isSelected && <Check size={14} color={COLORS.white} />}
+                    {isSelected && <Check size={14} color={COLORS.black} />}
                   </View>
                   <View style={styles.shippingTextBlock}>
                     <Text
                       style={[
                         styles.shippingLabel,
-                        isSelected && { color: COLORS.primary },
+                        isSelected && { color: COLORS.primaryDark },
                       ]}
                     >
-                      {method.label}
+                      {locale === "so" ? method.id === "air" ? "Rarka hawada" : "Rarka badda" : method.label}
                     </Text>
                     <Text style={styles.shippingDesc}>
-                      {method.days} — {method.desc}
+                      {locale === "so"
+                        ? method.id === "air"
+                          ? "7–14 maalmood · Bixi marka rarku yimaado"
+                          : "25–35 maalmood · Bixi marka rarku yimaado"
+                        : [method.days, method.desc].join(" · ")}
                     </Text>
                   </View>
                 </Pressable>
@@ -388,50 +393,24 @@ export default function SettingsScreen() {
               {t("profile.language")}
             </Text>
 
-            <Pressable
-              style={[
-                styles.languageOption,
-                selectedLanguage === "en" && styles.languageOptionSelected,
-              ]}
-              onPress={() => handleLanguageChange("en")}
-              android_ripple={{ color: COLORS.gray100 }}
-            >
-              <View
-                style={[
-                  styles.radio,
-                  selectedLanguage === "en" && styles.radioSelected,
-                ]}
+            {(["en", "so"] as const).map((lang) => (
+              <Pressable
+                key={lang}
+                accessibilityRole="radio"
+                aria-checked={locale === lang}
+                style={[styles.languageOption, locale === lang && styles.languageOptionSelected]}
+                onPress={() => handleLanguageChange(lang)}
+                android_ripple={{ color: COLORS.gray100 }}
               >
-                {selectedLanguage === "en" && (
-                  <Check size={14} color={COLORS.white} />
-                )}
-              </View>
-              <Text style={styles.languageLabel}>English</Text>
-            </Pressable>
-
-            <Pressable
-              style={[
-                styles.languageOption,
-                selectedLanguage === "so" && styles.languageOptionSelected,
-              ]}
-              onPress={() => handleLanguageChange("so")}
-              android_ripple={{ color: COLORS.gray100 }}
-            >
-              <View
-                style={[
-                  styles.radio,
-                  selectedLanguage === "so" && styles.radioSelected,
-                ]}
-              >
-                {selectedLanguage === "so" && (
-                  <Check size={14} color={COLORS.white} />
-                )}
-              </View>
-              <Text style={styles.languageLabel}>Soomaali</Text>
-            </Pressable>
+                <View style={[styles.radio, locale === lang && styles.radioSelected]}>
+                  {locale === lang && <Check size={14} color={COLORS.black} />}
+                </View>
+                <Text style={styles.languageLabel}>{lang === "en" ? "English" : "Soomaali"}</Text>
+              </Pressable>
+            ))}
           </View>
 
-          <View style={{ height: 60 }} />
+          <View style={{ height: SPACING.xxl }} />
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -467,7 +446,7 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.medium,
   },
   scroll: {
-    flex: 1,
+    width: "100%", maxWidth: 720, alignSelf: "center", flex: 1,
   },
   sectionCard: {
     backgroundColor: COLORS.white,
@@ -543,9 +522,11 @@ const styles = StyleSheet.create({
     opacity: 0.6,
   },
   saveButtonText: {
+    flexShrink: 1,
+    textAlign: "center",
     fontSize: 15,
     fontFamily: FONTS.semibold,
-    color: COLORS.white,
+    color: COLORS.black,
   },
   shippingOption: {
     flexDirection: "row",
@@ -605,6 +586,7 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.softOrange,
   },
   languageLabel: {
+    flexShrink: 1,
     fontSize: 15,
     fontFamily: FONTS.medium,
     color: COLORS.black,

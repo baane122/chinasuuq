@@ -392,8 +392,7 @@ export default function SettingsPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Settings" subtitle="Unified Market · Platform and service controls" />
-      <PlatformBanner />
+      <PageHeader title="Settings" subtitle="Manage the storefront, app and service connections." actions={<PlatformBanner />} />
 
       {/* Tabs */}
       <div className="admin-segment flex-wrap" role="group" aria-label="Settings sections">

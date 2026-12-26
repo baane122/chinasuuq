@@ -1,9 +1,8 @@
 import React from "react";
-import { View, StyleSheet, Dimensions } from "react-native";
+import { View, StyleSheet, useWindowDimensions } from "react-native";
 import { COLORS, SPACING, RADIUS } from "@/lib/theme";
 import { SkeletonLoader } from "@/components/ui/SkeletonLoader";
 
-const { width: SCREEN_WIDTH } = Dimensions.get("window");
 
 /**
  * The product screen used to show a full-screen spinner, which reads as "broken"
@@ -12,7 +11,8 @@ const { width: SCREEN_WIDTH } = Dimensions.get("window");
  * so the layout is already there when the data lands and nothing jumps.
  */
 export default function ProductSkeleton() {
-  const image = SCREEN_WIDTH - SPACING.lg * 2;
+  const { width, height } = useWindowDimensions();
+  const image = Math.min(650 - SPACING.lg * 2, width - SPACING.lg * 2, Math.max(220, height * .44));
   return (
     <View style={styles.container}>
       <View style={styles.gallery}>
@@ -53,7 +53,7 @@ export default function ProductSkeleton() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: COLORS.warmWhite },
+  container: { flex: 1, width: "100%", alignSelf: "center", maxWidth: 650, backgroundColor: COLORS.warmWhite },
   gallery: { backgroundColor: COLORS.white, padding: SPACING.lg },
   infoCard: { padding: SPACING.lg, backgroundColor: COLORS.white, marginTop: SPACING.sm },
   row: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-end" },

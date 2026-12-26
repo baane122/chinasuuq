@@ -12,6 +12,8 @@ import {
   AlertCircle,
   ArrowUpRight,
   Plus,
+  Store,
+  ListChecks,
   ChevronRight,
   Clock3,
   CreditCard,
@@ -242,7 +244,7 @@ function PerformancePlot({ data, previous, loading, unavailable, href, download 
   const ready = !loading && !unavailable && !!day;
   return <section className="admin-card volume-plot" aria-label="Sales performance">
     <header>
-      <h2>Sales</h2>
+      <h2>Sales <span>overview</span></h2>
       <div className="plot-tools">
         <div className="plot-switch" role="group" aria-label="Chart measure">
           {(["amount", "orders"] as const).map(m => <button key={m} aria-pressed={m === mode}
@@ -263,14 +265,14 @@ function PerformancePlot({ data, previous, loading, unavailable, href, download 
       </label>}
     </div>
     {!ready ? <div className="plot-blank">{loading ? "Loading totals…" : unavailable ? "Daily totals unavailable" : "No daily figures for this period"}</div> :
-    <div className="plot-wrap">
+    <div className="plot-wrap" key={mode}>
       <div className="plot-frame">
         {[0, 1, 2, 3, 4].map(i => <div key={i} className="plot-rule" style={{ top: i * 25 + "%" }}>
           <span>{(ceiling * (1-i/4)).toLocaleString("en", { notation: "compact", maximumFractionDigits: 2 })}</span>
         </div>)}
-        <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+        <svg className="plot-series" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
           <defs><linearGradient id="daily-shade" x1="0" y1="0" x2="0" y2="1">
-            <stop stopColor="currentColor" stopOpacity=".28"/><stop offset="1" stopColor="currentColor" stopOpacity=".01"/>
+            <stop stopColor="currentColor" stopOpacity=".34"/><stop offset="1" stopColor="currentColor" stopOpacity=".01"/>
           </linearGradient></defs>
           {path && <>
             <path d={path + " L100,100 L0,100 Z"} fill="url(#daily-shade)"/>
@@ -284,8 +286,16 @@ function PerformancePlot({ data, previous, loading, unavailable, href, download 
         <i className="plot-cross" style={{ left: x(current) + "%" }}/>
         {showPrevious && <i className="plot-dot prior-dot" style={{ left: x(current) + "%", top: y(prior[current]) + "%" }}/>}
         <i className="plot-dot" style={{ left: x(current) + "%", top: y(values[current]) + "%" }}/>
+        {point !== null && <span className="plot-readout" aria-hidden="true" style={{
+          left: x(current) + "%", transform: "translateX(-" + x(current) + "%)",
+          top: y(values[current]) < 40 ? "66%" : "2%",
+        }}>
+          <span>{label(day)}</span>
+          <b>{format(values[current])}</b>
+        </span>}
         <input type="range" aria-label="Inspect a day" min="0" max={data.length-1} value={current}
           aria-valuetext={label(day) + ", " + format(values[current]) + (showPrevious ? ", previous " + format(prior[current]) : "")}
+          onFocus={() => setPoint(current)}
           onPointerMove={e => {
             if (e.pointerType !== "mouse") return;
             const rect = e.currentTarget.getBoundingClientRect();
@@ -347,7 +357,7 @@ function OrderStatusDonut({ data, href }: { data: OrderStatusCount[]; href: stri
         title="View all orders"
         className="group relative block shrink-0 transition-opacity hover:opacity-90"
       >
-        <svg width={size} height={size} className="-rotate-90 transform">
+        <svg aria-hidden="true" width={size} height={size} className="-rotate-90 transform">
           {/* Track: keeps the ring readable when slices are thin */}
           <circle
             cx={cx}
@@ -821,41 +831,41 @@ export default function AdminDashboard() {
   return (
     <div className="space-y-5 overview">
       {/* ─── Header ─────────────────────────────────────────── */}
-      <div className="mission-grid">
-        <header className="mission-welcome">
-          <div className="mission-copy">
-            <div className="mission-label">Unified Market <span>1.0.0</span></div>
-            <h1>Mission Control</h1>
-            <p>{loading ? "Refreshing…" : error ? "Some figures unavailable" : lastRefresh ? "Updated at " + lastRefresh : "Overview"}</p>
-            <div className="mission-actions">
-              <Link href="/admin/orders/?new=1"><Plus size={17}/>New order</Link>
-              <button onClick={refreshAll} disabled={loading} aria-label="Refresh dashboard" title="Refresh every panel">
-                <RefreshCw className={cn("size-4", loading && "animate-spin")} />
-              </button>
-            </div>
-          </div>
-          <img src="/images/unified/mission.webp" width={300} height={200} alt=""/>
-        </header>
-        <nav className="admin-card mission-queue" aria-label="Operations">
-          <header>
-            <h2>Needs attention</h2>
-            <Link href="/admin/queue/">Work queue <ChevronRight size={14}/></Link>
-          </header>
-          {[
-            { label: "Failed payments", count: ops.failedPayments, url: "/admin/orders/?payment=failed", icon: CreditCard },
-            { label: "Pending sourcing", count: ops.pendingSourcing, url: "/admin/sourcing/?status=Pending", icon: Clock3 },
-            { label: "Low stock", count: ops.lowStock, url: "/admin/products/?stock=low_stock&status=active", icon: Package },
-          ].map(({label, count, url, icon: Icon}) => (
-            <Link key={label} href={url} data-pending={count != null && count > 0}>
-              <Icon size={16}/><span>{label}</span>
-              <b aria-label={count === null ? "Count unavailable" : undefined}>{count ?? "—"}</b>
-              <ChevronRight size={14}/>
-            </Link>
-          ))}
-        </nav>
-      </div>
+      <header className="mission-head">
+        <div>
+          <h1>Mission Control</h1>
+          <p role="status">{loading ? "Refreshing…" : error ? "Some figures unavailable" : lastRefresh ? "Updated at " + lastRefresh : "Overview"}</p>
+        </div>
+        <div className="mission-actions">
+          <button onClick={refreshAll} disabled={loading} aria-label="Refresh dashboard" title="Refresh every panel"
+            className="admin-icon-btn">
+            <RefreshCw className={cn("size-4", loading && "animate-spin")} />
+          </button>
+          <button type="button" className="admin-btn-outline" onClick={() => {
+            const tools = document.getElementById("storefront-tools");
+            tools?.focus({ preventScroll: true });
+            tools?.scrollIntoView({ block: "center", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
+          }}>
+            <Store size={16} />Storefront
+          </button>
+          <Link href="/admin/orders/?new=1" className="admin-btn-primary"><Plus size={17}/>New order</Link>
+        </div>
+      </header>
 
-      <OperationsRail desk="dashboard" />
+      <nav className="admin-card mission-queue" aria-label="Operations">
+        <Link href="/admin/queue/" className="queue-title"><ListChecks size={18} />Work queue <ChevronRight size={14} /></Link>
+        {[
+          { label: "Failed payments", count: ops.failedPayments, url: "/admin/orders/?payment=failed", icon: CreditCard },
+          { label: "Pending sourcing", count: ops.pendingSourcing, url: "/admin/sourcing/?status=Pending", icon: Clock3 },
+          { label: "Low stock", count: ops.lowStock, url: "/admin/products/?stock=low_stock&status=active", icon: Package },
+        ].map(({label, count, url, icon: Icon}) => (
+          <Link key={label} href={url} data-pending={count != null && count > 0}>
+            <Icon size={16}/><span>{label}</span>
+            <b aria-label={count === null ? "Count unavailable" : undefined}>{count ?? "—"}</b>
+            <ChevronRight size={14}/>
+          </Link>
+        ))}
+      </nav>
 
       {/* ─── Error banner ───────────────────────────────────── */}
       <AnimatePresence>
@@ -890,16 +900,21 @@ export default function AdminDashboard() {
         ) : null}
       </AnimatePresence>
 
-      <StorefrontTools />
-
-      <section className="admin-card desk-totals" aria-label="Business totals">
+      <section className="desk-totals" aria-label="Business totals">
         {[
           { name: "Total order value", value: metric("revenue_all_time", true), hint: metric("revenue_today", true) + " today", delta: deltaOf("revenue_30d"), icon: Wallet, url: "/admin/orders" },
           { name: "Total orders", value: metric("orders_total"), hint: metric("orders_today") + " today", delta: deltaOf("orders_30d"), icon: ShoppingCart, url: "/admin/orders" },
           { name: "Customers", value: metric("customers_total"), hint: "Customer directory", delta: deltaOf("customers_total"), icon: Users, url: "/admin/customers" },
           { name: "Active shipments", value: metric("shipments_active"), hint: ops.inTransit == null ? "Track shipments" : ops.inTransit + " in transit", delta: null, icon: Ship, url: "/admin/shipments" },
         ].map(({name, value, hint, icon: Icon, url, delta}) =>
-          <Link href={url} key={name}>
+          <Link href={url} key={name} className="admin-card">
+            {name === "Total order value" && (
+              <svg className="kpi-ribbons" viewBox="0 0 140 160" aria-hidden="true" fill="none">
+                {Array.from({length: 12}, (_, i) => (
+                  <path key={i} d={`M${i*5},170 C40,115 ${84+i*5},129 ${95+i*6},90 S100,14 ${140+i*8},-15`} />
+                ))}
+              </svg>
+            )}
             <div className="kpi-label"><span><Icon size={17}/></span>{name}<ArrowUpRight size={15}/></div>
             <strong>{value}</strong>
             <div className="desk-sub">{delta != null && Number.isFinite(delta) &&
@@ -932,9 +947,6 @@ export default function AdminDashboard() {
             </div>
 
       </div>
-      <UnifiedMarkets rows={marketplaceRevenue} loading={loading} unavailable={marketError}
-        href={statusHref} period={activeRange.caption} />
-
       <div className="desk-split">
         <PerformancePlot key={rangeKey} data={dailyRevenue} previous={windows.previous} unavailable={salesError} loading={loading} href={revenueHref} download={exportRevenueCsv} />
         <section className="admin-card stage-card">
@@ -946,6 +958,12 @@ export default function AdminDashboard() {
           <footer><span>Average order · 30d</span><b>{metric("aov_30d", true)}</b></footer>
         </section>
       </div>
+
+      <UnifiedMarkets rows={marketplaceRevenue} loading={loading} unavailable={marketError}
+        href={statusHref} period={activeRange.caption} />
+
+      <StorefrontTools />
+      <OperationsRail desk="dashboard" />
 
       {/* ─── Low Stock Warnings ───────────────────────────────── */}
       {ops.lowStock! > 0 && (

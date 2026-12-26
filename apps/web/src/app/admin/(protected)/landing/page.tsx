@@ -275,7 +275,7 @@ export default function LandingStudio() {
           <fieldset className="admin-card ls-stack" disabled={!canEdit || publishing}>
             <h2>Artwork &amp; layout</h2>
             <div role="group" aria-label="Campaign artwork" className="ls-images">
-              {(["shopper", "classic"] as const).map(key => <button key={key} aria-pressed={draft.hero === key}
+              {(["shopper", "classic"] as const).map(key => <button key={key} data-hero={key} aria-pressed={draft.hero === key}
                 onClick={() => update({ ...draft, hero: key })}>
                 <img src={heroSources[key]} alt=""/>
                 {key === "shopper" ? "Market" : "Classic"} {draft.hero === key && <Check size={15}/>}

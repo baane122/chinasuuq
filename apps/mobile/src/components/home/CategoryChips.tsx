@@ -1,3 +1,4 @@
+import { GlassFace } from "@/components/ui/Glass";
 import React, { useEffect, useRef, useState } from "react";
 import {
   Animated,
@@ -88,6 +89,7 @@ function AnimatedChip({
           { width: diameter, height: diameter, transform: [{ scale }] },
         ]}
       >
+        <GlassFace tone={isActive ? "peach" : "clear"} radius={20} />
         {all ? (
           <LayoutGrid size={26} strokeWidth={1.8} color={COLORS.primaryDark} />
         ) : showImage ? (
@@ -120,7 +122,7 @@ function AnimatedChip({
           </Text>
         </View>
       )}
-      <Text style={[styles.label, isActive && styles.labelActive]} numberOfLines={2}>
+      <Text style={[styles.label, isActive && styles.labelActive]} adjustsFontSizeToFit numberOfLines={3}>
         {label}
       </Text>
     </TouchableOpacity>
@@ -212,13 +214,13 @@ const styles = StyleSheet.create({
     gap: 7,
   },
   icon: {
-    borderRadius: RADIUS.pill,
+    borderRadius: 20,
     alignItems: "center",
     justifyContent: "center",
     overflow: "hidden",
     borderWidth: 1.5,
     borderColor: "transparent",
-    backgroundColor: COLORS.primaryBg,
+    backgroundColor: "#FFF5E9",
   },
   iconActive: {
     borderColor: COLORS.primary,
@@ -235,6 +237,7 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.lg,
   },
   label: {
+    maxWidth: "100%",
     color: COLORS.black,
     fontSize: 11,
     lineHeight: 14,

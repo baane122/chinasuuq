@@ -143,7 +143,14 @@ export default function AdminLoginPage() {
               <img src="/icons/chinasuuq-192.png" alt="ChinaSuuq" width="50" height="50" />
               <span aria-hidden="true">China<b>Suuq</b></span>
             </div>
-            <p>Unified Market <span>1.0.0</span></p>
+            <p>China <span aria-hidden="true" /> Somalia</p>
+          </div>
+          <div className={styles.journey} aria-hidden="true">
+            <svg viewBox="0 0 500 212" fill="none">
+              <path d="M-12 152C65 159 102 92 169 105S310 140 293 82C277 51 249 88 292 99Q340 107 370 91" stroke="currentColor" strokeWidth="2" strokeDasharray="5 6" />
+              <circle cx="169" cy="105" r="8" fill="currentColor" stroke="white" strokeWidth="4" />
+            </svg>
+            <img src="/images/storefront/plane.webp" width="159" height="94" alt="" />
           </div>
           <img className={styles.art} src="/images/unified/mission.webp" alt="" width="720" height="480" fetchPriority="high" />
         </header>

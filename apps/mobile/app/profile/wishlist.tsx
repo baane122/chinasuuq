@@ -1,3 +1,4 @@
+import { GlassPressable } from "@/components/ui/Glass";
 import { useFx } from "@/lib/exchange";
 import { ScreenHeader } from "@/components/ui/ScreenHeader";
 import React, { useCallback, useState } from "react";
@@ -130,7 +131,7 @@ function WishlistContent() {
   };
 
   return (
-    <SafeAreaView style={styles.container} edges={["top"]}>
+    <SafeAreaView style={styles.container}>
       {/* Header */}
       <ScreenHeader>{t("wishlist.title")}</ScreenHeader>
 
@@ -145,35 +146,35 @@ function WishlistContent() {
             <Text style={styles.emptySub}>
               {locale === "en" ? "Check your connection and try again." : "Hubi isku xirka internetka kadibna isku day mar kale."}
             </Text>
-            <Pressable accessibilityRole="button" style={styles.shopBtn} onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); load(); }}>
+            <GlassPressable tone="primary" accessibilityRole="button" style={styles.shopBtn} onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); load(); }}>
               <Text style={styles.shopBtnText}>{locale === "en" ? "Try again" : "Isku day mar kale"}</Text>
-            </Pressable>
+            </GlassPressable>
           </View>
         ) : !user?.id ? (
           <View style={styles.empty}>
             {!saved.items.length && <ExpoImage source={EMPTY_WISHLIST_IMG} style={styles.emptyImg} contentFit="contain" transition={150} />}
             <Text style={styles.emptyTitle}>{t("wishlist.signInTitle")}</Text>
             <Text style={styles.emptySub}>{t("wishlist.signInSub")}</Text>
-            <Pressable
+            <GlassPressable tone="primary"
               style={styles.shopBtn}
               accessibilityRole="button"
               onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); router.push({ pathname: "/(auth)/login", params: { resume: "1" } }); }}
             >
               <Text style={styles.shopBtnText}>{t("wishlist.signIn")}</Text>
-            </Pressable>
+            </GlassPressable>
           </View>
         ) : !saved.items.length ? (
           <View style={styles.empty}>
             <ExpoImage source={EMPTY_WISHLIST_IMG} style={styles.emptyImg} contentFit="contain" transition={150} />
             <Text style={styles.emptyTitle}>{t("wishlist.emptyTitle")}</Text>
             <Text style={styles.emptySub}>{t("wishlist.emptySub")}</Text>
-            <Pressable accessibilityRole="button" style={styles.shopBtn} onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); router.replace("/(tabs)/home"); }}>
+            <GlassPressable tone="primary" accessibilityRole="button" style={styles.shopBtn} onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); router.replace("/(tabs)/home"); }}>
               <Text style={styles.shopBtnText}>{t("wishlist.browse")}</Text>
-            </Pressable>
+            </GlassPressable>
           </View>
         ) : undefined}
         style={{ flex: 1 }}
-        contentContainerStyle={{ flexGrow: 1, padding: SPACING.lg, paddingBottom: 60 }}
+        contentContainerStyle={styles.list}
         showsVerticalScrollIndicator={false}
         data={items}
         refreshControl={
@@ -206,12 +207,12 @@ function WishlistContent() {
               >
                 <Trash2 size={18} color={COLORS.error} />
               </Pressable>
-              <Pressable accessibilityRole="button" style={styles.cartBtn} onPress={() => addToCart(item)}>
+              <GlassPressable tone="primary" accessibilityRole="button" style={styles.cartBtn} onPress={() => addToCart(item)}>
                 <Text style={styles.cartBtnText}>{canAdd(item) ? t("product.addToCart") : locale === "so" ? "Eeg" : "View"}</Text>
-              </Pressable>
-              <Pressable accessibilityRole="button" style={styles.whatsBtn} onPress={() => orderOnWhatsApp(item)}>
+              </GlassPressable>
+              <GlassPressable tone="whatsapp" accessibilityRole="button" style={styles.whatsBtn} onPress={() => orderOnWhatsApp(item)}>
                 <Text style={styles.whatsBtnText}>{t("wishlist.order")}</Text>
-              </Pressable>
+              </GlassPressable>
             </View>
           </View>
         )}
@@ -221,6 +222,7 @@ function WishlistContent() {
 }
 
 const styles = StyleSheet.create({
+  list: { width: "100%", maxWidth: 720, alignSelf: "center", flexGrow: 1, padding: SPACING.lg, paddingBottom: SPACING.xxl },
   container: { flex: 1, backgroundColor: COLORS.warmWhite },
   centerLoading: { flex: 1, alignItems: "center", justifyContent: "center" },
   empty: { flexGrow: 1, alignItems: "center", justifyContent: "center", paddingVertical: SPACING.xxxl, paddingHorizontal: SPACING.lg },

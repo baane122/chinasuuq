@@ -5,6 +5,7 @@
 // the reviewer confirms a READING rather than guessing at a number.
 // Cost honesty: unknown charges are shown as "Pending" — never invented numbers.
 
+import { GlassPressable } from "@/components/ui/Glass";
 import React, { useState, useEffect, useMemo } from "react";
 import {
   View,
@@ -539,21 +540,20 @@ export default function ProductReviewSheet({
             <Text style={styles.sectionTitle}>{ts("common.confirm", "Confirm")}</Text>
           </View>
 
-          <TouchableOpacity
+          <GlassPressable tone="primary"
             style={[styles.primaryBtn, validation && !validation.valid && styles.primaryBtnDisabled]}
             onPress={handleAddToCart}
             disabled={!validation || !validation.valid || !(unitPriceCny > 0)}
-            activeOpacity={0.8}
           >
             <Text style={styles.primaryBtnText}>
               {ts("product.addToCart", "Add to Cart")} · {qty} {ts("moq.pieces", "pieces")}
             </Text>
             <Text style={styles.primaryBtnSub}>{fmtUSD(amountPayableNow)} · {locale === "so" ? "Kharashka la og yahay" : "Known costs"}</Text>
-          </TouchableOpacity>
+          </GlassPressable>
 
-          <TouchableOpacity style={styles.secondaryBtn} onPress={handleAskSmallerQty} activeOpacity={0.7}>
+          <GlassPressable style={styles.secondaryBtn} onPress={handleAskSmallerQty}>
             <Text style={styles.secondaryBtnText}>{ts("reviewSheet.askSmallerQuantity", "Ask about a smaller quantity")}</Text>
-          </TouchableOpacity>
+          </GlassPressable>
         </View>
       </ScrollView>
     </BottomSheet>
@@ -579,7 +579,7 @@ const styles = StyleSheet.create({
     height: 22,
     borderRadius: 11,
     backgroundColor: COLORS.primary,
-    color: COLORS.white,
+    color: COLORS.black,
     fontSize: 12,
     fontFamily: FONTS.bold,
     textAlign: "center",
@@ -681,7 +681,7 @@ const styles = StyleSheet.create({
   },
   chipActive: { backgroundColor: COLORS.primary, borderColor: COLORS.primary },
   chipText: { fontSize: 13, fontFamily: FONTS.semibold, color: COLORS.textSecondary },
-  chipTextActive: { color: COLORS.white },
+  chipTextActive: { color: COLORS.black },
   packBox: { backgroundColor: COLORS.infoBg, borderRadius: RADIUS.md, padding: SPACING.md, marginBottom: SPACING.sm },
   packBoxText: { fontSize: 12, fontFamily: FONTS.medium, color: COLORS.info },
   tierBox: { backgroundColor: COLORS.successBg, borderRadius: RADIUS.md, padding: SPACING.md, marginBottom: SPACING.sm },
@@ -750,7 +750,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   primaryBtnDisabled: { backgroundColor: COLORS.gray300 },
-  primaryBtnText: { fontSize: 16, fontFamily: FONTS.bold, color: COLORS.white },
+  primaryBtnText: { fontSize: 16, fontFamily: FONTS.bold, color: COLORS.black },
   primaryBtnSub: { fontSize: 12, fontFamily: FONTS.medium, color: "rgba(255,255,255,0.85)", marginTop: 2 },
   secondaryBtn: {
     marginTop: SPACING.md,

@@ -1,7 +1,8 @@
+import { GlassPressable } from "@/components/ui/Glass";
 import { Image } from "expo-image";
 import { ScreenHeader } from "@/components/ui/ScreenHeader";
 import React, { useCallback, useRef, useState } from "react";
-import { View, Text, StyleSheet, ScrollView, Pressable, Alert, ActivityIndicator, FlatList } from "react-native";
+import { View, Text, StyleSheet, Alert, ActivityIndicator, FlatList } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect, useRouter } from "expo-router";
 import { Home, MapPin, Plus, Trash2, Edit3, CheckCircle2 } from "lucide-react-native";
@@ -71,7 +72,7 @@ export default function AddressesScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.container} edges={["top"]}>
+    <SafeAreaView style={styles.container}>
       {/* Header */}
       <ScreenHeader>{tt("Saved Addresses", "Cinwaanada kaydsan")}</ScreenHeader>
 
@@ -92,9 +93,9 @@ export default function AddressesScreen() {
           <View style={styles.emptyIcon}><MapPin size={40} color={COLORS.error} /></View>
           <Text style={styles.emptyTitle}>{tt("Couldn't load your addresses", "Cinwaanada lama soo dejin karin")}</Text>
           <Text style={styles.emptySub}>{tt("Check your connection and try again.", "Hubi isku xirka internetka kadibna isku day mar kale.")}</Text>
-          <Pressable style={styles.retryBtn} onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); load(); }}>
+          <GlassPressable tone="primary" style={styles.retryBtn} onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); load(); }}>
             <Text style={styles.retryBtnText}>{tt("Try again", "Isku day mar kale")}</Text>
-          </Pressable>
+          </GlassPressable>
         </View>
       ) : addresses.length === 0 ? (
         <View style={styles.empty}>
@@ -106,7 +107,7 @@ export default function AddressesScreen() {
         <FlatList
           data={addresses}
           keyExtractor={(a) => a.id || a.label}
-          contentContainerStyle={{ padding: SPACING.lg, paddingBottom: 120 }}
+          contentContainerStyle={styles.list}
           renderItem={({ item }) => (
             <View style={styles.addrCard}>
               <View style={styles.addrTop}>
@@ -128,17 +129,17 @@ export default function AddressesScreen() {
                 </View>
               </View>
               <View style={styles.addrActions}>
-                <Pressable
+                <GlassPressable
                   style={styles.actionBtn}
                   onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); router.push({ pathname: "/profile/add-address", params: { id: item.id } } as any); }}
                 >
                   <Edit3 size={16} color={COLORS.primary} />
                   <Text style={styles.actionText}>{tt("Edit", "Beddel")}</Text>
-                </Pressable>
-                <Pressable style={[styles.actionBtn, styles.deleteBtn]} onPress={() => handleDelete(item)}>
+                </GlassPressable>
+                <GlassPressable style={[styles.actionBtn, styles.deleteBtn]} onPress={() => handleDelete(item)}>
                   <Trash2 size={16} color={COLORS.error} />
                   <Text style={[styles.actionText, { color: COLORS.error }]}>{tt("Delete", "Tirtir")}</Text>
-                </Pressable>
+                </GlassPressable>
               </View>
             </View>
           )}
@@ -147,14 +148,14 @@ export default function AddressesScreen() {
 
       {/* Add button — signed-in users only */}
       {user?.id ? (
-        <View style={styles.floatingBtnWrap}>
-          <Pressable
+        <View style={styles.addBar}>
+          <GlassPressable tone="primary"
             style={styles.addBtn}
             onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium); router.push("/profile/add-address" as any); }}
           >
-            <Plus size={20} color={COLORS.white} />
+            <Plus size={20} color={COLORS.black} />
             <Text style={styles.addBtnText}>{tt("Add Address", "Ku dar cinwaan")}</Text>
-          </Pressable>
+          </GlassPressable>
         </View>
       ) : null}
     </SafeAreaView>
@@ -163,28 +164,29 @@ export default function AddressesScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.warmWhite },
+  list: { width: "100%", maxWidth: 720, alignSelf: "center", padding: SPACING.lg },
   centerLoading: { flex: 1, alignItems: "center", justifyContent: "center" },
-  empty: { flex: 1, alignItems: "center", justifyContent: "center", padding: SPACING.xxxl },
+  empty: { width: "100%", maxWidth: 620, alignSelf: "center", flex: 1, alignItems: "center", justifyContent: "center", padding: SPACING.xxxl },
   emptyIcon: { width: 84, height: 84, borderRadius: 42, backgroundColor: COLORS.softOrange, alignItems: "center", justifyContent: "center", marginBottom: SPACING.lg },
   emptyTitle: { fontSize: 18, fontFamily: FONTS.bold, color: COLORS.black, marginBottom: 4 },
   emptySub: { fontSize: 14, fontFamily: FONTS.regular, color: COLORS.textSecondary, textAlign: "center" },
   retryBtn: { marginTop: SPACING.lg, backgroundColor: COLORS.primary, paddingHorizontal: SPACING.xxl, paddingVertical: SPACING.md, borderRadius: RADIUS.pill },
-  retryBtnText: { color: COLORS.white, fontSize: 15, fontFamily: FONTS.semibold },
+  retryBtnText: { color: COLORS.black, fontSize: 15, fontFamily: FONTS.semibold },
   addrCard: { backgroundColor: COLORS.white, borderRadius: RADIUS.lg, borderWidth: 1, borderColor: COLORS.border, padding: SPACING.lg, marginBottom: SPACING.md },
   addrTop: { flexDirection: "row", gap: SPACING.md },
   addrIconWrap: { width: 44, height: 44, borderRadius: 12, backgroundColor: COLORS.softOrange, alignItems: "center", justifyContent: "center" },
   addrTextBlock: { flex: 1 },
-  addrLabelRow: { flexDirection: "row", alignItems: "center", gap: SPACING.sm },
+  addrLabelRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACING.sm },
   addrLabel: { fontSize: 15, fontFamily: FONTS.semibold, color: COLORS.black },
   defaultBadge: { flexDirection: "row", alignItems: "center", gap: 3, backgroundColor: COLORS.successBg, paddingHorizontal: 8, paddingVertical: 2, borderRadius: RADIUS.pill },
   defaultText: { fontSize: 11, fontFamily: FONTS.medium, color: COLORS.success },
   addrLine: { fontSize: 13, fontFamily: FONTS.regular, color: COLORS.textSecondary, marginTop: 4 },
   addrLine2: { fontSize: 13, fontFamily: FONTS.regular, color: COLORS.textSecondary, marginTop: 1 },
-  addrActions: { flexDirection: "row", justifyContent: "flex-end", gap: SPACING.md, marginTop: SPACING.md, borderTopWidth: 1, borderTopColor: COLORS.border, paddingTop: SPACING.sm },
-  actionBtn: { flexDirection: "row", alignItems: "center", gap: 4, paddingVertical: 6, paddingHorizontal: 10, borderRadius: RADIUS.sm },
+  addrActions: { flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", gap: SPACING.md, marginTop: SPACING.md, borderTopWidth: 1, borderTopColor: COLORS.border, paddingTop: SPACING.sm },
+  actionBtn: { flexDirection: "row", justifyContent: "center", alignItems: "center", gap: 4, paddingVertical: 6, paddingHorizontal: 10, borderRadius: RADIUS.sm },
   deleteBtn: { backgroundColor: COLORS.errorBg },
-  actionText: { fontSize: 13, fontFamily: FONTS.medium, color: COLORS.primary },
-  floatingBtnWrap: { position: "absolute", bottom: 24, left: 0, right: 0, alignItems: "center" },
-  addBtn: { flexDirection: "row", alignItems: "center", gap: SPACING.sm, backgroundColor: COLORS.primary, paddingHorizontal: SPACING.xxl, paddingVertical: SPACING.md, borderRadius: RADIUS.pill, shadowColor: COLORS.primary, shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.3, shadowRadius: 8, elevation: 5 },
-  addBtnText: { color: COLORS.white, fontSize: 15, fontFamily: FONTS.semibold },
+  actionText: { flexShrink: 1, fontSize: 13, fontFamily: FONTS.medium, color: COLORS.primaryDark },
+  addBar: { alignItems: "center", paddingVertical: SPACING.md, paddingHorizontal: SPACING.lg, borderTopWidth: StyleSheet.hairlineWidth, borderColor: COLORS.border, backgroundColor: COLORS.white },
+  addBtn: { width: "100%", maxWidth: 460, minHeight: 50, justifyContent: "center", flexDirection: "row", alignItems: "center", gap: SPACING.sm, backgroundColor: COLORS.primary, paddingHorizontal: SPACING.xxl, paddingVertical: SPACING.md, borderRadius: RADIUS.pill, shadowColor: COLORS.primary, shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.3, shadowRadius: 8, elevation: 5 },
+  addBtnText: { flexShrink: 1, textAlign: "center", color: COLORS.black, fontSize: 15, fontFamily: FONTS.semibold },
 });

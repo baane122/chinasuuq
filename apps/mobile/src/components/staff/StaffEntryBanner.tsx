@@ -12,8 +12,9 @@
  *     `claimStaffWelcome()` (the marker is persisted before we navigate, so
  *     returning to these tabs can never re-fire it).
  */
+import { GlassPressable } from "@/components/ui/Glass";
 import React, { useEffect } from "react";
-import { View, Text, TouchableOpacity, StyleSheet } from "react-native";
+import { View, Text, StyleSheet } from "react-native";
 import { useRouter } from "expo-router";
 import { Cookie, LogIn, LogOut } from "lucide-react-native";
 import { COLORS, SPACING, RADIUS, FONTS } from "@/lib/theme";
@@ -61,7 +62,7 @@ export function StaffEntryBanner() {
       </View>
 
       <View style={styles.actions}>
-        <TouchableOpacity
+        <GlassPressable tone="primary"
           style={styles.button}
           onPress={() => {
             // Only enters when it is not already on; a staff member already in
@@ -71,17 +72,17 @@ export function StaffEntryBanner() {
           }}
           accessibilityRole="button"
         >
-          <LogIn size={15} color={COLORS.white} />
+          <LogIn size={15} color={COLORS.black} />
           <Text style={styles.buttonText}>
             {isActive
               ? t("Staff marketplaces", "Suuqyada shaqaalaha")
               : t("Manage marketplaces", "Maamul suuqyada")}
           </Text>
-        </TouchableOpacity>
+        </GlassPressable>
 
         {isActive ? (
           // The way out, on the control that turned it on.
-          <TouchableOpacity
+          <GlassPressable
             style={[styles.button, styles.exitButton]}
             onPress={exitStaffMode}
             accessibilityRole="button"
@@ -90,7 +91,7 @@ export function StaffEntryBanner() {
             <Text style={[styles.buttonText, styles.exitButtonText]}>
               {t("Exit staff mode", "Ka bax qaabka shaqaalaha")}
             </Text>
-          </TouchableOpacity>
+          </GlassPressable>
         ) : null}
       </View>
     </View>
@@ -135,7 +136,7 @@ const styles = StyleSheet.create({
   buttonText: {
     fontSize: 13,
     fontFamily: FONTS.semibold,
-    color: COLORS.white,
+    color: COLORS.black,
   },
   exitButton: {
     backgroundColor: COLORS.errorBg,

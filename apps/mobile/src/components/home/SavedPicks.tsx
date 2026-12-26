@@ -1,3 +1,4 @@
+import { GlassPressable } from "@/components/ui/Glass";
 import React, { useCallback, useMemo, useSyncExternalStore } from "react";
 import { Alert, FlatList, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { useRouter } from "expo-router";
@@ -47,11 +48,11 @@ export function PickHeart({ item, saved }: { item: SomaliaPick; saved: Saved }) 
   const so = useI18n().locale === "so";
   const on = saved.ids.includes(item.id);
   return (
-    <Pressable accessibilityRole="button" accessibilityState={{ selected: on }}
+    <GlassPressable accessibilityRole="button" accessibilityState={{ selected: on }}
       accessibilityLabel={(on ? so ? "Ka saar" : "Unsave" : so ? "Kaydi" : "Save") + " " + (so ? item.titleSo : item.title)}
       onPress={() => void saved.toggle(item.id)} style={({pressed}) => [styles.heart, pressed && styles.pressed]}>
       <Heart size={19} strokeWidth={1.9} color={on ? COLORS.error : COLORS.black} fill={on ? COLORS.error : "transparent"} />
-    </Pressable>
+    </GlassPressable>
   );
 }
 
@@ -66,7 +67,7 @@ export function PickCard({ item, saved }: { item: SomaliaPick; saved: Saved }) {
         onPress={() => router.push({pathname: "/product/[id]", params: {id: item.id}})}>
         <Image source={item.image} contentFit="cover" recyclingKey={item.id} style={styles.photo} />
         <View style={styles.text}>
-          <Text style={styles.category} numberOfLines={1}>{so ? item.categorySo : item.category}</Text>
+          <Text style={styles.category} numberOfLines={3}>{so ? item.categorySo : item.category}</Text>
           <Text style={styles.title} numberOfLines={2}>{title}</Text>
           <View style={styles.priceRow}>
             <Text style={styles.price}>{so ? "Weydii qiimaha" : "Get a quote"}</Text>
@@ -110,12 +111,13 @@ export function TopPicks() {
   return (
     <View style={styles.section}>
       <View style={styles.header}>
-        <Text accessibilityRole="header" style={styles.heading}>{so ? "Xulashada Soomaaliya" : "Top picks for Somalia"}</Text>
+        <Text accessibilityRole="header" style={styles.heading}>{so ? "Fikrado aad qiime u dalban karto" : "Sourcing ideas"}</Text>
         <Pressable accessibilityRole="button" style={styles.all} onPress={() => router.push({pathname: "/search", params: { tab: "picks" }})}>
           <Text style={styles.allLabel}>{so ? "Dhammaan" : "View all"}</Text>
           <ArrowUpRight size={16} color={COLORS.primaryDark} />
         </Pressable>
       </View>
+      <Text style={styles.caption}>{so ? "Sawirro tusaale ah. Weydii qiimaha iyo helitaanka." : "Illustrations only. Ask for pricing and availability."}</Text>
       <PickRail saved={saved} items={featured} />
     </View>
   );
@@ -123,6 +125,7 @@ export function TopPicks() {
 
 const styles = StyleSheet.create({
   section: { paddingLeft: 16, marginBottom: 22 },
+  caption: { marginTop: -3, marginBottom: 10, paddingRight: 16, color: COLORS.textSecondary, fontSize: 12, lineHeight: 17, fontFamily: FONTS.regular },
   saved: { gap: 12, marginBottom: 26 },
   header: { flexDirection: "row", alignItems: "center", gap: 8, paddingRight: 16, marginBottom: 4 },
   heading: { flex: 1, fontFamily: FONTS.bold, fontSize: 20, color: COLORS.black, letterSpacing: -.7 },

@@ -6,10 +6,11 @@
  * (src/components/staff/StaffMarketplaceBrowser.tsx syncSession) — this card only navigates
  * there; duplicating the native cookie-jar logic here would drift.
  */
+import { GlassPressable } from "@/components/ui/Glass";
 import React, { useState, useEffect } from "react";
 import { View, Text, TouchableOpacity, StyleSheet } from "react-native";
 import { useRouter } from "expo-router";
-import { COLORS, SPACING, RADIUS } from "@/lib/theme";
+import { COLORS, SPACING, RADIUS, FONTS } from "@/lib/theme";
 import { Cookie } from "lucide-react-native";
 import { fetchMarketplaceSession } from "@/lib/supabase";
 import type { MarketplaceSessionResult } from "@/lib/supabase";
@@ -61,17 +62,7 @@ export function StaffMarketplaceCard({ marketplace }: Props) {
         ? "Last known"
         : "Active";
 
-  const getStatusColor = () => {
-    if (loading) return "#6B7280";
-    if (!session) return failed ? "#F79009" : "#D92D20";
-    return failed ? "#F79009" : "#12B76A";
-  };
-
-  const getStatusIcon = () => {
-    if (loading) return "⚪";
-    if (!session) return failed ? "🟠" : "🔴";
-    return failed ? "🟠" : "🟢";
-  };
+  const statusColor = loading ? COLORS.textSecondary : failed ? "#915500" : session ? "#146444" : COLORS.error;
 
   return (
     <View style={styles.card}>
@@ -82,21 +73,23 @@ export function StaffMarketplaceCard({ marketplace }: Props) {
         </View>
 
         <TouchableOpacity
-          style={[styles.status, { backgroundColor: getStatusColor() + "20" }]}
+          style={[styles.status, { backgroundColor: statusColor + "12" }]}
+          accessibilityRole="button"
+          accessibilityState={{ busy: loading, disabled: loading }}
           onPress={loadSession}
           disabled={loading}
         >
-          <Text style={styles.statusText}>{getStatusIcon()}</Text>
-          <Text style={[styles.statusText, { color: getStatusColor() }]}>
+          <View style={[styles.dot, { backgroundColor: statusColor }]} />
+          <Text style={[styles.statusText, { color: statusColor }]}>
             {statusLabel}
           </Text>
         </TouchableOpacity>
       </View>
 
-      <TouchableOpacity style={styles.syncButton} onPress={handleOpen}>
-        <Cookie size={16} color="#FFFFFF" />
+      <GlassPressable tone="primary" style={styles.syncButton} onPress={handleOpen}>
+        <Cookie size={17} color={COLORS.black} />
         <Text style={styles.syncText}>Open Marketplace</Text>
-      </TouchableOpacity>
+      </GlassPressable>
 
       <Text style={styles.syncHint}>
         Open marketplace, log in, then tap Sync in the header
@@ -121,68 +114,27 @@ export function StaffMarketplaceCard({ marketplace }: Props) {
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: "#FFFFFF",
-    borderRadius: RADIUS.lg,
-    padding: SPACING.md,
-    marginBottom: SPACING.sm,
-    borderWidth: 1,
-    borderColor: "#E5E7EB",
+    backgroundColor: COLORS.white, borderRadius: RADIUS.xl, padding: SPACING.lg,
+    borderWidth: 1, borderColor: COLORS.border,
   },
   header: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    marginBottom: SPACING.md,
+    flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between",
+    gap: SPACING.sm, marginBottom: SPACING.md,
   },
-  info: {
-    flex: 1,
-  },
-  name: {
-    fontSize: 16,
-    fontWeight: "700",
-    color: "#111111",
-  },
-  domain: {
-    fontSize: 12,
-    color: "#6B7280",
-    marginTop: 2,
-  },
+  info: { flexGrow: 1, flexBasis: 130 },
+  name: { fontSize: 17, fontFamily: FONTS.bold, color: COLORS.black },
+  domain: { fontSize: 12, fontFamily: FONTS.regular, color: COLORS.textSecondary, marginTop: 3 },
   status: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingHorizontal: SPACING.sm,
-    paddingVertical: SPACING.xs,
-    borderRadius: RADIUS.sm,
-    gap: 4,
+    flexDirection: "row", alignItems: "center", minHeight: 44, paddingHorizontal: SPACING.md,
+    borderRadius: RADIUS.pill, gap: 6,
   },
-  statusText: {
-    fontSize: 12,
-    fontWeight: "600",
-  },
+  dot: { width: 7, height: 7, borderRadius: 4 },
+  statusText: { fontSize: 12, fontFamily: FONTS.semibold },
   syncButton: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "#FF5A0A",
-    paddingVertical: SPACING.sm,
-    borderRadius: RADIUS.md,
-    gap: SPACING.xs,
+    flexDirection: "row", alignItems: "center", justifyContent: "center", minHeight: 48,
+    padding: SPACING.md, borderRadius: RADIUS.lg, gap: SPACING.sm,
   },
-  syncText: {
-    fontSize: 13,
-    fontWeight: "600",
-    color: "#FFFFFF",
-  },
-  syncHint: {
-    fontSize: 11,
-    color: "#6B7280",
-    marginTop: SPACING.xs,
-    textAlign: "center",
-  },
-  timestamp: {
-    fontSize: 11,
-    color: "#6B7280",
-    marginTop: SPACING.sm,
-    textAlign: "center",
-  },
+  syncText: { flexShrink: 1, textAlign: "center", fontSize: 15, fontFamily: FONTS.semibold, color: COLORS.black },
+  syncHint: { fontSize: 12, lineHeight: 18, color: COLORS.textSecondary, marginTop: SPACING.sm, textAlign: "center" },
+  timestamp: { fontSize: 12, color: COLORS.textSecondary, marginTop: SPACING.sm, textAlign: "center" },
 });

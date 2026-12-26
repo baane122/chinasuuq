@@ -28,16 +28,27 @@ export default function Header() {
 
   useEffect(() => {
     if (path) return;
+    let frame = 0;
     const update = () => {
-      const visible = sections.filter(({ id }) => {
-        const el = document.getElementById(id);
-        return el && el.getBoundingClientRect().top <= window.innerHeight * 0.35;
+      frame = 0;
+      // The marketplace strip is shorter than a typical viewport. Keep it
+      // selected after an anchor jump until its bottom passes the header.
+      const edge = (header.current?.getBoundingClientRect().bottom ?? 74) + 8;
+      const active = sections.find(({ id }) => {
+        const rect = document.getElementById(id)?.getBoundingClientRect();
+        return rect && rect.top <= edge && rect.bottom > edge;
       });
-      setCurrent(visible.at(-1)?.id ?? "home");
+      setCurrent(active?.id ?? "");
     };
-    update();
-    window.addEventListener("scroll", update, { passive: true });
-    return () => window.removeEventListener("scroll", update);
+    const schedule = () => { if (!frame) frame = requestAnimationFrame(update); };
+    schedule();
+    window.addEventListener("scroll", schedule, { passive: true });
+    window.addEventListener("resize", schedule);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("scroll", schedule);
+      window.removeEventListener("resize", schedule);
+    };
   }, [path]);
 
   useEffect(() => {

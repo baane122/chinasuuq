@@ -1,3 +1,4 @@
+import { GlassPressable } from "@/components/ui/Glass";
 import React, { useEffect, useRef, useState, type ComponentRef } from "react";
 import {
   ScrollView, StyleSheet, Text, TouchableOpacity, View, useWindowDimensions,
@@ -92,25 +93,23 @@ export default function PickGallery({ images, aspectRatio, title, saved, saving,
       )}
 
       {!!slides.length && (
-        <TouchableOpacity
+        <GlassPressable
           accessibilityRole="button"
           accessibilityLabel={[so ? "Weynee sawirka" : "Enlarge photo", title].join(", ")}
           onPress={() => setZoom(active)}
           style={[styles.control, styles.expand]}
         >
-          <View style={styles.circle}><Maximize color={COLORS.black} size={16} strokeWidth={2} /></View>
-        </TouchableOpacity>
+          <Maximize color={COLORS.black} size={16} strokeWidth={2} />
+        </GlassPressable>
       )}
-      <TouchableOpacity
+      <GlassPressable
         accessibilityRole="button" accessibilityState={{ selected: saved, disabled: saving }}
         accessibilityLabel={[saved ? (so ? "Ka saar kaydka" : "Remove from saved") :
           (so ? "Kaydi" : "Save product"), title].join(", ")}
         disabled={saving} onPress={onSave} style={[styles.control, styles.heart]}
       >
-        <View style={[styles.circle, saving && styles.busy]}>
-          <Heart size={18} color={saved ? COLORS.primary : COLORS.black} fill={saved ? COLORS.primary : "none"} />
-        </View>
-      </TouchableOpacity>
+        <Heart size={18} color={saved ? COLORS.primary : COLORS.black} fill={saved ? COLORS.primary : "none"} />
+      </GlassPressable>
       {slides.length > 1 && (
         <View style={styles.dots}>
           {slides.map((uri, index) => (
@@ -135,13 +134,9 @@ const styles = StyleSheet.create({
   photo: { height: "100%", width: "100%" },
   missing: { flex: 1, justifyContent: "center", alignItems: "center", gap: 5, backgroundColor: COLORS.primaryBg },
   caption: { fontFamily: FONTS.medium, color: COLORS.textMuted, fontSize: 11 },
-  control: { position: "absolute", top: 2, width: 44, height: 44, alignItems: "center", justifyContent: "center" },
+  control: { position: "absolute", top: 4, borderRadius: 22, width: 44, height: 44, alignItems: "center", justifyContent: "center" },
   expand: { left: 2 },
   heart: { right: 2 },
-  circle: { width: 32, height: 32, alignItems: "center", justifyContent: "center", borderRadius: 16,
-    backgroundColor: COLORS.white, shadowColor: COLORS.black, shadowOpacity: 0.09,
-    shadowRadius: 4, shadowOffset: { width: 0, height: 2 }, elevation: 2 },
-  busy: { opacity: 0.56 },
   dots: { position: "absolute", bottom: 1, left: 2, flexDirection: "row" },
   dotTarget: { width: 24, height: 34, alignItems: "center", justifyContent: "center" },
   dot: { width: 7, height: 7, borderRadius: 5, borderColor: "#FFFFFFCC", borderWidth: 1,
