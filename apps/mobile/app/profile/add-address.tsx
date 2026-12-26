@@ -1,3 +1,4 @@
+import { ProfileIntro } from "@/components/profile/ProfileIntro";
 import { GlassPressable } from "@/components/ui/Glass";
 import { EmptyState } from "@/components/EmptyState";
 import { useI18n } from "@/lib/i18n";
@@ -69,7 +70,7 @@ function AddressForm() {
   const handleSave = async () => {
     if (saving || (editingId && loadedId !== editingId)) return;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    if (!user?.id) { Alert.alert("Sign in required", "Please sign in to save an address."); return; }
+    if (!user?.id) { Alert.alert(so ? "Soo gal" : "Sign in required", so ? "Soo gal si aad u kaydiso cinwaanka." : "Please sign in to save an address."); return; }
     if (!fullName.trim() || !city.trim() || !addressLine1.trim()) {
       setSaveError(so ? "Geli magacaaga, magaalada iyo cinwaanka." : "Enter your name, city and street address.");
       return;
@@ -119,7 +120,8 @@ function AddressForm() {
         editingId && editingId !== loadedId ? <ActivityIndicator style={{ flex: 1 }} color={COLORS.primary} /> :
         <ScrollView style={styles.scroll} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
           <View style={styles.card}>
-            {/* Label picker */}
+            <ProfileIntro compact art="address" title={so ? "Goobta gaarsiinta" : "Delivery details"}
+              detail={so ? "Geli magaca qaataha iyo goobta saxda ah." : "Include the recipient and the nearest landmark."} />
             <Text style={styles.fieldLabel}>{so ? "Nooca cinwaanka" : "Label"}</Text>
             <View style={styles.labelRow}>
               {LABELS.map((l) => (
@@ -134,12 +136,12 @@ function AddressForm() {
               ))}
             </View>
 
-            <Field label={so ? "Magaca oo dhan" : "Full Name"} icon={<User size={18} color={COLORS.gray400} />} value={fullName} onChange={setFullName} placeholder={so ? "Magaca qofka qaadanaya" : "Recipient name"} />
-            <Field label={so ? "Telefoonka" : "Phone"} icon={<Phone size={18} color={COLORS.gray400} />} value={phone} onChange={setPhone} placeholder="+252 ..." keyboardType="phone-pad" />
-            <Field label={so ? "Magaalada" : "City"} icon={<MapPin size={18} color={COLORS.gray400} />} value={city} onChange={setCity} placeholder={so ? "Tusaale Muqdisho" : "e.g. Mogadishu"} />
-            <Field label={so ? "Degmada" : "District / Area"} icon={<MapPin size={18} color={COLORS.gray400} />} value={district} onChange={setDistrict} placeholder="e.g. Hamar Weyne" />
-            <Field label={so ? "Cinwaanka" : "Address Line 1"} icon={<Home size={18} color={COLORS.gray400} />} value={addressLine1} onChange={setAddressLine1} placeholder={so ? "Waddada, dhismaha, calaamadda" : "Street, building, landmark"} />
-            <Field label={so ? "Faahfaahin dheeraad ah" : "Address Line 2 (optional)"} icon={<Home size={18} color={COLORS.gray400} />} value={addressLine2} onChange={setAddressLine2} placeholder={so ? "Guriga, dabaqa" : "Apartment, floor"} />
+            <Field label={so ? "Magaca oo dhan" : "Full Name"} icon={<User size={18} color={COLORS.primaryDark} />} value={fullName} onChange={setFullName} placeholder={so ? "Magaca qofka qaadanaya" : "Recipient name"} />
+            <Field label={so ? "Telefoonka" : "Phone"} icon={<Phone size={18} color={COLORS.primaryDark} />} value={phone} onChange={setPhone} placeholder="+252 ..." keyboardType="phone-pad" />
+            <Field label={so ? "Magaalada" : "City"} icon={<MapPin size={18} color={COLORS.primaryDark} />} value={city} onChange={setCity} placeholder={so ? "Tusaale Muqdisho" : "e.g. Mogadishu"} />
+            <Field label={so ? "Degmada" : "District / Area"} icon={<MapPin size={18} color={COLORS.primaryDark} />} value={district} onChange={setDistrict} placeholder={so ? "Tusaale Xamar Weyne" : "e.g. Hamar Weyne"} />
+            <Field label={so ? "Cinwaanka" : "Address Line 1"} icon={<Home size={18} color={COLORS.primaryDark} />} value={addressLine1} onChange={setAddressLine1} placeholder={so ? "Waddada, dhismaha, calaamadda" : "Street, building, landmark"} />
+            <Field label={so ? "Faahfaahin dheeraad ah" : "Address Line 2 (optional)"} icon={<Home size={18} color={COLORS.primaryDark} />} value={addressLine2} onChange={setAddressLine2} placeholder={so ? "Guriga, dabaqa" : "Apartment, floor"} />
 
             <View style={styles.defaultRow}>
               <View style={{ flex: 1 }}>
@@ -162,12 +164,13 @@ function AddressForm() {
 }
 
 function Field({ label, icon, value, onChange, placeholder, keyboardType }: { label: string; icon: React.ReactNode; value: string; onChange: (t: string) => void; placeholder?: string; keyboardType?: "default" | "phone-pad"; }) {
+  const [focused,setFocused] = React.useState(false);
   return (
     <View style={styles.fieldGroup}>
       <Text style={styles.fieldLabel}>{label}</Text>
-      <View style={styles.inputRow}>
+      <View style={[styles.inputRow, focused && styles.focused]}>
         {icon}
-        <TextInput accessibilityLabel={label} style={styles.input} value={value} onChangeText={onChange} placeholder={placeholder} placeholderTextColor={COLORS.gray400} keyboardType={keyboardType} />
+        <TextInput onFocus={()=>setFocused(true)} onBlur={()=>setFocused(false)} accessibilityLabel={label} style={styles.input} value={value} onChangeText={onChange} placeholder={placeholder} placeholderTextColor={COLORS.gray400} keyboardType={keyboardType} />
       </View>
     </View>
   );
@@ -176,20 +179,21 @@ function Field({ label, icon, value, onChange, placeholder, keyboardType }: { la
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.warmWhite },
   scroll: { flex: 1, width: "100%", maxWidth: 620, alignSelf: "center", },
-  card: { backgroundColor: COLORS.white, borderRadius: RADIUS.lg, marginHorizontal: SPACING.lg, marginTop: SPACING.lg, padding: SPACING.lg, borderWidth: 1, borderColor: COLORS.border },
-  fieldLabel: { fontSize: 12, fontFamily: FONTS.medium, color: COLORS.gray600, marginBottom: 4, textTransform: "uppercase", letterSpacing: 0.5 },
-  labelRow: { flexDirection: "row", gap: SPACING.sm, marginBottom: SPACING.md },
-  labelChip: { flex: 1, minHeight: 44, alignItems: "center", justifyContent: "center", paddingHorizontal: SPACING.xs, paddingVertical: SPACING.sm, borderRadius: RADIUS.pill, borderWidth: 1, borderColor: COLORS.gray300 },
-  labelChipActive: { backgroundColor: COLORS.primary, borderColor: COLORS.primary },
+  card: { backgroundColor: COLORS.white, borderRadius: 22, marginHorizontal: SPACING.lg, marginTop: SPACING.lg, padding: SPACING.lg, borderWidth: 1, borderColor: COLORS.border },
+  fieldLabel: { fontSize: 14, fontFamily: FONTS.semibold, color: COLORS.black, marginBottom: 7 },
+  labelRow: { flexDirection: "row", flexWrap:"wrap", gap: SPACING.sm, marginBottom: SPACING.md },
+  labelChip: { flexGrow:1, minHeight: 44, alignItems: "center", justifyContent: "center", paddingHorizontal: SPACING.xs, paddingVertical: SPACING.sm, borderRadius: RADIUS.pill, borderWidth: 1, borderColor: COLORS.gray300 },
+  labelChipActive: { backgroundColor: COLORS.softOrange, borderColor: COLORS.primary },
   labelChipText: { textAlign: "center", fontSize: 13, fontFamily: FONTS.medium, color: COLORS.textSecondary },
-  labelChipTextActive: { color: COLORS.black },
+  labelChipTextActive: { color: COLORS.primaryDark, fontFamily:FONTS.bold },
   fieldGroup: { marginBottom: SPACING.md },
-  inputRow: { flexDirection: "row", alignItems: "center", backgroundColor: COLORS.gray50, borderRadius: RADIUS.md, borderWidth: 1, borderColor: COLORS.border, paddingHorizontal: SPACING.md, gap: SPACING.sm, height: 44 },
-  input: { flex: 1, fontSize: 15, fontFamily: FONTS.regular, color: COLORS.black, height: 44 },
+  focused:{backgroundColor:COLORS.warmWhite, borderColor:COLORS.primary},
+  inputRow: { flexDirection: "row", alignItems: "center", backgroundColor: COLORS.gray50, borderRadius: 15, borderWidth: 1, borderColor: COLORS.border, paddingHorizontal: SPACING.md, gap: SPACING.sm, minHeight: 48 },
+  input: { flex: 1, fontSize: 15, fontFamily: FONTS.regular, color: COLORS.black, minHeight: 48 },
   defaultRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingVertical: SPACING.md, borderTopWidth: 1, borderTopColor: COLORS.border, marginTop: SPACING.sm },
   defaultTitle: { fontSize: 14, fontFamily: FONTS.semibold, color: COLORS.black },
   defaultSub: { fontSize: 12, fontFamily: FONTS.regular, color: COLORS.textSecondary, marginTop: 1 },
-  saveButton: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: SPACING.sm, backgroundColor: COLORS.primary, borderRadius: RADIUS.md, paddingVertical: SPACING.md, marginTop: SPACING.sm },
+  saveButton: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: SPACING.sm, backgroundColor: COLORS.primary, borderRadius: RADIUS.pill, minHeight:50, paddingVertical: SPACING.md, marginTop: SPACING.sm },
   saveButtonDisabled: { opacity: 0.6 },
   saveButtonText: { flexShrink: 1, textAlign: "center", fontSize: 15, fontFamily: FONTS.semibold, color: COLORS.black },
 });

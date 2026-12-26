@@ -1,5 +1,6 @@
+import { ProfileIntro } from "@/components/profile/ProfileIntro";
 import { FadeIn } from "@/components/animations/FadeIn";
-import { LinearGradient } from "expo-linear-gradient";
+
 import { ScreenHeader } from "@/components/ui/ScreenHeader";
 import React from "react";
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from "react-native";
@@ -29,11 +30,8 @@ export default function PrivacyScreen() {
     <SafeAreaView style={styles.container}>
       <ScreenHeader>{locale === "en" ? "Privacy Policy" : "Siyaasadda Arrimaha Gaarka"}</ScreenHeader>
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        <LinearGradient colors={["#FFF2E3", "#FFE6CE"]} style={styles.heroSection}>
-          <Shield size={48} color={COLORS.primary} />
-          <Text style={styles.heroTitle}>{locale === "en" ? "Your Privacy Matters" : "Arrimaha Gaarkaaga muhiim yihiin"}</Text>
-          <Text style={styles.heroSub}>{locale === "en" ? "Last updated: September 2026" : "Waxaa cusbooneysiisay: Sebtembar 2026"}</Text>
-        </LinearGradient>
+        <ProfileIntro art="privacy" title={locale === "so" ? "Xogtaada iyo xuquuqdaada" : "Your data and rights"}
+          detail={locale === "so" ? "La cusboonaysiiyay Sebtembar 2026" : "Updated September 2026"} />
         {sections.map((s, i) => (
           <FadeIn key={i} delay={i * 24} fromY={6} style={styles.sectionCard}>
             <View style={styles.sectionHeader}>
@@ -51,10 +49,7 @@ export default function PrivacyScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.warmWhite },
   content: { width: "100%", maxWidth: 680, alignSelf: "center", padding: SPACING.lg, paddingBottom: 40 },
-  heroSection: { borderRadius: 22, paddingHorizontal: 16, alignItems: "center", paddingVertical: SPACING.xxl, marginBottom: SPACING.lg },
-  heroTitle: { textAlign: "center", fontSize: 22, fontFamily: FONTS.bold, color: COLORS.black, marginTop: SPACING.md },
-  heroSub: { textAlign: "center", fontSize: 13, color: COLORS.textSecondary, marginTop: SPACING.xs },
-  sectionCard: { backgroundColor: COLORS.white, borderRadius: RADIUS.lg, padding: SPACING.lg, marginBottom: SPACING.md, borderWidth: 1, borderColor: COLORS.border },
+  sectionCard: { backgroundColor: COLORS.white, borderRadius: 22, padding: SPACING.lg, marginBottom: SPACING.md, borderWidth: 1, borderColor: COLORS.border },
   sectionHeader: { flexDirection: "row", alignItems: "center", gap: SPACING.sm, marginBottom: SPACING.md },
   sectionTitle: { flexShrink: 1, fontSize: 16, fontFamily: FONTS.bold, color: COLORS.black },
   sectionContent: { fontFamily: FONTS.regular, fontSize: 15, lineHeight: 24, color: COLORS.textSecondary },

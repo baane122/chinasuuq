@@ -375,7 +375,7 @@ await check("the cart WhatsApp handoff carries the real basket", async () => {
   assert.match(msg, /Steel pot x2 — \$20\.00/);
   assert.match(msg, /Glass set x1 — \$7\.00/);
   assert.match(msg, /Total: \$27\.00/);
-  assert.match(cartScreenText, /reviewBasket\(items, cnyPerUsd, city, mode, locale\)/);
+  assert.match(cartScreenText, /reviewBasket\(items, cnyPerUsd, city, mode, locale, feeQuote\)/);
   assert.match(cartScreenText, /<BasketReviewSheet review=\{review\}/);
   const sheet = read("src/components/cart/BasketReview.tsx");
   assert.match(sheet, /basketLink\(review, reference, publishedBasketCopy/);

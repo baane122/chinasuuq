@@ -18,12 +18,12 @@ import { Image } from "expo-image";
 import { X, ChevronLeft, ChevronRight } from "lucide-react-native";
 import { COLORS, SPACING, FONTS } from "@/lib/theme";
 
-
 interface GalleryZoomModalProps {
   visible: boolean;
-  images: string[];
+  images: Array<string | number>;
+  labels?: Array<string | undefined>;
   initialIndex: number;
-  onClose: () => void;
+  onClose: (index?: number) => void;
 }
 
 const MIN_SCALE = 1;
@@ -51,6 +51,7 @@ function clampOffset(offset: number, scale: number, span: number): number {
 export default function GalleryZoomModal({
   visible,
   images,
+  labels,
   initialIndex,
   onClose,
 }: GalleryZoomModalProps) {
@@ -91,7 +92,12 @@ export default function GalleryZoomModal({
       if (animate && !reduceMotion) {
         scaleRef.current = 1;
         Animated.parallel([
-          Animated.timing(scale, { toValue: 1, duration: 180, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
+          Animated.timing(scale, {
+            toValue: 1,
+            duration: 180,
+            easing: Easing.out(Easing.cubic),
+            useNativeDriver: true,
+          }),
           Animated.timing(translateX, { toValue: 0, duration: 180, useNativeDriver: true }),
           Animated.timing(translateY, { toValue: 0, duration: 180, useNativeDriver: true }),
         ]).start();
@@ -102,7 +108,7 @@ export default function GalleryZoomModal({
         translateY.setValue(0);
       }
     },
-    [reduceMotion, scale, translateX, translateY]
+    [reduceMotion, scale, translateX, translateY],
   );
 
   const goTo = useCallback(
@@ -116,17 +122,27 @@ export default function GalleryZoomModal({
       setFailed(false);
       setIndex(clamped);
     },
-    [images.length, index, resetTransform]
+    [images.length, index, resetTransform],
   );
 
   // Gesture bookkeeping lives in refs so PanResponder stays a stable object.
-  const gesture = useRef({ pointers: 0, startDist: 0, startScale: 1, startX: 0, startY: 0, startTx: 0, startTy: 0, moved: false });
+  const gesture = useRef({
+    pointers: 0,
+    startDist: 0,
+    startScale: 1,
+    startX: 0,
+    startY: 0,
+    startTx: 0,
+    startTy: 0,
+    moved: false,
+  });
 
   const panResponder = useMemo(
     () =>
       PanResponder.create({
         onStartShouldSetPanResponder: () => true,
-        onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dx) > 4 || Math.abs(g.dy) > 4 || scaleRef.current > 1,
+        onMoveShouldSetPanResponder: (_, g) =>
+          Math.abs(g.dx) > 4 || Math.abs(g.dy) > 4 || scaleRef.current > 1,
         onPanResponderGrant: (evt) => {
           const touches = evt.nativeEvent.touches;
           gesture.current.pointers = touches.length;
@@ -184,11 +200,15 @@ export default function GalleryZoomModal({
           if (swiped && swiped > 60) {
             goTo(g.dx < 0 ? index + 1 : index - 1);
           } else {
-            Animated.timing(translateX, { toValue: 0, duration: reduceMotion ? 0 : 140, useNativeDriver: true }).start();
+            Animated.timing(translateX, {
+              toValue: 0,
+              duration: reduceMotion ? 0 : 140,
+              useNativeDriver: true,
+            }).start();
           }
         },
       }),
-    [goTo, index, reduceMotion, scale, translateX, translateY, SW, SH]
+    [goTo, index, reduceMotion, scale, translateX, translateY, SW, SH],
   );
 
   const toggleZoom = useCallback(() => {
@@ -197,12 +217,26 @@ export default function GalleryZoomModal({
       const target = 2.5;
       scaleRef.current = target;
       if (reduceMotion) scale.setValue(target);
-      else Animated.spring(scale, { toValue: target, useNativeDriver: true, speed: 60, bounciness: 4 }).start();
+      else
+        Animated.spring(scale, {
+          toValue: target,
+          useNativeDriver: true,
+          speed: 60,
+          bounciness: 4,
+        }).start();
       xRef.current = clampOffset(0, target, SW);
       yRef.current = clampOffset(0, target, SH);
       Animated.parallel([
-        Animated.timing(translateX, { toValue: 0, duration: reduceMotion ? 0 : 180, useNativeDriver: true }),
-        Animated.timing(translateY, { toValue: 0, duration: reduceMotion ? 0 : 180, useNativeDriver: true }),
+        Animated.timing(translateX, {
+          toValue: 0,
+          duration: reduceMotion ? 0 : 180,
+          useNativeDriver: true,
+        }),
+        Animated.timing(translateY, {
+          toValue: 0,
+          duration: reduceMotion ? 0 : 180,
+          useNativeDriver: true,
+        }),
       ]).start();
     }
   }, [reduceMotion, resetTransform, scale, translateX, translateY, SW, SH]);
@@ -217,17 +251,22 @@ export default function GalleryZoomModal({
       transparent={false}
       onRequestClose={() => {
         resetTransform(false);
-        onClose();
+        onClose(index);
       }}
     >
       <SafeAreaView style={styles.backdrop}>
         <View style={styles.topBar}>
-          <Text style={styles.counter}>{images.length ? index + 1 : 0}/{images.length}</Text>
-          <GlassPressable tone="dark"
+          <Text style={styles.counter}>
+            {[labels?.[index], images.length > 1 ? index + 1 + " / " + images.length : ""]
+              .filter(Boolean)
+              .join("   ·   ")}
+          </Text>
+          <GlassPressable
+            tone="dark"
             style={styles.closeBtn}
             onPress={() => {
               resetTransform(false);
-              onClose();
+              onClose(index);
             }}
             accessibilityRole="button"
             accessibilityLabel={so ? "Xir" : "Close"}
@@ -236,23 +275,31 @@ export default function GalleryZoomModal({
           </GlassPressable>
         </View>
 
-        <Animated.View style={[styles.stage, { transform: [{ translateX }, { translateY }, { scale }] }]} {...panResponder.panHandlers}>
+        <Animated.View
+          style={[styles.stage, { transform: [{ translateX }, { translateY }, { scale }] }]}
+          {...panResponder.panHandlers}
+        >
           {showImage ? (
             <Image
-              key={uri}
-              source={{ uri }}
+              key={index}
+              source={typeof uri === "string" ? { uri } : uri}
               style={styles.image}
               contentFit="contain"
               transition={reduceMotion ? 0 : 150}
               cachePolicy="memory-disk"
-              recyclingKey={uri}
-              placeholder={COLORS.black}
+              recyclingKey={String(index)}
               onError={() => setFailed(true)}
             />
           ) : (
             <View style={styles.imageFallback}>
               <Text style={styles.imageFallbackText}>
-                {failed ? so ? "Sawirka lama soo dejin karo" : "This image could not be loaded" : so ? "Sawir ma jiro" : "No image"}
+                {failed
+                  ? so
+                    ? "Sawirka lama soo dejin karo"
+                    : "This image could not be loaded"
+                  : so
+                    ? "Sawir ma jiro"
+                    : "No image"}
               </Text>
             </View>
           )}
@@ -267,12 +314,22 @@ export default function GalleryZoomModal({
         </Animated.View>
 
         {index > 0 && (
-          <GlassPressable tone="dark" accessibilityLabel={so ? "Sawirkii hore" : "Previous photo"} style={[styles.nav, styles.navLeft]} onPress={() => goTo(index - 1)}>
+          <GlassPressable
+            tone="dark"
+            accessibilityLabel={so ? "Sawirkii hore" : "Previous photo"}
+            style={[styles.nav, styles.navLeft]}
+            onPress={() => goTo(index - 1)}
+          >
             <ChevronLeft size={30} color={COLORS.white} />
           </GlassPressable>
         )}
         {index < images.length - 1 && (
-          <GlassPressable tone="dark" accessibilityLabel={so ? "Sawirka xiga" : "Next photo"} style={[styles.nav, styles.navRight]} onPress={() => goTo(index + 1)}>
+          <GlassPressable
+            tone="dark"
+            accessibilityLabel={so ? "Sawirka xiga" : "Next photo"}
+            style={[styles.nav, styles.navRight]}
+            onPress={() => goTo(index + 1)}
+          >
             <ChevronRight size={30} color={COLORS.white} />
           </GlassPressable>
         )}
@@ -287,11 +344,12 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-    paddingTop: SPACING.md, zIndex: 2,
+    paddingTop: SPACING.md,
+    zIndex: 2,
     paddingHorizontal: SPACING.lg,
     paddingBottom: SPACING.sm,
   },
-  counter: { color: COLORS.white, fontFamily: FONTS.semibold, fontSize: 15 },
+  counter: { flexShrink: 1, color: COLORS.white, fontFamily: FONTS.semibold, fontSize: 15 },
   closeBtn: {
     width: 44,
     height: 44,

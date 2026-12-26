@@ -35,7 +35,7 @@ async function verify(width) {
       viewport: { width, height: 760 }, hasTouch: true, isMobile: true, serviceWorkers: "block",
     });
     page.setDefaultTimeout(8000);
-    const errors = [], orders = [], legacy = [];
+    const errors = [], orders = [], legacy = [], feeQuotes = [];
     page.on("pageerror", error => errors.push(error.message));
     await page.routeWebSocket("**/*", () => {});
     await page.addInitScript(item => {
@@ -78,6 +78,11 @@ async function verify(width) {
       } else if (endpoint.endsWith("/rpc/fx_rates")) {
         // The stale scalar must never override this merchandise tier.
         json = { cny_per_usd: 6.66, sos_per_usd: 530, service_fee_pct: 0.05 };
+      } else if (endpoint.endsWith("/rpc/quote_mobile_service_fee") && request.method() === "POST") {
+        const input = request.postDataJSON();
+        feeQuotes.push(input);
+        // The quote endpoint returns the fee amount only, in cents.
+        json = input.p_goods_cents === 15766 ? 1261 : null;
       } else if (endpoint.endsWith("/rpc/submit_mobile_order") && request.method() === "POST") {
         legacy.push(request.postDataJSON());
         return route.fulfill({ status: 400, json: { message: "Unexpected legacy checkout" } });
@@ -136,15 +141,21 @@ async function verify(width) {
     await page.locator("input[type=password]:visible").last().fill("only-a-test");
     await tap(/^Sign in$/i);
     await tap("Buy Now");
+    const assertNoFeeRates = async () => {
+      assert.doesNotMatch(await page.locator("body").innerText(), /\d\s*%|\$500\.01|\$2,000\.01/);
+    };
+    await text("$12.61").waitFor();
+    await assertNoFeeRates();
     await tap("Review WhatsApp & PDF");
     await text("Print or save PDF").waitFor();
     await text("WhatsApp text").waitFor();
     await text("Share your basket").waitFor();
     const artwork = page.getByTestId("quote-artwork");
-    await artwork.getByText("Service fee · 8%", { exact: true }).waitFor();
+    await artwork.getByText("Service fee", { exact: true }).waitFor();
     await artwork.getByText("$12.61", { exact: true }).waitFor();
     await artwork.getByText("$157.66", { exact: true }).first().waitFor();
     await text("Basket estimate").waitFor();
+    await assertNoFeeRates();
     await page.getByRole("button", { name: "Close", exact: true }).last().click();
     assert.equal(orders.length, 0);
     await tap(/^(Proceed to )?Checkout/i);
@@ -156,12 +167,15 @@ async function verify(width) {
     await tap("Continue");
     await text("Color: Navy").waitFor();
     await text(/Payment · SAHAL/).waitFor();
-    await text(/service fee .*8%/i).waitFor();
+    await text(/^service fee$/i).waitFor();
+    await assertNoFeeRates();
     await text("$12.61").waitFor();
     await text("$170.27").waitFor();
     await page.getByRole("checkbox").last().click();
     await tap("Place Order");
     await text("Order placed!").waitFor();
+    await assertNoFeeRates();
+    assert.ok(feeQuotes.some(q => q.p_goods_cents === 15766));
     assert.equal(orders.length, 1);
     const order = orders[0];
     assert.equal(order.p_destination_city, "Hargeisa");

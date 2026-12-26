@@ -1,3 +1,4 @@
+import { ProfileIntro } from "@/components/profile/ProfileIntro";
 import { GlassPressable } from "@/components/ui/Glass";
 import { Image } from "expo-image";
 import { ScreenHeader } from "@/components/ui/ScreenHeader";
@@ -105,11 +106,13 @@ export default function AddressesScreen() {
         </View>
       ) : (
         <FlatList
+          ListHeaderComponent={<ProfileIntro art="address" title={tt("Delivery locations","Goobaha gaarsiinta")}
+            detail={tt("Choose an address at checkout or edit it here.", "Cinwaanka halkan ka beddel ama dooro markaad dalbanayso.")} />}
           data={addresses}
           keyExtractor={(a) => a.id || a.label}
           contentContainerStyle={styles.list}
           renderItem={({ item }) => (
-            <View style={styles.addrCard}>
+            <View style={[styles.addrCard, item.is_default && {borderColor:"#FFBA81",backgroundColor:"#FFF9F2"}]}>
               <View style={styles.addrTop}>
                 <View style={styles.addrIconWrap}><Home size={18} color={COLORS.primary} /></View>
                 <View style={styles.addrTextBlock}>
@@ -172,12 +175,12 @@ const styles = StyleSheet.create({
   emptySub: { fontSize: 14, fontFamily: FONTS.regular, color: COLORS.textSecondary, textAlign: "center" },
   retryBtn: { marginTop: SPACING.lg, backgroundColor: COLORS.primary, paddingHorizontal: SPACING.xxl, paddingVertical: SPACING.md, borderRadius: RADIUS.pill },
   retryBtnText: { color: COLORS.black, fontSize: 15, fontFamily: FONTS.semibold },
-  addrCard: { backgroundColor: COLORS.white, borderRadius: RADIUS.lg, borderWidth: 1, borderColor: COLORS.border, padding: SPACING.lg, marginBottom: SPACING.md },
+  addrCard: { backgroundColor: COLORS.white, borderRadius: 22, borderWidth: 1, borderColor: COLORS.border, padding: SPACING.lg, marginBottom: SPACING.md },
   addrTop: { flexDirection: "row", gap: SPACING.md },
   addrIconWrap: { width: 44, height: 44, borderRadius: 12, backgroundColor: COLORS.softOrange, alignItems: "center", justifyContent: "center" },
   addrTextBlock: { flex: 1 },
   addrLabelRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACING.sm },
-  addrLabel: { fontSize: 15, fontFamily: FONTS.semibold, color: COLORS.black },
+  addrLabel: { flexShrink:1, fontSize: 15, fontFamily: FONTS.semibold, color: COLORS.black },
   defaultBadge: { flexDirection: "row", alignItems: "center", gap: 3, backgroundColor: COLORS.successBg, paddingHorizontal: 8, paddingVertical: 2, borderRadius: RADIUS.pill },
   defaultText: { fontSize: 11, fontFamily: FONTS.medium, color: COLORS.success },
   addrLine: { fontSize: 13, fontFamily: FONTS.regular, color: COLORS.textSecondary, marginTop: 4 },

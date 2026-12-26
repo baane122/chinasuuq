@@ -81,7 +81,8 @@ test("a bilingual draft survives reload, validates, publishes only after confirm
   const preview = page.getByRole("region", { name: "Message preview" });
   const card = preview.getByRole("figure", { name: "Basket photo example" });
   await expect(card).toContainText("Solar garden lights");
-  await expect(card).toContainText("Service fee · 8%");
+  await expect(card.getByText("Service fee", { exact: true })).toBeVisible();
+  await expect(preview).not.toContainText("%");
   await expect(card).toContainText("$22.04");
   await expect(card).toContainText("$297.49");
   await expect(preview).toContainText("Review 20 × Solar garden lights");
@@ -93,7 +94,8 @@ test("a bilingual draft survives reload, validates, publishes only after confirm
   await field.fill("Hubi {items} {total}");
   await expect(preview).toContainText("Hubi 20 × Nalalka beerta");
   await expect(preview).toContainText("$26.97 $297.49");
-  await expect(card).toContainText("Khidmadda · 8%");
+  await expect(card.getByText("Khidmadda", { exact: true })).toBeVisible();
+  await expect(preview).not.toContainText("%");
   expect(await page.locator(".admin-body").evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
   await page.reload();
   await page.getByRole("button", { name: "Resume draft" }).click();

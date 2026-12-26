@@ -1,3 +1,4 @@
+import { ProfileIntro } from "@/components/profile/ProfileIntro";
 import { GlassPressable } from "@/components/ui/Glass";
 import { useFx } from "@/lib/exchange";
 import { ScreenHeader } from "@/components/ui/ScreenHeader";
@@ -136,7 +137,12 @@ function WishlistContent() {
       <ScreenHeader>{t("wishlist.title")}</ScreenHeader>
 
       <FlatList
-        ListHeaderComponent={<SavedPicks saved={saved} />}
+        ListHeaderComponent={<>
+          {(items.length > 0 || saved.items.length > 0) && <ProfileIntro art="saved"
+            title={locale === "so" ? "Alaabta kaydsan" : "Saved for later"}
+            detail={locale === "so" ? "Taabo si aad u eegto qiimaha iyo xulashooyinka." : "Tap a product to see its price and options."} />}
+          <SavedPicks saved={saved} />
+        </>}
         ListEmptyComponent={loading ? (
           <View style={styles.centerLoading}><ActivityIndicator color={COLORS.primary} /></View>
         ) : loadFailed ? (
@@ -231,16 +237,16 @@ const styles = StyleSheet.create({
   emptySub: { fontSize: 14, fontFamily: FONTS.regular, color: COLORS.textSecondary, textAlign: "center" },
   shopBtn: { marginTop: SPACING.lg, backgroundColor: COLORS.primary, paddingHorizontal: SPACING.xxl, paddingVertical: SPACING.md, borderRadius: RADIUS.pill },
   shopBtnText: { color: COLORS.black, fontSize: 15, fontFamily: FONTS.semibold },
-  itemCard: { backgroundColor: COLORS.white, borderRadius: RADIUS.lg, borderWidth: 1, borderColor: COLORS.border, padding: SPACING.md, marginBottom: SPACING.md, gap: SPACING.md },
+  itemCard: { backgroundColor: COLORS.white, borderRadius: 22, borderWidth: 1, borderColor: COLORS.border, padding: SPACING.md, marginBottom: SPACING.md, gap: SPACING.md },
   itemMain: { alignItems: "center", flexDirection: "row", gap: SPACING.md },
-  itemImage: { width: 88, height: 88, borderRadius: RADIUS.md },
+  itemImage: { width: 98, height: 98, borderRadius: 18 },
   itemImagePlaceholder: { backgroundColor: COLORS.gray50, alignItems: "center", justifyContent: "center" },
   itemName: { fontSize: 15, lineHeight: 21, fontFamily: FONTS.semibold, color: COLORS.black },
-  itemPrice: { fontSize: 15, fontFamily: FONTS.bold, color: "#A23A08", marginTop: 4 },
+  itemPrice: { fontSize: 18, fontFamily: FONTS.bold, color: "#A23A08", marginTop: 4 },
   itemActions: { flexDirection: "row", flexWrap: "wrap", gap: 8, alignItems: "center" },
-  removeBtn: { width: 44, height: 44, borderRadius: 10, borderWidth: 1, borderColor: COLORS.error, backgroundColor: COLORS.errorBg, alignItems: "center", justifyContent: "center" },
-  cartBtn: { backgroundColor: COLORS.primary, flexGrow: 1, minHeight: 44, borderRadius: 10, paddingHorizontal: 12, alignItems: "center", justifyContent: "center" },
+  removeBtn: { width: 44, height: 44, borderRadius: 24, borderWidth: 1, borderColor: COLORS.error, backgroundColor: COLORS.errorBg, alignItems: "center", justifyContent: "center" },
+  cartBtn: { backgroundColor: COLORS.primary, flexGrow: 1, minHeight: 44, borderRadius: 24, paddingHorizontal: 12, alignItems: "center", justifyContent: "center" },
   cartBtnText: { color: COLORS.black, fontSize: 13, fontFamily: FONTS.semibold },
-  whatsBtn: { flexGrow: 1, minHeight: 44, alignItems: "center", justifyContent: "center", backgroundColor: "#E3F5ED", paddingHorizontal: SPACING.md, paddingVertical: 8, borderRadius: RADIUS.md },
+  whatsBtn: { flexGrow: 1, minHeight: 44, alignItems: "center", justifyContent: "center", backgroundColor: "#E3F5ED", paddingHorizontal: SPACING.md, paddingVertical: 8, borderRadius: 24 },
   whatsBtnText: { color: "#146444", fontSize: 13, fontFamily: FONTS.semibold },
 });

@@ -1,3 +1,4 @@
+import { ProfileIntro } from "@/components/profile/ProfileIntro";
 import { GlassPressable } from "@/components/ui/Glass";
 import { Image } from "expo-image";
 import { ScreenHeader } from "@/components/ui/ScreenHeader";
@@ -199,7 +200,7 @@ export default function SettingsScreen() {
         behavior={Platform.OS === "ios" ? "padding" : undefined}
       >
         {/* Header */}
-        <ScreenHeader action={<Image source={require("../../assets/icons/settings.webp")} style={{ width: 35, height: 35 }} contentFit="contain" />}>{t("profile.settings")}</ScreenHeader>
+        <ScreenHeader>{t("profile.settings")}</ScreenHeader>
 
         {/* Backend Status */}
         <View
@@ -232,10 +233,10 @@ export default function SettingsScreen() {
             ]}
           >
             {checkingBackend
-              ? t("settings.backendChecking")
+              ? (locale === "so" ? "Xiriirka waa la hubinayaa" : "Checking connection…")
               : backendOnline
-              ? t("settings.backendOnline")
-              : t("settings.backendOffline")}
+              ? (locale === "so" ? "Ku xiran" : "Connected")
+              : (locale === "so" ? "Xiriir ma jiro" : "Offline")}
           </Text>
         </View>
 
@@ -252,6 +253,11 @@ export default function SettingsScreen() {
             />
           }
         >
+          <View style={{paddingHorizontal:16,paddingTop:15,marginBottom:-16}}>
+            <ProfileIntro art="preferences"
+              title={locale === "so" ? "Doorashooyinkaaga" : "Your preferences"}
+              detail={locale === "so" ? "Dooro luqadda iyo habka rarka." : "Choose your language and preferred shipping method."}/>
+          </View>
           {/* Profile Edit Section */}
           {user && <View style={styles.sectionCard}>
             <Text style={styles.sectionTitle}>
@@ -364,6 +370,8 @@ export default function SettingsScreen() {
                   >
                     {isSelected && <Check size={14} color={COLORS.black} />}
                   </View>
+                  <Image source={method.id === "air" ? require("../../assets/icons/air.webp") : require("../../assets/icons/sea.webp")}
+                    style={{width:42,height:42}} contentFit="contain" accessible={false}/>
                   <View style={styles.shippingTextBlock}>
                     <Text
                       style={[
@@ -450,7 +458,7 @@ const styles = StyleSheet.create({
   },
   sectionCard: {
     backgroundColor: COLORS.white,
-    borderRadius: RADIUS.lg,
+    borderRadius: 22,
     marginHorizontal: SPACING.lg,
     marginTop: SPACING.lg,
     padding: SPACING.lg,

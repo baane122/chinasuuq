@@ -20,13 +20,13 @@ import { buildOrderProgress } from "@/lib/orderProgress";
 import { listingMedia } from "@/lib/somaliaPicks";
 import type { LocalOrder, LocalOrderItem } from "@/db";
 
-function Cover({ item }: { item?: LocalOrderItem }) {
+export function OrderPhoto({ item, size = 70 }: { item?: LocalOrderItem; size?: number }) {
   const { pick, photos } = listingMedia({ title_english: item?.product_name }, item?.image_url);
   const [failed, setFailed] = useState("");
   const uri = photos.find((url) => /^https:\/\/[^/@\s]+\//i.test(url) && url !== failed);
   const fallback = pick?.image ?? require("../../../assets/hargeisa/icons-packaging.webp");
   return (
-    <View style={s.cover}>
+    <View style={[s.cover, { width: size, height: size }]}>
       <Image
         source={uri ? { uri } : fallback}
         contentFit={uri ? "contain" : "cover"}
@@ -49,7 +49,7 @@ export function OrderLine({ order, simple }: { order: LocalOrder; simple?: boole
   const label = viaAir ? (so ? "Hawada" : "Air") : so ? "Badda" : "Sea";
   return (
     <View style={s.product}>
-      <Cover item={first} />
+      <OrderPhoto item={first} />
       <View style={s.grow}>
         <Text style={s.name} numberOfLines={2}>
           {first?.product_name || (so ? "Dalab" : "Order")}

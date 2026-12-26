@@ -58,10 +58,10 @@ export function releaseShipping(items: readonly CartItem[]) {
   return { air: quote(air), sea: quote(sea) };
 }
 
-export function reviewBasket(items: readonly CartItem[], rate: number, city: Destination, mode: FreightMode, locale: Locale) {
+export function reviewBasket(items: readonly CartItem[], rate: number, city: Destination, mode: FreightMode, locale: Locale, feeQuote?: import("./basketPricing").FeeQuote) {
   const so = locale === "so";
   const l = (en: string, somali: string) => so ? somali : en;
-  const basket = priceBasket(items, rate);
+  const basket = priceBasket(items, rate, feeQuote);
   const current = releaseShipping(items)[mode];
   const freight = current === null ? null : Math.round(current * 100);
   const invalidQuantity = items.some(it => !Number.isSafeInteger(it.quantity) || it.quantity < 1 || it.quantity > 100_000);
@@ -99,10 +99,9 @@ export function reviewBasket(items: readonly CartItem[], rate: number, city: Des
       amount: unit && quantity ? usd(priced.amounts[idx]) : unknown,
     };
   });
-  const rateText = basket.kind === "ready" ? ` · ${basket.percent}%` : "";
   const rows = [
     [l("Goods", "Alaabta"), basket.kind === "invalid" ? unknown : usd(basket.goods)],
-    [l("Service fee", "Khidmadda") + rateText, basket.kind === "ready" ? usd(basket.fee) : unknown],
+    [l("Service fee", "Khidmadda"), basket.kind === "ready" ? usd(basket.fee) : unknown],
     [l("Est. freight", "Qiyaasta rarista"), freight === null ? unknown : usd(freight)],
     [l("Est. total", "Wadarta qiyaasta"), basket.kind === "ready" && freight !== null ? usd(basket.total + freight) : unknown],
   ];

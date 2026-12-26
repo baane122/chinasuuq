@@ -1,12 +1,13 @@
+import { ProfileIntro } from "@/components/profile/ProfileIntro";
 import { GlassPressable } from "@/components/ui/Glass";
-import { orderLabel, paymentLabel } from "@/lib/orderProgress";
+import { OrderTicket } from "@/components/orders/OrderTicket";
 import { ScreenHeader } from "@/components/ui/ScreenHeader";
 import React, { useCallback, useState } from "react";
-import { View, Text, StyleSheet, FlatList, Pressable, ActivityIndicator, RefreshControl } from "react-native";
+import { View, Text, StyleSheet, FlatList, ActivityIndicator, RefreshControl } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect, useRouter } from "expo-router";
 import { Image } from "expo-image";
-import { ChevronRight, Ship, Plane } from "lucide-react-native";
+
 import * as Haptics from "expo-haptics";
 import { COLORS, SPACING, RADIUS, FONTS } from "@/lib/theme";
 import { useI18n } from "@/lib/i18n";
@@ -15,15 +16,6 @@ import { getOrdersByUser, type LocalOrder } from "@/db/index";
 import { ErrorState } from "@/components/ui/ErrorState";
 
 const EMPTY_ORDERS_IMG = require("../../assets/icons/orders.webp");
-
-const STATUS_COLORS: Record<string, string> = {
-  pending: COLORS.warning,
-  processing: COLORS.info,
-  shipped: COLORS.info,
-  "in transit": COLORS.info,
-  delivered: COLORS.success,
-  cancelled: COLORS.error,
-};
 
 export default function OrderHistoryScreen() {
   const owner = useAuthStore((s) => s.user?.id);
@@ -57,11 +49,6 @@ function OrderHistoryContent() {
   };
 
   useFocusEffect(useCallback(() => { void load(); }, [user?.id]));
-
-  const fmtDate = (iso?: string) => {
-    if (!iso) return "";
-    try { return new Date(iso).toLocaleDateString(); } catch { return ""; }
-  };
 
   return (
     <SafeAreaView style={styles.container}>
@@ -111,48 +98,10 @@ function OrderHistoryContent() {
           keyExtractor={(o) => o.id}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => load(true)} tintColor={COLORS.primary} />}
           ListHeaderComponent={
-            <Text style={styles.count}>
-              {orders.length} {orders.length === 1 ? t("orders.countOne") : t("orders.countMany")}
-            </Text>
+            <ProfileIntro art="order" title={orders.length + " " + (orders.length === 1 ? t("orders.countOne") : t("orders.countMany"))}
+              detail={locale === "so" ? "Eeg faahfaahinta dalab kasta ama la soco rarka." : "Open a receipt or track a shipment."}/>
           }
-          renderItem={({ item }) => {
-            const statusColor = STATUS_COLORS[item.status?.toLowerCase()] || COLORS.textSecondary;
-            const status = orderLabel(item, locale === "so");
-            const IsSea = item.shipping_method === "sea";
-            return (
-              <Pressable
-                style={styles.orderCard}
-                onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); router.push({ pathname: "/orders/[id]", params: { id: item.id } } as any); }}
-                android_ripple={{ color: COLORS.gray100 }}
-                accessibilityRole="button"
-                accessibilityLabel={`${item.reference} — ${status}`}
-              >
-                <View style={styles.orderTop}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.orderRef}>{item.reference}</Text>
-                    <Text style={styles.orderDate}>{fmtDate(item.created_at)}</Text>
-                  </View>
-                  <View style={[styles.statusBadge, { backgroundColor: statusColor + "1A" }]}>
-                    <Text style={[styles.statusText, { color: statusColor }]}>{status}</Text>
-                  </View>
-                </View>
-                <View style={styles.orderMid}>
-                  <View style={styles.shipMethod}>
-                    {IsSea ? <Ship size={14} color={COLORS.primary} /> : <Plane size={14} color={COLORS.primary} />}
-                    <Text style={styles.shipText}>
-                      {IsSea ? t("orders.seaFreight") : t("orders.airFreight")}
-                    </Text>
-                  </View>
-                  {item.city ? <Text style={styles.orderCity}>→ {item.city}</Text> : null}
-                </View>
-                <View style={styles.orderBottom}>
-                  <Text style={styles.orderTotal}>${(item.total_usd ?? 0).toFixed(2)}</Text>
-                  <Text style={styles.paymentStatus}>{paymentLabel(item.payment_status, locale === "so")}</Text>
-                  <ChevronRight size={18} color={COLORS.gray400} />
-                </View>
-              </Pressable>
-            );
-          }}
+          renderItem={({item}) => <OrderTicket order={item} onTrack={()=> router.push({ pathname:"/orders/tracking",params:{id:item.id} })}/>}
         />
       )}
     </SafeAreaView>
@@ -163,24 +112,10 @@ const styles = StyleSheet.create({
   list: { width: "100%", maxWidth: 720, alignSelf: "center", padding: SPACING.lg, paddingBottom: SPACING.xxl },
   container: { flex: 1, backgroundColor: COLORS.warmWhite },
   centerLoading: { flex: 1, alignItems: "center", justifyContent: "center" },
-  count: { fontSize: 13, fontFamily: FONTS.medium, color: COLORS.textSecondary, marginBottom: SPACING.sm },
   empty: { flex: 1, alignItems: "center", justifyContent: "center", padding: SPACING.xxxl },
   emptyImg: { width: 200, height: 200, marginBottom: SPACING.lg },
   emptyTitle: { fontSize: 18, fontFamily: FONTS.bold, color: COLORS.black, marginBottom: 4 },
   emptySub: { fontSize: 14, fontFamily: FONTS.regular, color: COLORS.textSecondary, textAlign: "center" },
   shopBtn: { marginTop: SPACING.lg, backgroundColor: COLORS.primary, paddingHorizontal: SPACING.xxl, paddingVertical: SPACING.md, borderRadius: RADIUS.pill },
   shopBtnText: { color: COLORS.black, fontSize: 15, fontFamily: FONTS.semibold },
-  orderCard: { backgroundColor: COLORS.white, borderRadius: RADIUS.lg, borderWidth: 1, borderColor: COLORS.border, padding: SPACING.lg, marginBottom: SPACING.md },
-  orderTop: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  orderRef: { fontSize: 15, fontFamily: FONTS.semibold, color: COLORS.black },
-  orderDate: { fontSize: 12, fontFamily: FONTS.regular, color: COLORS.textSecondary, marginTop: 2 },
-  statusBadge: { maxWidth: "55%", paddingHorizontal: 10, paddingVertical: 4, borderRadius: RADIUS.pill },
-  statusText: { fontSize: 12, fontFamily: FONTS.semibold, textTransform: "capitalize" },
-  orderMid: { flexDirection: "row", alignItems: "center", gap: SPACING.sm, marginTop: SPACING.md },
-  shipMethod: { flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: COLORS.gray50, paddingHorizontal: 8, paddingVertical: 3, borderRadius: RADIUS.pill },
-  shipText: { fontSize: 12, fontFamily: FONTS.medium, color: COLORS.primary },
-  orderCity: { fontSize: 13, fontFamily: FONTS.regular, color: COLORS.textSecondary },
-  orderBottom: { flexDirection: "row", alignItems: "center", gap: SPACING.sm, marginTop: SPACING.md, borderTopWidth: 1, borderTopColor: COLORS.border, paddingTop: SPACING.md },
-  orderTotal: { fontSize: 16, fontFamily: FONTS.bold, color: COLORS.black, flex: 1 },
-  paymentStatus: { fontSize: 12, fontFamily: FONTS.medium, color: COLORS.textSecondary, textTransform: "capitalize" },
 });

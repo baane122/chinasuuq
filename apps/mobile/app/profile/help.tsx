@@ -1,3 +1,4 @@
+import { ProfileIntro } from "@/components/profile/ProfileIntro";
 import { GlassPressable } from "@/components/ui/Glass";
 import { ScreenHeader } from "@/components/ui/ScreenHeader";
 import React, { useState } from "react";
@@ -13,7 +14,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
-import { Image } from "expo-image";
+
 import {
   ChevronDown,
   MessageCircle,
@@ -33,7 +34,7 @@ import {
 } from "@/lib/constants";
 import { useI18n } from "@/lib/i18n";
 
-const HELP_IMG = require("../../assets/icons/support.webp");
+
 
 type FAQItem = {
   q_en: string;
@@ -134,14 +135,9 @@ export default function HelpScreen() {
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
       >
-        {/* Hero */}
-        <View style={styles.heroWrap}>
-          <Image source={HELP_IMG} style={styles.heroImg} contentFit="contain" transition={150} />
-          <Text style={styles.heroTitle}>{locale === "en" ? "How can we help?" : "Sideen ku caawin karnaa?"}</Text>
-          <Text style={styles.heroSub}>
-            {locale === "en" ? "We're here to help you 24/7" : "Waxaan halkan u joognaa inaan ku caawinno 24/7"}
-          </Text>
-        </View>
+        <ProfileIntro art="help"
+          title={locale === "so" ? "Sideen kuu caawinnaa?" : "How can we help?"}
+          detail={locale === "so" ? "Jawaabaha su’aalaha iyo xiriirka kooxda." : "Find answers or contact the ChinaSuuq team."} />
 
         {/* Contact Options */}
         <View style={styles.sectionCard}>
@@ -324,33 +320,9 @@ const styles = StyleSheet.create({
   content: { width: "100%", maxWidth: 720, alignSelf: "center", padding: SPACING.lg, paddingBottom: 40 },
 
   // Hero section
-  heroWrap: {
-    alignItems: "center",
-    marginBottom: SPACING.lg,
-  },
-  heroImg: {
-    width: 112,
-    height: 112,
-    marginBottom: SPACING.sm,
-  },
-  heroTitle: {
-    textAlign: "center",
-    fontSize: 22,
-    fontFamily: FONTS.bold,
-    color: COLORS.black,
-    marginBottom: 4,
-  },
-  heroSub: {
-    textAlign: "center",
-    fontSize: 14,
-    fontFamily: FONTS.regular,
-    color: COLORS.textSecondary,
-  },
-
-  // Contact section
   sectionCard: {
     backgroundColor: COLORS.white,
-    borderRadius: RADIUS.lg,
+    borderRadius: 22,
     padding: SPACING.lg,
     borderWidth: 1,
     borderColor: COLORS.border,
@@ -404,7 +376,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     backgroundColor: COLORS.white,
-    borderRadius: RADIUS.lg,
+    borderRadius: 22,
     padding: SPACING.lg,
     borderWidth: 1,
     borderColor: COLORS.border,
@@ -435,7 +407,7 @@ const styles = StyleSheet.create({
   // FAQ accordion
   faqCard: {
     backgroundColor: COLORS.white,
-    borderRadius: RADIUS.lg,
+    borderRadius: 22,
     borderWidth: 1,
     borderColor: COLORS.border,
     overflow: "hidden",

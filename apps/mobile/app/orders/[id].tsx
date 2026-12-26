@@ -1,26 +1,18 @@
 import { GlassPressable } from "@/components/ui/Glass";
-import { BackButton } from "@/components/ui/BackButton";
+import { ProfileIntro } from "@/components/profile/ProfileIntro";
+import { OrderPhoto } from "@/components/orders/OrderTicket";
+import { FadeIn } from "@/components/animations/FadeIn";
 import { ScreenHeader } from "@/components/ui/ScreenHeader";
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import {
-  View,
-  Text,
-  StyleSheet,
-  ScrollView,
-  Pressable,
-  ActivityIndicator,
-  Alert,
-} from "react-native";
+import { View, Text, StyleSheet, ScrollView, Pressable, ActivityIndicator, Alert } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { isStaffRole } from "@/lib/roles";
 import { useRouter, useLocalSearchParams, useFocusEffect } from "expo-router";
 import {
-  Package,
+  ChevronDown,
+  ChevronUp,
   Truck,
   MessageCircle,
-  FileText,
-  ExternalLink,
-  CreditCard,
   Calendar,
   MapPin,
   User,
@@ -39,26 +31,15 @@ import type { LocalOrder, OrderLookupState } from "@/db/index";
 import { useAuthStore } from "@/store/auth";
 import { supabase } from "@/lib/supabase";
 import { buildOrderProgress, paymentLabel } from "@/lib/orderProgress";
-import { Image } from "expo-image";
+
 import { Timeline } from "@/components/orders/Timeline";
-import { StatusBadge } from "@/components/orders/StatusBadge";
+
 import { RouteErrorBoundary } from "@/components/ui/ErrorBoundary";
 
 /** Queued (never-synced) orders carry a synthetic `local-…` id with no
  *  production row to check ownership against; anything that looks like a
  *  uuid must be verified against orders.user_id before it is rendered. */
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-/** Map LocalOrder status string to StatusBadge status type */
-function toBadgeStatus(s: string): "pending" | "processing" | "warehouse" | "shipping" | "delivered" | "cancelled" {
-  const lower = s.toLowerCase();
-  if (lower === "delivered") return "delivered";
-  if (lower === "cancelled") return "cancelled";
-  if (lower === "shipped" || lower === "shipping" || lower === "in_transit" || lower === "arrived_somalia" || lower === "customs" || lower === "ready_for_pickup" || lower === "out_for_delivery") return "shipping";
-  if (lower === "warehouse" || lower === "inspection" || lower === "consolidated" || lower === "in_transit_china") return "warehouse";
-  if (lower === "pending" || lower === "confirmed" || lower === "purchasing" || lower === "purchased") return "processing";
-  return "pending";
-}
 
 /**
  * A paid order's detail screen is the one place the customer checks what they
@@ -79,13 +60,14 @@ export default function OrderDetailScreen() {
 function OrderDetailScreenContent() {
   const { locale } = useI18n();
   const so = locale === "so";
-  const tt = (en: string, sm: string) => so ? sm : en;
+  const tt = (en: string, sm: string) => (so ? sm : en);
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
   const user = useAuthStore((s) => s.user);
   const authReady = useAuthStore((s) => s.initialized);
   const [order, setOrder] = useState<LocalOrder | null>(null);
   const [loading, setLoading] = useState(true);
+  const [showHistory, setShowHistory] = useState(false);
   const [updating, setUpdating] = useState(false);
   // Ownership gate: this route loads by RAW id (getOrderById does not scope),
   // so a stranger reading an order UUID must not see the buyer's PII.
@@ -102,20 +84,22 @@ function OrderDetailScreenContent() {
     let alive = true;
     (async () => {
       if (!user?.id) {
-        if (alive) { setIsStaff(false); setRoleChecked(true); }
+        if (alive) {
+          setIsStaff(false);
+          setRoleChecked(true);
+        }
         return;
       }
       const storeRole = String(user.role ?? "");
       if (isStaffRole(storeRole)) {
-        if (alive) { setIsStaff(true); setRoleChecked(true); }
+        if (alive) {
+          setIsStaff(true);
+          setRoleChecked(true);
+        }
         return;
       }
       try {
-        const { data } = await supabase
-          .from("profiles")
-          .select("role")
-          .eq("id", user.id)
-          .maybeSingle();
+        const { data } = await supabase.from("profiles").select("role").eq("id", user.id).maybeSingle();
         const role = String((data as any)?.role ?? "");
         if (alive) setIsStaff(isStaffRole(role));
       } catch {
@@ -197,7 +181,7 @@ function OrderDetailScreenContent() {
   useFocusEffect(
     useCallback(() => {
       void loadOrder();
-    }, [loadOrder])
+    }, [loadOrder]),
   );
 
   const handleTrack = () => {
@@ -208,7 +192,9 @@ function OrderDetailScreenContent() {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     if (!order) return;
     const url = whatsappOrderLink(
-      order.synced ? `Question about order ${order.reference}` : `Question about an unsent saved cart ${order.reference}`
+      order.synced
+        ? `Question about order ${order.reference}`
+        : `Question about an unsent saved cart ${order.reference}`,
     );
     Linking.openURL(url).catch(() => {
       Alert.alert(tt("Error", "Khalad"), tt("Could not open WhatsApp.", "WhatsApp lama furi karo."));
@@ -223,7 +209,8 @@ function OrderDetailScreenContent() {
     }
     Alert.alert(
       tt("Cancel order?", "Jooji dalabka?"),
-      order.synced ? tt("Request cancellation of this order?", "Ma rabtaa inaad joojiso dalabkan?")
+      order.synced
+        ? tt("Request cancellation of this order?", "Ma rabtaa inaad joojiso dalabkan?")
         : tt("Remove this unsent order from the queue?", "Ma joojinaysaa dalabkan aan weli la dirin?"),
       [
         { text: tt("Keep order", "Hayso dalabka"), style: "cancel" },
@@ -240,19 +227,25 @@ function OrderDetailScreenContent() {
               } else if (!res.remote) {
                 Alert.alert(
                   tt("Order cancelled", "Dalabka waa la joojiyay"),
-                  tt("This order has been removed from your sending queue.", "Dalabkan waa laga saaray liiska sugaya dirista.")
+                  tt(
+                    "This order has been removed from your sending queue.",
+                    "Dalabkan waa laga saaray liiska sugaya dirista.",
+                  ),
                 );
               }
               await loadOrder();
             } catch (e) {
               console.error("Cancel failed", e);
-              Alert.alert("Could not cancel", "The app hit an unexpected error while cancelling. Please try again, or contact support if it keeps failing.");
+              Alert.alert(
+                "Could not cancel",
+                "The app hit an unexpected error while cancelling. Please try again, or contact support if it keeps failing.",
+              );
             } finally {
               setUpdating(false);
             }
           },
         },
-      ]
+      ],
     );
   };
 
@@ -275,7 +268,8 @@ function OrderDetailScreenContent() {
           <Text style={styles.notFoundText}>
             We couldn't reach the server to load this order. Check your connection and try again.
           </Text>
-          <GlassPressable tone="primary"
+          <GlassPressable
+            tone="primary"
             style={({ pressed }) => [styles.primaryButtonSM, pressed && styles.primaryButtonPressed]}
             onPress={() => loadOrder()}
           >
@@ -297,9 +291,10 @@ function OrderDetailScreenContent() {
           <Text style={styles.notFoundText}>
             {tt("This order isn't available on your account.", "Dalabkan lagama heli karo akoonkaaga.")}
           </Text>
-          <GlassPressable tone="primary"
+          <GlassPressable
+            tone="primary"
             style={({ pressed }) => [styles.primaryButtonSM, pressed && styles.primaryButtonPressed]}
-            onPress={() => router.canGoBack() ? router.back() : router.replace("/(tabs)/orders")}
+            onPress={() => (router.canGoBack() ? router.back() : router.replace("/(tabs)/orders"))}
           >
             <Text style={styles.primaryButtonTextSmall}>{tt("Go Back", "Dib u noqo")}</Text>
           </GlassPressable>
@@ -313,9 +308,12 @@ function OrderDetailScreenContent() {
       <SafeAreaView style={styles.container}>
         <ScreenHeader fallback="/(tabs)/orders">{tt("Order Not Found", "Dalabka lama helin")}</ScreenHeader>
         <View style={styles.loadingContainer}>
-          <Text style={styles.notFoundText}>{tt("This order could not be found.", "Dalabkan lama helin.")}</Text>
+          <Text style={styles.notFoundText}>
+            {tt("This order could not be found.", "Dalabkan lama helin.")}
+          </Text>
           <View style={styles.retryActions}>
-            <GlassPressable tone="primary"
+            <GlassPressable
+              tone="primary"
               style={({ pressed }) => [styles.primaryButtonSM, pressed && styles.primaryButtonPressed]}
               onPress={() => loadOrder()}
             >
@@ -323,7 +321,7 @@ function OrderDetailScreenContent() {
             </GlassPressable>
             <GlassPressable
               style={({ pressed }) => [styles.secondaryButton, pressed && styles.secondaryButtonPressed]}
-              onPress={() => router.canGoBack() ? router.back() : router.replace("/(tabs)/orders")}
+              onPress={() => (router.canGoBack() ? router.back() : router.replace("/(tabs)/orders"))}
             >
               <Text style={styles.secondaryButtonText}>{tt("Go Back", "Dib u noqo")}</Text>
             </GlassPressable>
@@ -339,79 +337,135 @@ function OrderDetailScreenContent() {
 
   return (
     <SafeAreaView style={styles.container}>
-      {/* Header */}
-      <View style={styles.header}>
-        <BackButton fallback="/(tabs)/orders" />
-        <Text accessibilityRole="header" style={styles.headerTitle}>{order.reference}</Text>
-        <View style={styles.headerRight}>
-          <StatusBadge status={toBadgeStatus(order.status)} label={statusLabel} />
-        </View>
-      </View>
-
+      <ScreenHeader fallback="/(tabs)/orders">{tt("Order details", "Faahfaahinta dalabka")}</ScreenHeader>
       <ScrollView style={styles.content} showsVerticalScrollIndicator={false}>
-        {needsReview && <View style={styles.section}>
-          <Text style={styles.sectionTitle}>{tt("Review cart", "Hubi dambiisha")}</Text>
-          <Text style={styles.notFoundText}>{order.sync_issue === "price_changed" ? tt("Review the latest prices and check your orders before ordering again. This draft is saved and no payment is due.", "Dib u hubi qiimaha iyo dalabyadaada ka hor dalab cusub. Dambiisha waa la kaydiyey. Lacag lagama rabo.") : tt("This saved cart was not submitted because merchandise was below $150 after server pricing. Your selections are kept below. Reopen the products at current prices and add enough goods before placing a new order. No payment is requested.", "Dambiishan lama dirin sababtoo ah qiimaha alaabtu wuxuu ka hooseeyay $150. Alaabtii aad dooratay hoos ayay ku kaydsan tahay. Dib u fur alaabta qiimaha hadda jira oo ku dar alaab ku filan ka hor dalab cusub. Lacag laguma weydiin.")}</Text>
-          <GlassPressable tone="primary" style={styles.primaryButtonSM} onPress={() => router.push("/cart")}>
-            <Text style={styles.primaryButtonTextSmall}>{tt("Open current basket", "Fur dambiisha hadda")}</Text>
-          </GlassPressable>
-        </View>}
-        {/* Status Timeline */}
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>{tt("Order Status", "Xaaladda dalabka")}</Text>
-          <Timeline events={timeline} currentStatus={statusLabel} />
+          <ProfileIntro
+            art={
+              !order.synced || order.status === "cancelled"
+                ? "receipt"
+                : order.shipping_method === "air"
+                  ? "air"
+                  : "shipping"
+            }
+            title={statusLabel}
+            detail={order.reference}
+          />
+          {timeline.length > 1 && (
+            <>
+              <GlassPressable
+                accessibilityState={{ expanded: showHistory }}
+                style={styles.history}
+                onPress={() => setShowHistory((open) => !open)}
+              >
+                <Truck color={COLORS.primaryDark} size={18} />
+                <Text style={styles.historyLabel}>{tt("Order progress", "Socodka dalabka")}</Text>
+                {showHistory ? (
+                  <ChevronUp color={COLORS.black} size={17} />
+                ) : (
+                  <ChevronDown color={COLORS.black} size={17} />
+                )}
+              </GlassPressable>
+              {showHistory && (
+                <FadeIn style={styles.expanded}>
+                  <Timeline events={timeline} currentStatus={statusLabel} />
+                </FadeIn>
+              )}
+            </>
+          )}
         </View>
-
+        {needsReview && (
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>{tt("Review cart", "Hubi dambiisha")}</Text>
+            <Text style={styles.notFoundText}>
+              {order.sync_issue === "price_changed"
+                ? tt(
+                    "Review the latest prices and check your orders before ordering again. This draft is saved and no payment is due.",
+                    "Dib u hubi qiimaha iyo dalabyadaada ka hor dalab cusub. Dambiisha waa la kaydiyey. Lacag lagama rabo.",
+                  )
+                : tt(
+                    "This saved cart was not submitted because merchandise was below $150 after server pricing. Your selections are kept below. Reopen the products at current prices and add enough goods before placing a new order. No payment is requested.",
+                    "Dambiishan lama dirin sababtoo ah qiimaha alaabtu wuxuu ka hooseeyay $150. Alaabtii aad dooratay hoos ayay ku kaydsan tahay. Dib u fur alaabta qiimaha hadda jira oo ku dar alaab ku filan ka hor dalab cusub. Lacag laguma weydiin.",
+                  )}
+            </Text>
+            <GlassPressable
+              tone="primary"
+              style={styles.primaryButtonSM}
+              onPress={() => router.push("/cart")}
+            >
+              <Text style={styles.primaryButtonTextSmall}>
+                {tt("Open current basket", "Fur dambiisha hadda")}
+              </Text>
+            </GlassPressable>
+          </View>
+        )}
         {/* Order Items */}
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>{tt("Items", "Alaabta")} ({itemCount})</Text>
+          <Text style={styles.sectionTitle}>
+            {tt("Items", "Alaabta")} ({itemCount})
+          </Text>
           {order.items.map((item) => (
             <View key={item.id} style={styles.itemRow}>
-              {item.image_url ? (
-                <Image source={{ uri: item.image_url }} style={styles.itemImagePlaceholder} contentFit="cover" cachePolicy="memory-disk" />
-              ) : <View style={styles.itemImagePlaceholder}><Package size={24} color={COLORS.primary} /></View>}
+              <OrderPhoto item={item} size={62} />
               <View style={styles.itemInfo}>
-                <Text style={styles.itemName} numberOfLines={2}>
+                <Text style={styles.itemName} numberOfLines={3}>
                   {item.product_name}
                 </Text>
-                <Text style={styles.itemQty}>{tt("Qty", "Tirada")} {item.quantity}{item.variant ? " · " + item.variant : ""}</Text>
-                {needsReview && <Pressable accessibilityRole="button" onPress={() => router.push({ pathname:"/search", params:{q:item.product_name} })}>
-                  <Text style={{color:COLORS.primary,fontFamily:FONTS.semibold,marginTop:5}}>{tt("Find item again","Mar kale raadi")}</Text>
-                </Pressable>}
+                <Text style={styles.itemQty}>
+                  {tt("Qty", "Tirada")} {item.quantity}
+                  {item.variant ? " · " + item.variant : ""}
+                </Text>
+                {needsReview && (
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => router.push({ pathname: "/search", params: { q: item.product_name } })}
+                  >
+                    <Text style={{ color: COLORS.primary, fontFamily: FONTS.semibold, marginTop: 5 }}>
+                      {tt("Find item again", "Mar kale raadi")}
+                    </Text>
+                  </Pressable>
+                )}
+                <Text style={styles.itemPrice}>
+                  ${(item.line_total_usd ?? item.price_usd * item.quantity).toFixed(2)}
+                </Text>
               </View>
-              <Text style={styles.itemPrice}>${(item.line_total_usd ?? item.price_usd * item.quantity).toFixed(2)}</Text>
             </View>
           ))}
         </View>
 
         {/* Payment Summary */}
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>{needsReview ? tt("Saved estimate • not payable", "Qiyaastii kaydsanayd • lama bixinayo") : tt("Payment Summary", "Soo koobidda lacagta")}</Text>
+          <Text style={styles.sectionTitle}>
+            {needsReview
+              ? tt("Saved estimate • not payable", "Qiyaastii kaydsanayd • lama bixinayo")
+              : tt("Payment Summary", "Soo koobidda lacagta")}
+          </Text>
           <View style={styles.summaryCard}>
-            {order.items.map((item) => (
-              <View key={item.id} style={styles.summaryRow}>
-                <Text style={styles.summaryLabel}>
-                  {item.product_name} × {item.quantity}
-                </Text>
-                <Text style={styles.summaryValue}>
-                  ${(item.line_total_usd ?? item.price_usd * item.quantity).toFixed(2)}
-                </Text>
+            {order.subtotal_usd != null && (
+              <View style={styles.summaryRow}>
+                <Text style={styles.summaryLabel}>{tt("Goods", "Alaabta")}</Text>
+                <Text style={styles.summaryValue}>${Number(order.subtotal_usd).toFixed(2)}</Text>
               </View>
-            ))}
-            {!!order.service_fee_usd && <View style={styles.summaryRow}>
-              <Text style={styles.summaryLabel}>{tt("Service fee", "Khidmadda adeegga")}</Text>
-              <Text style={styles.summaryValue}>${order.service_fee_usd.toFixed(2)}</Text>
-            </View>}
+            )}
+            {!!order.service_fee_usd && (
+              <View style={styles.summaryRow}>
+                <Text style={styles.summaryLabel}>{tt("Service fee", "Khidmadda adeegga")}</Text>
+                <Text style={styles.summaryValue}>${Number(order.service_fee_usd).toFixed(2)}</Text>
+              </View>
+            )}
             <View style={styles.summaryDivider} />
             <View style={styles.summaryRow}>
               <Text style={styles.summaryTotalLabel}>{tt("Total", "Wadarta")}</Text>
-              <Text style={styles.summaryTotalValue}>
-                ${order.total_usd.toFixed(2)}
-              </Text>
+              <Text style={styles.summaryTotalValue}>${Number(order.total_usd).toFixed(2)}</Text>
             </View>
             <View style={styles.summaryRow}>
               <Text style={styles.summaryLabel}>{tt("Payment", "Lacag bixinta")}</Text>
-              <Text style={[styles.paidValue, !["paid", "confirmed"].includes(order.payment_status) && { color: COLORS.gray700 }]}>
+              <Text
+                style={[
+                  styles.paidValue,
+                  !["paid", "confirmed"].includes(order.payment_status) && { color: COLORS.gray700 },
+                ]}
+              >
                 {PAYMENT_METHOD_LABELS[order.payment_method] || order.payment_method}
                 {order.payment_method ? " · " : ""}
                 {paymentLabel(order.payment_status, so)}
@@ -429,29 +483,37 @@ function OrderDetailScreenContent() {
               <View style={styles.infoContent}>
                 <Text style={styles.infoLabel}>{tt("Method", "Habka")}</Text>
                 <Text style={styles.infoValue}>
-                  {order.shipping_method === "air" ? tt("Air freight", "Rar diyaaradeed") : tt("Sea freight", "Rar badeed")}
+                  {order.shipping_method === "air"
+                    ? tt("Air freight", "Rar diyaaradeed")
+                    : tt("Sea freight", "Rar badeed")}
                 </Text>
               </View>
             </View>
-            {!!order.recipient_name && <View style={styles.infoRow}>
-              <User size={18} color={COLORS.primary} />
-              <View style={styles.infoContent}>
-                <Text style={styles.infoLabel}>{tt("Recipient", "Qofka qaadanaya")}</Text>
-                <Text style={styles.infoValue}>{order.recipient_name}</Text>
+            {!!order.recipient_name && (
+              <View style={styles.infoRow}>
+                <User size={18} color={COLORS.primary} />
+                <View style={styles.infoContent}>
+                  <Text style={styles.infoLabel}>{tt("Recipient", "Qofka qaadanaya")}</Text>
+                  <Text style={styles.infoValue}>{order.recipient_name}</Text>
+                </View>
               </View>
-            </View>}
-            {!!order.phone && <View style={styles.infoRow}>
-              <Phone size={18} color={COLORS.primary} />
-              <View style={styles.infoContent}>
-                <Text style={styles.infoLabel}>{tt("Phone", "Telefoonka")}</Text>
-                <Text style={styles.infoValue}>{order.phone}</Text>
+            )}
+            {!!order.phone && (
+              <View style={styles.infoRow}>
+                <Phone size={18} color={COLORS.primary} />
+                <View style={styles.infoContent}>
+                  <Text style={styles.infoLabel}>{tt("Phone", "Telefoonka")}</Text>
+                  <Text style={styles.infoValue}>{order.phone}</Text>
+                </View>
               </View>
-            </View>}
+            )}
             <View style={styles.infoRow}>
               <MapPin size={18} color={COLORS.primary} />
               <View style={styles.infoContent}>
                 <Text style={styles.infoLabel}>{tt("Address", "Cinwaanka")}</Text>
-                <Text style={styles.infoValue}>{[order.city, order.address].filter(Boolean).join(", ") || "—"}</Text>
+                <Text style={styles.infoValue}>
+                  {[order.city, order.address].filter(Boolean).join(", ") || "—"}
+                </Text>
               </View>
             </View>
             <View style={styles.infoRow}>
@@ -474,21 +536,22 @@ function OrderDetailScreenContent() {
 
         {/* Action Buttons */}
         <View style={styles.actions}>
-          {order.synced && <GlassPressable tone="primary"
-            style={({ pressed }) => [
-              styles.primaryButton,
-              pressed && styles.primaryButtonPressed,
-            ]}
-            onPress={handleTrack}
-          >
-            <Truck size={18} color={COLORS.black} />
-            <Text style={styles.primaryButtonText}>{tt("Track Shipment", "La soco rarka")}</Text>
-          </GlassPressable>}
+          {order.synced && (
+            <GlassPressable
+              tone="primary"
+              style={({ pressed }) => [styles.primaryButton, pressed && styles.primaryButtonPressed]}
+              onPress={handleTrack}
+            >
+              <Truck size={18} color={COLORS.black} />
+              <Text style={styles.primaryButtonText}>{tt("Track Shipment", "La soco rarka")}</Text>
+            </GlassPressable>
+          )}
 
           {/* Owner-or-staff only: reaching this render already passed the
               ownership gate above, `!locked` keeps that explicit. */}
           {!locked && order && order.status !== "delivered" && order.status !== "cancelled" ? (
-            <GlassPressable tone="peach"
+            <GlassPressable
+              tone="peach"
               style={({ pressed }) => [
                 styles.updateButton,
                 pressed && styles.updateButtonPressed,
@@ -510,14 +573,13 @@ function OrderDetailScreenContent() {
 
           <View style={styles.secondaryButtons}>
             <GlassPressable
-              style={({ pressed }) => [
-                styles.secondaryButton,
-                pressed && styles.secondaryButtonPressed,
-              ]}
+              style={({ pressed }) => [styles.secondaryButton, pressed && styles.secondaryButtonPressed]}
               onPress={handleContactSupport}
             >
               <MessageCircle size={18} color={COLORS.success} />
-              <Text style={[styles.secondaryButtonText, { color: COLORS.success }]}>{tt("Contact Support", "La xiriir taageerada")}</Text>
+              <Text style={[styles.secondaryButtonText, { color: COLORS.success }]}>
+                {tt("Contact Support", "La xiriir taageerada")}
+              </Text>
             </GlassPressable>
           </View>
         </View>
@@ -530,62 +592,97 @@ function OrderDetailScreenContent() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.warmWhite },
-  loadingContainer: { width: "100%", maxWidth: 620, alignSelf: "center", padding: SPACING.lg, flex: 1, justifyContent: "center", alignItems: "center" },
-  notFoundText: { fontSize: 16, color: COLORS.textSecondary, marginBottom: SPACING.lg, textAlign: "center" },
-  header: {
-    width: "100%", maxWidth: 760, alignSelf: "center",
-    flexDirection: "row",
+  loadingContainer: {
+    width: "100%",
+    maxWidth: 620,
+    alignSelf: "center",
+    padding: SPACING.lg,
+    flex: 1,
+    justifyContent: "center",
     alignItems: "center",
-    paddingHorizontal: SPACING.lg,
-    paddingVertical: SPACING.md,
-    backgroundColor: COLORS.white,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.border,
   },
-  headerTitle: { letterSpacing: -0.35, flex: 1, fontSize: 18, fontWeight: "600", color: COLORS.black, fontFamily: FONTS.bold, marginLeft: SPACING.sm },
-  headerRight: { maxWidth: "43%", marginLeft: SPACING.sm },
+  notFoundText: {
+    fontSize: 16,
+    color: COLORS.textSecondary,
+    marginBottom: SPACING.lg,
+    textAlign: "center",
+  },
+  history: {
+    borderRadius: 22,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 9,
+  },
+  historyLabel: { flex: 1, fontSize: 14, fontFamily: FONTS.semibold, color: COLORS.black },
+  expanded: { paddingHorizontal: 12, paddingTop: 12 },
   content: { width: "100%", maxWidth: 720, alignSelf: "center", flex: 1 },
   section: { paddingHorizontal: SPACING.lg, paddingTop: SPACING.xl },
-  sectionTitle: { fontSize: 16, fontWeight: "600", color: COLORS.black, marginBottom: SPACING.md, fontFamily: FONTS.semibold },
+  sectionTitle: {
+    fontSize: 17,
+    letterSpacing: -0.4,
+    fontWeight: "600",
+    color: COLORS.black,
+    marginBottom: SPACING.md,
+    fontFamily: FONTS.semibold,
+  },
   itemRow: {
     flexDirection: "row",
     alignItems: "center",
     backgroundColor: COLORS.white,
-    borderRadius: RADIUS.md,
+    borderRadius: RADIUS.xl,
     padding: SPACING.md,
     marginBottom: SPACING.sm,
     borderWidth: 1,
     borderColor: COLORS.border,
   },
-  itemImagePlaceholder: {
-    width: 56,
-    height: 56,
-    borderRadius: RADIUS.sm,
-    backgroundColor: COLORS.softOrange,
-    alignItems: "center",
-    justifyContent: "center",
-  },
   itemInfo: { flex: 1, marginRight: SPACING.sm, marginLeft: SPACING.md },
   itemName: { fontSize: 14, fontWeight: "500", color: COLORS.black, fontFamily: FONTS.medium },
   itemQty: { fontSize: 12, color: COLORS.textSecondary, marginTop: 4, fontFamily: FONTS.regular },
-  itemPrice: { fontSize: 15, fontWeight: "600", color: COLORS.black, fontFamily: FONTS.semibold },
+  itemPrice: {
+    marginTop: 4,
+    fontSize: 16,
+    fontWeight: "600",
+    color: COLORS.black,
+    fontFamily: FONTS.semibold,
+  },
   summaryCard: {
     backgroundColor: COLORS.white,
-    borderRadius: RADIUS.md,
+    borderRadius: RADIUS.xl,
     padding: SPACING.lg,
     borderWidth: 1,
     borderColor: COLORS.border,
   },
   summaryRow: { flexDirection: "row", justifyContent: "space-between", marginBottom: SPACING.sm },
-  summaryLabel: { fontSize: 14, color: COLORS.textSecondary, fontFamily: FONTS.regular, flex: 1, marginRight: SPACING.sm },
+  summaryLabel: {
+    fontSize: 14,
+    color: COLORS.textSecondary,
+    fontFamily: FONTS.regular,
+    flex: 1,
+    marginRight: SPACING.sm,
+  },
   summaryValue: { fontSize: 14, color: COLORS.black, fontFamily: FONTS.medium },
   summaryDivider: { height: 1, backgroundColor: COLORS.border, marginVertical: SPACING.md },
-  summaryTotalLabel: { flex: 1, marginRight: SPACING.sm, fontSize: 15, fontWeight: "600", color: COLORS.black, fontFamily: FONTS.semibold },
-  summaryTotalValue: { fontSize: 16, fontWeight: "700", color: COLORS.primary, fontFamily: FONTS.bold },
-  paidValue: { flexShrink: 1, fontSize: 14, fontWeight: "600", color: COLORS.success, fontFamily: FONTS.semibold },
+  summaryTotalLabel: {
+    flex: 1,
+    marginRight: SPACING.sm,
+    fontSize: 15,
+    fontWeight: "600",
+    color: COLORS.black,
+    fontFamily: FONTS.semibold,
+  },
+  summaryTotalValue: { fontSize: 20, fontWeight: "700", color: COLORS.primaryDark, fontFamily: FONTS.bold },
+  paidValue: {
+    flexShrink: 1,
+    fontSize: 14,
+    fontWeight: "600",
+    color: COLORS.success,
+    fontFamily: FONTS.semibold,
+  },
   infoCard: {
     backgroundColor: COLORS.white,
-    borderRadius: RADIUS.md,
+    borderRadius: RADIUS.xl,
     padding: SPACING.md,
     borderWidth: 1,
     borderColor: COLORS.border,
@@ -593,41 +690,69 @@ const styles = StyleSheet.create({
   infoRow: { flexDirection: "row", alignItems: "flex-start", paddingVertical: SPACING.sm },
   infoContent: { flex: 1, marginLeft: SPACING.md },
   infoLabel: { fontSize: 12, color: COLORS.textMuted, fontFamily: FONTS.regular },
-  infoValue: { fontSize: 14, color: COLORS.black, fontWeight: "500", marginTop: 2, fontFamily: FONTS.medium },
+  infoValue: {
+    fontSize: 14,
+    color: COLORS.black,
+    fontWeight: "500",
+    marginTop: 2,
+    fontFamily: FONTS.medium,
+  },
   actions: { paddingHorizontal: SPACING.lg, paddingTop: SPACING.xl },
   primaryButton: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: COLORS.primary,
-    borderRadius: RADIUS.md,
+    borderRadius: RADIUS.xl,
     paddingVertical: SPACING.lg,
     minHeight: 52,
   },
   primaryButtonPressed: { opacity: 0.8 },
-  primaryButtonText: { flexShrink: 1, textAlign: "center", color: COLORS.black, fontSize: 16, fontWeight: "600", marginLeft: SPACING.sm, fontFamily: FONTS.semibold },
+  primaryButtonText: {
+    flexShrink: 1,
+    textAlign: "center",
+    color: COLORS.black,
+    fontSize: 16,
+    fontWeight: "600",
+    marginLeft: SPACING.sm,
+    fontFamily: FONTS.semibold,
+  },
   retryActions: { width: "100%", maxWidth: 380, gap: SPACING.md },
   primaryButtonSM: {
     backgroundColor: COLORS.primary,
-    borderRadius: RADIUS.md,
+    borderRadius: RADIUS.xl,
     paddingHorizontal: SPACING.xl,
     paddingVertical: SPACING.md,
     minHeight: 48,
     justifyContent: "center",
   },
-  primaryButtonTextSmall: { color: COLORS.black, fontSize: 15, fontWeight: "600", textAlign: "center", fontFamily: FONTS.semibold },
+  primaryButtonTextSmall: {
+    color: COLORS.black,
+    fontSize: 15,
+    fontWeight: "600",
+    textAlign: "center",
+    fontFamily: FONTS.semibold,
+  },
   updateButton: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: COLORS.softOrange,
-    borderRadius: RADIUS.md,
+    borderRadius: RADIUS.xl,
     paddingVertical: SPACING.lg,
     minHeight: 52,
     marginTop: SPACING.md,
   },
   updateButtonPressed: { opacity: 0.8 },
-  updateButtonText: { flexShrink: 1, textAlign: "center", color: COLORS.primary, fontSize: 16, fontWeight: "600", marginLeft: SPACING.sm, fontFamily: FONTS.semibold },
+  updateButtonText: {
+    flexShrink: 1,
+    textAlign: "center",
+    color: COLORS.primary,
+    fontSize: 16,
+    fontWeight: "600",
+    marginLeft: SPACING.sm,
+    fontFamily: FONTS.semibold,
+  },
   buttonDisabled: { opacity: 0.5 },
   secondaryButtons: { flexDirection: "row", marginTop: SPACING.md, gap: SPACING.md },
   secondaryButton: {
@@ -636,13 +761,21 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: COLORS.white,
-    borderRadius: RADIUS.md,
+    borderRadius: RADIUS.xl,
     paddingVertical: SPACING.md,
     borderWidth: 1,
     borderColor: COLORS.primary,
     minHeight: 48,
   },
   secondaryButtonPressed: { opacity: 0.7 },
-  secondaryButtonText: { flexShrink: 1, textAlign: "center", color: COLORS.primary, fontSize: 14, fontWeight: "600", marginLeft: SPACING.sm, fontFamily: FONTS.semibold },
+  secondaryButtonText: {
+    flexShrink: 1,
+    textAlign: "center",
+    color: COLORS.primary,
+    fontSize: 14,
+    fontWeight: "600",
+    marginLeft: SPACING.sm,
+    fontFamily: FONTS.semibold,
+  },
   bottomPadding: { height: SPACING.xxl },
 });

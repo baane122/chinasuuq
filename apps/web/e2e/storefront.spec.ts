@@ -77,6 +77,17 @@ test("the guide, shipping links and help work on the same page", async ({ page }
   await expect(page.locator("#home h1")).toBeInViewport();
 });
 
+test("the public fee explanation shows no percentage schedule in either language", async ({ page }) => {
+  await page.goto("/help/");
+  const answer = page.locator("#faq-2");
+  await page.getByRole("button", { name: "How much is the service fee?" }).click();
+  await expect(answer).toContainText("in US dollars");
+  await expect(answer).not.toContainText(/%|\$500|\$2,000/);
+  await page.getByRole("button", { name: "Switch language to Somali" }).click();
+  await expect(answer).toContainText("doolar");
+  await expect(answer).not.toContainText(/%|\$500|\$2,000/);
+});
+
 test("each store opens its own quote", async ({ page }) => {
   for (const id of ["1688", "alibaba", "yiwugo", "chinagoods"]) {
     await page.goto("/");

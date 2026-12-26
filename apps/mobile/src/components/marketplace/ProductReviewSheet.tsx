@@ -36,6 +36,7 @@ import {
   getSuggestedQuantities,
   formatPackDisplay,
 } from "@/lib/moq";
+import GalleryZoomModal from "@/components/product/GalleryZoomModal";
 import MoqEvidenceCard from "./MoqEvidenceCard";
 
 interface ProductReviewSheetProps {
@@ -181,7 +182,7 @@ export default function ProductReviewSheet({
         amountCny: hasDomestic ? product.domestic_shipping_cny : null,
         status: hasDomestic ? "known" : "pending",
       },
-      { label: ts("reviewSheet.serviceFee", "ChinaSuuq service fee") + (locale === "so" ? " · 5–8% dambiisha" : " · 5–8% in cart"), amountCny: null, status: "pending" },
+      { label: ts("reviewSheet.serviceFee", "ChinaSuuq service fee"), amountCny: null, status: "pending" },
       { label: ts("reviewSheet.internationalShipping", "International shipping"), amountCny: null, status: "pending" },
       { label: ts("reviewSheet.duties", "Duties & destination charges"), amountCny: null, status: "pending" },
     ];
@@ -194,6 +195,12 @@ export default function ProductReviewSheet({
   );
 
   const hasPendingCosts = costLines.some((l) => l.amountCny === null);
+
+  const [zoom,setZoom] = useState<number|null>(null);
+  useEffect(() => {setZoom(null);},[product?.id, visible]);
+  const gallery = useMemo(() => !product ? [] : Array.from(new Set([
+    ...product.images, ...product.variants.flatMap(group=>group.options.map(o=>o.image))
+  ].filter((uri):uri is string=>!!uri && /^https?:\/\//i.test(uri)))),[product]);
 
   if (!product || !rules) return null;
 
@@ -246,14 +253,16 @@ export default function ProductReviewSheet({
             <Text style={styles.sectionTitle}>{ts("reviewSheet.productIdentity", "Product")}</Text>
           </View>
           <View style={styles.identityRow}>
-            {product.images.length > 0 ? (
-              <Image
-                source={{ uri: product.images[0] }}
-                style={styles.productImage}
-                contentFit="cover"
-                transition={200}
-                cachePolicy="memory-disk"
-              />
+            {gallery.length > 0 ? (
+              <TouchableOpacity accessibilityRole="button" accessibilityLabel={locale==="so"?"Weynee sawirka":"Enlarge photo"} onPress={()=>setZoom(0)}>
+                <Image
+                  source={{ uri: gallery[0] }}
+                  style={styles.productImage}
+                  contentFit="contain"
+                  transition={200}
+                  cachePolicy="memory-disk"
+                />
+              </TouchableOpacity>
             ) : (
               <View style={[styles.productImage, styles.imageFallback]}>
                 <Package size={32} color={COLORS.gray500} />
@@ -261,7 +270,7 @@ export default function ProductReviewSheet({
             )}
             <View style={styles.identityInfo}>
               <Text style={styles.productTitle} numberOfLines={2}>
-                {product.title_english || product.title_original}
+                {(locale==="so"&& product.title_somali) || product.title_english || product.title_original}
               </Text>
               <View style={styles.metaRow}>
                 <View style={styles.marketplaceBadge}>
@@ -286,6 +295,17 @@ export default function ProductReviewSheet({
               )}
             </View>
           </View>
+          {gallery.length>1 && <ScrollView horizontal showsHorizontalScrollIndicator={false}
+            contentContainerStyle={{ gap:8,paddingVertical:10 }}>
+            {gallery.slice(1,9).map((url,i)=>
+              <TouchableOpacity key={url} accessibilityRole="button" onPress={()=>setZoom(i+1)}
+                accessibilityLabel={(locale==="so"?"Sawir ":"Photo ")+(i+2)}>
+                <Image source={{uri:url}} style={{width:52,height:52,borderRadius:14,backgroundColor:COLORS.gray100}}
+                  contentFit="cover" cachePolicy="memory-disk" />
+              </TouchableOpacity>
+            )}
+          </ScrollView>}
+          {zoom!==null && visible && gallery.length>0 && <GalleryZoomModal visible images={gallery} initialIndex={Math.min(zoom,gallery.length-1)} onClose={()=>setZoom(null)} />}
         </View>
 
         {/* ============ Section 2: Variants ============ */}

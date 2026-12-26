@@ -2,33 +2,15 @@ import { useDockInset } from "@/components/ui/dockMetrics";
 import { SHOP_WIDTH, TabWash } from "@/components/home/TabCanvas";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
-import { GlassPressable, GlassFace } from "@/components/ui/Glass";
+import { GlassPressable } from "@/components/ui/Glass";
 import { useSavedPicks } from "@/components/home/SavedPicks";
 import { expo as appConfig } from "../../app.json";
 import React, { useCallback, useState } from "react";
 import { View, Text, StyleSheet, ScrollView, Pressable, Alert, useWindowDimensions } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect, useRouter } from "expo-router";
-import {
-  ShoppingBag,
-  CreditCard,
-  Settings,
-  HelpCircle,
-  LogOut,
-  User,
-  ChevronRight,
-  MapPin,
-  Home,
-  Heart,
-  Gift,
-  Info,
-  FileText,
-  Shield,
-  RotateCcw,
-  Truck,
-  Bell,
-  ShieldCheck,
-} from "lucide-react-native";
+import { Bell, ChevronRight, LogOut, MapPin, Pencil } from "lucide-react-native";
+import { accountArt } from "@/components/profile/ProfileIntro";
 import * as Haptics from "expo-haptics";
 import { FadeIn } from "@/components/animations/FadeIn";
 import { COLORS, SPACING, RADIUS, FONTS } from "@/lib/theme";
@@ -37,62 +19,84 @@ import { useAuthStore } from "@/store/auth";
 import { isBackendOnline, getOrders, getFavoritesCount } from "@/db/index";
 import { StaffEntryBanner } from "@/components/staff/StaffEntryBanner";
 
-
-
 type MenuItem = {
-  id: string;
-  icon: React.ReactNode;
+  icon: keyof typeof accountArt;
   label: string;
+  route: string;
   subtitle?: string;
-  route?: string;
-  textColor?: string;
-  destructive?: boolean;
 };
-
 export default function AccountScreen() {
+  const owner = useAuthStore((s) => s.user?.id);
+  return <AccountContent key={owner ?? "guest"} />;
+}
+
+function AccountContent() {
   const saved = useSavedPicks();
   const dockInset = useDockInset();
   const { width, fontScale } = useWindowDimensions();
   const wide = width >= 720 && fontScale <= 1.3;
+  const stacked = width < 355 || fontScale > 1.12;
   const { t, locale } = useI18n();
+  const so = locale === "so";
   const router = useRouter();
   const user = useAuthStore((s) => s.user);
   const signOut = useAuthStore((s) => s.signOut);
 
   const [backendOnline, setBackendOnline] = useState<boolean | null>(null);
   const [checkingBackend, setCheckingBackend] = useState(true);
-  const [orderCount, setOrderCount] = useState<number | null>(0);
-  // null = the count could not be read, which the row shows as "—" rather than
-  // as "0 saved" (the customer would conclude their wishlist was wiped).
-  const [favoritesCount, setFavoritesCount] = useState<number | null>(0);
+  const [orderCount, setOrderCount] = useState<number | null>(null);
+  // Hide count badges while data is unavailable.
+  const [favoritesCount, setFavoritesCount] = useState<number | null>(null);
 
-  useFocusEffect(useCallback(() => {
-    let active = true;
-    void isBackendOnline().then((value) => { if (active) setBackendOnline(value); })
-      .catch(() => { if (active) setBackendOnline(false); })
-      .finally(() => { if (active) setCheckingBackend(false); });
-    setOrderCount(null);
-    setFavoritesCount(null);
-    if (user?.id) {
-      void getOrders().then((rows) => { if (active) setOrderCount(rows.length); }).catch(() => {});
-      void getFavoritesCount(user.id).then((count) => { if (active) setFavoritesCount(count); }).catch(() => {});
-    }
-    return () => { active = false; };
-  }, [user?.id]));
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      void isBackendOnline()
+        .then((value) => {
+          if (active) setBackendOnline(value);
+        })
+        .catch(() => {
+          if (active) setBackendOnline(false);
+        })
+        .finally(() => {
+          if (active) setCheckingBackend(false);
+        });
+      setOrderCount(null);
+      setFavoritesCount(null);
+      if (user?.id) {
+        void getOrders()
+          .then((rows) => {
+            if (active) setOrderCount(rows.length);
+          })
+          .catch(() => {});
+        void getFavoritesCount(user.id)
+          .then((count) => {
+            if (active) setFavoritesCount(count);
+          })
+          .catch(() => {});
+      }
+      return () => {
+        active = false;
+      };
+    }, [user?.id]),
+  );
 
   // Guard against a brief window where the store fires a stale / null user
   // object during session hydration. Without this, a guest sees a crash when
   // account.tsx tries to read `user.id` before the real session is loaded.
   const safeUser = user ?? null;
-  const displayName = safeUser?.full_name?.trim() || user?.email?.split("@")[0] || (locale === "so" ? "Akoonkayga" : "My account");
+  const displayName =
+    safeUser?.full_name?.trim() ||
+    user?.email?.split("@")[0] ||
+    (locale === "so" ? "Akoonkayga" : "My account");
   const displayEmail = user?.email || "";
-  const displayLocation = user?.city || "Somalia";
+  const displayLocation = user?.city?.trim();
 
   const handleLogout = () => {
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
     Alert.alert(
       t("profile.logout"),
-      "Are you sure you want to log out?",
+      so ? "Ma rabtaa inaad ka baxdo akoonkaaga?" : "Sign out of your account?",
       [
         { text: t("common.cancel"), style: "cancel" },
         {
@@ -103,146 +107,92 @@ export default function AccountScreen() {
             router.replace("/(auth)/login");
           },
         },
-      ]
+      ],
     );
   };
 
-  const handleMenuPress = (item: MenuItem) => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    if (item.destructive) {
-      handleLogout();
-      return;
-    }
-    if (item.route) {
-      router.push(item.route as any);
-    }
+  const open = (item: Pick<MenuItem, "route">) => {
+    Haptics.selectionAsync();
+    router.push(item.route as Parameters<typeof router.push>[0]);
   };
-
-  const so = locale === "so";
-  const menuItems: MenuItem[] = [
+  const shortcuts = [
     {
-      id: "personal",
-      icon: <User size={20} color={COLORS.primary} />,
-      label: locale === "en" ? "Personal Information" : "Macluumaad Shakhsiyeed",
-      subtitle: locale === "en" ? "Name, phone & business details" : "Magac, taleefan & faahfaahin ganacsi",
-      route: "/profile/personal-info",
-    },
-    {
-      id: "addresses",
-      icon: <Home size={20} color={COLORS.primary} />,
-      label: locale === "en" ? "Saved Addresses" : "Cinwaanada Kaydsan",
-      subtitle: locale === "en" ? "Delivery addresses in Somalia" : "Cinwaanada gaarsiinta Soomaaliya",
-      route: "/profile/addresses",
-    },
-    {
-      id: "payments",
-      icon: <CreditCard size={20} color={COLORS.primary} />,
-      label: locale === "en" ? "Payment Methods" : "Hababka Lacag Bixinta",
-      subtitle: so ? "ZAAD, eDahab, EVC Plus iyo kuwo kale" : "ZAAD, eDahab, EVC Plus & more",
-      route: "/profile/payment-methods",
-    },
-    {
-      id: "orders",
-      icon: <ShoppingBag size={20} color={COLORS.primary} />,
-      label: t("profile.myOrders"),
-      subtitle: user?.id && orderCount
-        ? locale === "en" ? `${orderCount} ${orderCount === 1 ? "order" : "orders"}` : `${orderCount} dalab`
-        : locale === "en" ? "Track & manage orders" : "Raadso oo maamul dalabka",
+      icon: "order",
+      label: so ? "Dalabyo" : "Orders",
+      count: user ? orderCount : null,
       route: "/profile/order-history",
     },
     {
-      id: "wishlist",
-      icon: <Heart size={20} color={COLORS.primary} />,
-      label: locale === "en" ? "Wishlist" : "Liiska Rabitaanka",
-      subtitle: !user && saved.items.length
-        ? (locale === "en" ? `${saved.items.length} saved on this device` : `${saved.items.length} ku kaydsan qalabkan`)
-        : locale === "en" ? "Products you've saved" : "Alaabta aad kaydsay",
+      icon: "saved",
+      label: so ? "Kaydka" : "Saved",
+      count: !user
+        ? saved.items.length
+        : favoritesCount == null
+          ? null
+          : favoritesCount + saved.items.length,
       route: "/profile/wishlist",
     },
+    { icon: "address", label: so ? "Cinwaanno" : "Addresses", count: null, route: "/profile/addresses" },
+    { icon: "wallet", label: so ? "Bixinta" : "Payments", count: null, route: "/profile/payment-methods" },
+  ] as const;
+  const groups: { title: string; items: MenuItem[] }[] = [
     {
-      id: "referral",
-      icon: <Gift size={20} color={COLORS.primary} />,
-      label: so ? "Casuum saaxiib" : "Invite friends",
-      subtitle: so ? "La wadaag ChinaSuuq" : "Share ChinaSuuq",
-      route: "/profile/referral",
+      title: so ? "Akoonkaaga" : "Your account",
+      items: [
+        {
+          icon: "person",
+          label: so ? "Xogta shakhsiga" : "Personal information",
+          subtitle: so ? "Magac, telefoon iyo ganacsi" : "Name, phone and business",
+          route: "/profile/personal-info",
+        },
+        {
+          icon: "security",
+          label: so ? "Amniga iyo qalabka" : "Security & devices",
+          route: "/profile/security",
+        },
+        {
+          icon: "notifications",
+          label: so ? "Dejinta ogeysiisyada" : "Notification settings",
+          route: "/notifications/settings",
+        },
+        {
+          icon: "preferences",
+          label: t("profile.settings"),
+          subtitle: so ? "Luqadda iyo habka rarka" : "Language and shipping preferences",
+          route: "/settings",
+        },
+      ],
     },
     {
-      id: "settings",
-      icon: <Settings size={20} color={COLORS.primary} />,
-      label: t("profile.settings"),
-      subtitle: locale === "en" ? "Language & shipping preference" : "Luqadda & doorashada rarka",
-      route: "/settings",
+      title: so ? "Caawimaad iyo rar" : "Help & delivery",
+      items: [
+        {
+          icon: "help",
+          label: t("profile.help"),
+          subtitle: so ? "Su’aalaha iyo taageerada" : "Common questions and support",
+          route: "/profile/help",
+        },
+        {
+          icon: "delivery",
+          label: so ? "Macluumaadka rarka" : "Shipping information",
+          route: "/profile/shipping-info",
+        },
+        { icon: "returns", label: so ? "Dib-u-celinta" : "Returns policy", route: "/profile/returns" },
+        { icon: "invitation", label: so ? "Casuum saaxiib" : "Invite friends", route: "/profile/referral" },
+      ],
     },
     {
-      id: "about",
-      icon: <Info size={20} color={COLORS.primary} />,
-      label: locale === "en" ? "About" : "Ku saabsan",
-      subtitle: locale === "en" ? "App info & legal" : "Macluumaad app & sharciga",
-      route: "/profile/about",
+      title: "ChinaSuuq",
+      items: [
+        { icon: "logo", label: so ? "Ku saabsan ChinaSuuq" : "About ChinaSuuq", route: "/profile/about" },
+        {
+          icon: "privacy",
+          label: so ? "Siyaasadda asturnaanta" : "Privacy policy",
+          route: "/profile/privacy",
+        },
+        { icon: "receipt", label: so ? "Shuruudaha adeegga" : "Terms of service", route: "/profile/terms" },
+      ],
     },
-    {
-      id: "shipping-info",
-      icon: <Truck size={20} color={COLORS.primary} />,
-      label: locale === "en" ? "Shipping Info" : "Macluumaadka Rarka",
-      subtitle: locale === "en" ? "Air & sea freight details" : "Faahfaahinta rarka hawada & badda",
-      route: "/profile/shipping-info",
-    },
-    {
-      id: "returns",
-      icon: <RotateCcw size={20} color={COLORS.primary} />,
-      label: locale === "en" ? "Returns Policy" : "Dib-u-celinta",
-      subtitle: locale === "en" ? "7-day return window" : "Fasax dib-u-celin 7 maalmood",
-      route: "/profile/returns",
-    },
-    {
-      id: "notifications-settings",
-      icon: <Bell size={20} color={COLORS.primary} />,
-      label: locale === "en" ? "Notification Settings" : "Dejinta Ogeysiisyada",
-      subtitle: locale === "en" ? "Manage push notifications" : "Maamul ogeysiisyada",
-      route: "/notifications/settings",
-    },
-    {
-      id: "security",
-      icon: <ShieldCheck size={20} color={COLORS.primary} />,
-      label: locale === "en" ? "Security & Devices" : "Ammaan & Qalab",
-      subtitle: locale === "en" ? "Signed-in phones & sessions" : "Taleefannada galay & fadhiyada",
-      route: "/profile/security",
-    },
-    {
-      id: "help",
-      icon: <HelpCircle size={20} color={COLORS.primary} />,
-      label: t("profile.help"),
-      subtitle: locale === "en" ? "FAQs & contact support" : "Su'aalo & taageero xiriir",
-      route: "/profile/help",
-    },
-    {
-      id: "terms",
-      icon: <FileText size={20} color={COLORS.primary} />,
-      label: locale === "en" ? "Terms of Service" : "Shuruucda Adeega",
-      subtitle: locale === "en" ? "Legal terms & conditions" : "Shuruucda sharciga ah",
-      route: "/profile/terms",
-    },
-    {
-      id: "privacy",
-      icon: <Shield size={20} color={COLORS.primary} />,
-      label: locale === "en" ? "Privacy Policy" : "Siyaasadda Arrimaha Gaarka",
-      subtitle: locale === "en" ? "Data protection info" : "Macluumaadka ilaalinta xogta",
-      route: "/profile/privacy",
-    },
-    {
-      id: "logout",
-      icon: <LogOut size={20} color={COLORS.error} />,
-      label: t("profile.logout"),
-      textColor: COLORS.error,
-      destructive: true,
-    },
-  ];
-
-  const groups = [
-    { title: so ? "Iibsiga" : "Shopping", ids: ["orders", "wishlist", "addresses", "payments"] },
-    { title: so ? "Akoonkaaga" : "Your account", ids: ["personal", "security", "notifications-settings", "settings", "referral"] },
-    { title: so ? "Caawimaad" : "Help & delivery", ids: ["help", "shipping-info", "returns"] },
-    { title: so ? "ChinaSuuq" : "ChinaSuuq", ids: ["about", "privacy", "terms", ...(user ? ["logout"] : [])] },
   ];
   return (
     <SafeAreaView style={styles.container} edges={["top", "left", "right"]}>
@@ -253,16 +203,25 @@ export default function AccountScreen() {
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.heading}>
-          <Text accessibilityRole="header" style={styles.title}>{t("nav.account")}</Text>
-          <GlassPressable accessibilityRole="button" accessibilityLabel={t("nav.notifications")}
-            style={styles.notifications} onPress={() => router.push("/notifications")}><Bell size={20} color={COLORS.black} /></GlassPressable>
+          <Text accessibilityRole="header" style={styles.title}>
+            {t("nav.account")}
+          </Text>
+          <GlassPressable
+            accessibilityRole="button"
+            accessibilityLabel={t("nav.notifications")}
+            style={styles.notifications}
+            onPress={() => router.push("/notifications")}
+          >
+            <Bell size={20} color={COLORS.black} />
+          </GlassPressable>
         </View>
         {/* Profile Card — guest or logged-in */}
         {!user ? (
           <FadeIn fromY={7}>
             <LinearGradient
               colors={["#FFF0DE", "#FFE6CB", "#FFD09A"]}
-              start={{ x: 0, y: 0.35 }} end={{ x: 1, y: 1 }}
+              start={{ x: 0, y: 0.35 }}
+              end={{ x: 1, y: 1 }}
               style={[styles.guestCard, wide && styles.guestWide]}
             >
               <View style={styles.guestHalo} />
@@ -270,14 +229,18 @@ export default function AccountScreen() {
                 <Text style={[styles.guestTitle, wide && styles.titleWide]}>
                   {so ? "Soo dhawoow" : "Welcome"}
                 </Text>
-                <Text style={[styles.guestSub, wide && styles.copyWide]}>{so
-                  ? "Soo gal si aad u kaydiso dalabyada iyo cinwaannada."
-                  : "Sign in to save orders, addresses and favourites."}</Text>
-                <GlassPressable tone="primary" accessibilityRole="button"
+                <Text style={[styles.guestSub, wide && styles.copyWide]}>
+                  {so
+                    ? "Soo gal si aad u kaydiso dalabyada iyo cinwaannada."
+                    : "Sign in to save orders, addresses and favourites."}
+                </Text>
+                <GlassPressable
+                  tone="primary"
+                  accessibilityRole="button"
                   style={styles.signInBtn}
                   onPress={() => {
                     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                    router.push({pathname: "/(auth)/login", params: {resume: "1"}});
+                    router.push({ pathname: "/(auth)/login", params: { resume: "1" } });
                   }}
                 >
                   <Text style={styles.signInText}>{so ? "Soo gal" : "Sign in"}</Text>
@@ -286,106 +249,151 @@ export default function AccountScreen() {
               </View>
               <Image
                 source={require("../../assets/hargeisa/orbit.webp")}
-                contentFit="contain" style={styles.guestArt} accessible={false}
+                contentFit="contain"
+                style={styles.guestArt}
+                accessible={false}
               />
             </LinearGradient>
           </FadeIn>
         ) : (
-          <View style={styles.profileCard}>
-            <GlassFace tone="dark" radius={RADIUS.xl} />
-            <View style={styles.profileRow}>
-              <View style={styles.avatar}>
-                <User size={28} color={COLORS.white} />
+          <FadeIn duration={260} fromY={7}>
+            <LinearGradient
+              colors={["#FFF9F0", "#FFE7CF", "#FFBB7A"]}
+              locations={[0, 0.5, 1]}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={[styles.guestCard, wide && styles.guestWide]}
+            >
+              <View style={styles.guestHalo} />
+              <View style={styles.orbit} />
+              <View style={styles.guestInfo}>
+                {!!displayLocation && (
+                  <View style={styles.locationRow}>
+                    <MapPin size={14} strokeWidth={2.4} color={COLORS.primaryDark} />
+                    <Text style={styles.location} numberOfLines={1}>
+                      {displayLocation}
+                    </Text>
+                  </View>
+                )}
+                <Text
+                  style={[styles.displayName, stacked && { fontSize: 21 }]}
+                  numberOfLines={2}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.8}
+                >
+                  {displayName}
+                </Text>
+                {!!displayEmail && (
+                  <Text style={styles.displayEmail} numberOfLines={1} ellipsizeMode="middle">
+                    {displayEmail}
+                  </Text>
+                )}
+                <GlassPressable
+                  onPress={() => open({ route: "/profile/personal-info" })}
+                  style={styles.edit}
+                >
+                  <Pencil size={14} color={COLORS.black} />
+                  <Text style={styles.editText}>{so ? "Beddel xogta" : "Edit profile"}</Text>
+                </GlassPressable>
               </View>
-              <View style={styles.profileInfo}>
-                <Text style={styles.displayName}>{displayName}</Text>
-                {displayEmail ? (
-                  <Text style={styles.displayEmail}>{displayEmail}</Text>
-                ) : null}
-                <View style={styles.locationRow}>
-                  <MapPin size={12} color="rgba(255,255,255,0.6)" />
-                  <Text style={styles.displayLocation}>{displayLocation}</Text>
-                </View>
-              </View>
-            </View>
-
-            {/* Stats Row — only real, per-user numbers. The old "Gold Buyer"
-                chip and "24/7 Support" stat were hardcoded decoration with no
-                data behind them; removed rather than faked. */}
-            <View style={styles.statsRow}>
-              <Pressable accessibilityRole="button" onPress={() => router.push("/profile/order-history")} style={styles.statItem}>
-                <Text style={styles.statValue}>{orderCount ?? "—"}</Text>
-                <Text style={styles.statLabel}>{locale === "en" ? "Orders" : "Dalab"}</Text>
-              </Pressable>
-              <View style={styles.statDivider} />
-              <Pressable accessibilityRole="button" onPress={() => router.push("/profile/wishlist")} style={styles.statItem}>
-                <Text style={styles.statValue}>{favoritesCount == null ? "—" : favoritesCount + saved.items.length}</Text>
-                <Text style={styles.statLabel}>{locale === "en" ? "Saved" : "Kaydka"}</Text>
-              </Pressable>
-            </View>
-          </View>
+              <FadeIn
+                delay={90}
+                fromY={10}
+                duration={420}
+                style={[styles.guestArt, stacked && { width: "32%" }]}
+              >
+                <Image
+                  accessible={false}
+                  source={accountArt.orbit}
+                  style={StyleSheet.absoluteFill}
+                  contentFit="contain"
+                />
+              </FadeIn>
+            </LinearGradient>
+          </FadeIn>
         )}
+
+        <FadeIn delay={50} fromY={5} style={styles.shortcutRow}>
+          {shortcuts.map((item) => (
+            <View key={item.route} style={stacked ? styles.two : styles.four}>
+              <GlassPressable
+                style={[styles.shortcut, stacked && styles.horizontal]}
+                onPress={() => open(item)}
+              >
+                <Image
+                  accessible={false}
+                  source={accountArt[item.icon]}
+                  style={[styles.shortcutImage, stacked && styles.smallImage]}
+                  contentFit="contain"
+                />
+                <Text style={[styles.shortcutLabel, stacked && styles.left]}>{item.label}</Text>
+                {!!item.count && (
+                  <View style={styles.badge}>
+                    <Text style={styles.badgeText}>{item.count > 99 ? "99+" : item.count}</Text>
+                  </View>
+                )}
+              </GlassPressable>
+            </View>
+          ))}
+        </FadeIn>
 
         {/* Staff on the account tab get the same one-tap entry to
             /staff/marketplaces as on home (banner self-hides for non-staff). */}
         {user ? <StaffEntryBanner /> : null}
 
-        {/* Backend Status */}
-        {!backendOnline && !checkingBackend && <View
-          style={[
-            styles.backendCard,
-            backendOnline
-              ? styles.backendOnline
-              : backendOnline === false
-              ? styles.backendOffline
-              : styles.backendChecking,
-          ]}
-        >
-          <Text style={{ color: COLORS.error, fontSize: 12, fontFamily: FONTS.medium }}>{so ? "Xiriir ma jiro" : "Offline"}</Text>
-        </View>}
+        {backendOnline === false && !checkingBackend && (
+          <View style={styles.backendCard}>
+            <Text style={{ color: COLORS.error, fontSize: 13, fontFamily: FONTS.medium }}>
+              {so ? "Xiriir ma jiro" : "Offline"}
+            </Text>
+          </View>
+        )}
 
         <View style={wide && styles.groupsWide}>
           {groups.map((group, i) => (
-            <FadeIn key={group.title} delay={i * 42} style={wide && styles.groupWide}>
-              <Text accessibilityRole="header" style={[styles.section, wide && styles.headingWide]}>{group.title}</Text>
+            <FadeIn key={group.title} delay={90 + i * 35} fromY={6} style={wide && styles.groupWide}>
+              <Text accessibilityRole="header" style={[styles.section, wide && styles.headingWide]}>
+                {group.title}
+              </Text>
               <View style={[styles.menuCard, wide && styles.groupCardWide]}>
-                {group.ids.map((id, index) => {
-                  const item = menuItems.find((entry) => entry.id === id)!;
-                  return (
-                    <React.Fragment key={item.id}>
-                      {index > 0 && <View style={styles.menuDivider} />}
-                      <Pressable
-                        accessibilityRole="button"
-                        style={({ pressed }) => [styles.menuItem, wide && styles.roomyItem, pressed && { backgroundColor: COLORS.softOrange }]}
-                        onPress={() => handleMenuPress(item)}
-                        android_ripple={{ color: COLORS.gray100 }}
-                      >
-                        <View style={styles.menuIcon}><GlassFace tone="peach" radius={12} />{item.icon}</View>
-                        <View style={styles.menuTextBlock}>
-                          <Text
-                            style={[
-                              styles.menuLabel,
-                              item.textColor ? { color: item.textColor } : null,
-                            ]}
-                          >
-                            {item.label}
-                          </Text>
-                          {item.subtitle ? (
-                            <Text style={styles.menuSubtitle}>
-                              {item.subtitle}
-                            </Text>
-                          ) : null}
-                        </View>
-                        <ChevronRight size={18} color={COLORS.gray400} />
-                      </Pressable>
-                    </React.Fragment>
-                  );
-                })}
+                {group.items.map((item, index) => (
+                  <React.Fragment key={item.route}>
+                    {index > 0 && <View style={styles.menuDivider} />}
+                    <Pressable
+                      accessibilityRole="button"
+                      style={({ pressed }) => [
+                        styles.menuItem,
+                        wide && styles.roomyItem,
+                        pressed && { backgroundColor: COLORS.primaryBg },
+                      ]}
+                      onPress={() => open(item)}
+                    >
+                      <Image
+                        accessible={false}
+                        style={styles.menuIcon}
+                        source={accountArt[item.icon]}
+                        contentFit="contain"
+                      />
+                      <View style={styles.menuTextBlock}>
+                        <Text style={styles.menuLabel}>{item.label}</Text>
+                        {!!item.subtitle && <Text style={styles.menuSubtitle}>{item.subtitle}</Text>}
+                      </View>
+                      <ChevronRight size={17} color={COLORS.textMuted} />
+                    </Pressable>
+                  </React.Fragment>
+                ))}
               </View>
             </FadeIn>
           ))}
         </View>
-
+        {user && (
+          <GlassPressable onPress={handleLogout} style={styles.logout}>
+            <LogOut size={17} color={COLORS.error} />
+            <Text style={{ fontFamily: FONTS.semibold, color: COLORS.error, fontSize: 15 }}>
+              {t("profile.logout")}
+            </Text>
+          </GlassPressable>
+        )}
         {/* Footer */}
         <View style={styles.footer}>
           <Text style={styles.version}>ChinaSuuq v{appConfig.version}</Text>
@@ -401,38 +409,144 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.warmWhite,
   },
   content: {
-    width: "100%", maxWidth: SHOP_WIDTH, alignSelf: "center",
+    width: "100%",
+    maxWidth: SHOP_WIDTH,
+    alignSelf: "center",
     flex: 1,
   },
 
-  // Dark profile card — matching reference design
-  profileCard: {
-    marginHorizontal: SPACING.lg,
-    marginTop: SPACING.sm,
-    backgroundColor: COLORS.darkSurface,
-    borderRadius: RADIUS.xl,
-    padding: SPACING.xl,
-    shadowColor: COLORS.black,
-    shadowOpacity: 0.08,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 6,
+  orbit: {
+    position: "absolute",
+    right: "-5%",
+    top: "14%",
+    width: "52%",
+    height: "68%",
+    borderRadius: 220,
+    borderColor: "#FFFFFFBD",
+    borderWidth: 1,
+    transform: [{ rotate: "-30deg" }],
   },
-
-  heading: { paddingHorizontal: 18, paddingTop: 12, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  title: { color: COLORS.black, fontSize: 30, fontFamily: FONTS.bold, letterSpacing: -1.2 },
-  notifications: { backgroundColor: COLORS.white, borderColor: COLORS.border, borderWidth: 1, width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center" },
-  section: { fontFamily: FONTS.bold, fontSize: 17, color: COLORS.black, letterSpacing: -0.4, marginHorizontal: 19, marginTop: 24 },
+  locationRow: { flexDirection: "row", gap: 4, alignItems: "center", marginBottom: 6 },
+  location: { fontFamily: FONTS.semibold, color: COLORS.primaryDark, fontSize: 12, flexShrink: 1 },
+  displayName: { fontFamily: FONTS.bold, color: COLORS.black, fontSize: 25, letterSpacing: -0.9 },
+  displayEmail: { fontFamily: FONTS.regular, fontSize: 13, color: COLORS.gray700, marginTop: 4 },
+  edit: {
+    marginTop: 13,
+    gap: 7,
+    alignItems: "center",
+    alignSelf: "flex-start",
+    flexDirection: "row",
+    borderRadius: 24,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    maxWidth: "100%",
+  },
+  editText: { fontFamily: FONTS.semibold, color: COLORS.black, fontSize: 13, flexShrink: 1 },
+  shortcutRow: { flexDirection: "row", flexWrap: "wrap", paddingHorizontal: 12, marginTop: 9 },
+  two: { width: "50%", padding: 4 },
+  four: { width: "25%", padding: 4 },
+  shortcut: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 7,
+    paddingHorizontal: 3,
+    paddingVertical: 13,
+    borderRadius: 20,
+  },
+  horizontal: {
+    flexDirection: "row",
+    justifyContent: "flex-start",
+    paddingHorizontal: 10,
+    borderRadius: 17,
+  },
+  shortcutImage: { width: 44, height: 44 },
+  smallImage: { width: 31, height: 31 },
+  shortcutLabel: {
+    color: COLORS.black,
+    fontSize: 12,
+    fontFamily: FONTS.semibold,
+    textAlign: "center",
+    letterSpacing: -0.3,
+    flexShrink: 1,
+  },
+  left: { textAlign: "left" },
+  badge: {
+    position: "absolute",
+    right: 5,
+    top: 5,
+    borderRadius: 11,
+    minWidth: 20,
+    minHeight: 20,
+    borderWidth: 1.5,
+    borderColor: COLORS.white,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: COLORS.darkSurface,
+    paddingHorizontal: 4,
+  },
+  badgeText: { color: COLORS.white, fontSize: 10, fontFamily: FONTS.bold },
+  logout: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 9,
+    borderRadius: 24,
+    paddingVertical: 13,
+    marginTop: 20,
+    marginHorizontal: 16,
+  },
+  heading: {
+    paddingHorizontal: 18,
+    paddingTop: 12,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  title: { flexShrink: 1, color: COLORS.black, fontSize: 30, fontFamily: FONTS.bold, letterSpacing: -1.2 },
+  notifications: {
+    backgroundColor: COLORS.white,
+    borderColor: COLORS.border,
+    borderWidth: 1,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  section: {
+    fontFamily: FONTS.bold,
+    fontSize: 17,
+    color: COLORS.black,
+    letterSpacing: -0.4,
+    marginHorizontal: 19,
+    marginTop: 24,
+  },
   // Guest sign-in card
   guestCard: {
     overflow: "hidden",
-    flexDirection: "row", alignItems: "center", gap: 6,
-    marginHorizontal: SPACING.lg, marginTop: SPACING.md, borderRadius: 24,
-    paddingLeft: 20, paddingRight: 12, paddingVertical: 18,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    marginHorizontal: SPACING.lg,
+    marginTop: SPACING.md,
+    borderRadius: 26,
+    borderWidth: 1,
+    borderColor: "#FFD6AF",
+    paddingLeft: 20,
+    paddingRight: 12,
+    paddingVertical: 18,
   },
   guestHalo: {
-    position: "absolute", width: "56%", aspectRatio: 1, right: "-9%", top: "6%", borderRadius: RADIUS.pill,
-    borderWidth: 1, borderColor: "#FFFFFFA6", backgroundColor: "#FFF6E755",
+    position: "absolute",
+    width: "56%",
+    aspectRatio: 1,
+    right: "-9%",
+    top: "6%",
+    borderRadius: RADIUS.pill,
+    borderWidth: 1,
+    borderColor: "#FFFFFFA6",
+    backgroundColor: "#FFF6E755",
   },
   guestWide: { paddingLeft: 32, paddingRight: 52, paddingVertical: 14 },
   titleWide: { fontSize: 31, letterSpacing: -1.2, marginBottom: 8 },
@@ -440,74 +554,32 @@ const styles = StyleSheet.create({
   guestArt: { width: "39%", maxWidth: 172, aspectRatio: 1 },
   guestInfo: { flex: 1, minWidth: 0 },
   guestTitle: {
-    fontSize: 23, letterSpacing: -0.8, fontFamily: FONTS.bold,
-    color: COLORS.black, marginBottom: 5,
+    fontSize: 23,
+    letterSpacing: -0.8,
+    fontFamily: FONTS.bold,
+    color: COLORS.black,
+    marginBottom: 5,
   },
   guestSub: { fontSize: 13, fontFamily: FONTS.regular, color: COLORS.gray700, lineHeight: 18 },
   signInBtn: {
-    flexDirection: "row", alignItems: "center", gap: 5, alignSelf: "flex-start",
-    paddingHorizontal: SPACING.lg, marginTop: 12,
-    minHeight: 44, justifyContent: "center", borderRadius: RADIUS.pill,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    alignSelf: "flex-start",
+    paddingHorizontal: SPACING.lg,
+    marginTop: 12,
+    minHeight: 44,
+    justifyContent: "center",
+    borderRadius: RADIUS.pill,
   },
   signInText: {
     fontSize: 14,
     fontFamily: FONTS.bold,
     color: COLORS.black,
   },
-  profileRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 14,
-    marginBottom: SPACING.md,
-  },
-  avatar: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
-    backgroundColor: "rgba(255,255,255,0.12)",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  profileInfo: { flex: 1 },
-  displayName: {
-    fontSize: 18,
-    fontFamily: FONTS.bold,
-    color: COLORS.white,
-    marginBottom: 4,
-  },
-  displayEmail: {
-    flexShrink: 1,
-    fontSize: 13,
-    fontFamily: FONTS.regular,
-    color: "rgba(255,255,255,0.6)",
-    marginBottom: 4,
-  },
-  locationRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-  },
-  displayLocation: {
-    flexShrink: 1,
-    fontSize: 13,
-    fontFamily: FONTS.regular,
-    color: "rgba(255,255,255,0.6)",
-  },
-
-  // Stats row
-  statsRow: {
-    flexDirection: "row",
-    backgroundColor: "rgba(255,255,255,0.08)",
-    borderRadius: RADIUS.md,
-    paddingVertical: 14,
-  },
-  statItem: { flex: 1, alignItems: "center" },
-  statValue: { fontSize: 20, fontFamily: FONTS.bold, color: COLORS.white, marginBottom: 2 },
-  statLabel: { fontSize: 11, color: "rgba(255,255,255,0.78)" },
-  statDivider: { width: 1, height: 28, backgroundColor: "rgba(255,255,255,0.12)", alignSelf: "center" },
-
   // Backend status
   backendCard: {
+    backgroundColor: COLORS.errorBg,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
@@ -518,9 +590,6 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.pill,
     alignSelf: "center",
   },
-  backendOnline: { backgroundColor: "#ECFDF5" },
-  backendOffline: { backgroundColor: "#FEF2F2" },
-  backendChecking: { backgroundColor: COLORS.gray100 },
 
   // Menu
   groupsWide: { paddingHorizontal: SPACING.lg, flexDirection: "row", flexWrap: "wrap", columnGap: "2%" },
@@ -529,9 +598,13 @@ const styles = StyleSheet.create({
   roomyItem: { flexGrow: 1 },
   headingWide: { marginHorizontal: 2 },
   menuCard: {
-    shadowColor: "#7B4422", shadowRadius: 10, shadowOffset: { width: 0, height: 3 }, shadowOpacity: 0.05, elevation: 1,
+    shadowColor: "#7B4422",
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.05,
+    elevation: 1,
     backgroundColor: COLORS.white,
-    borderRadius: RADIUS.lg,
+    borderRadius: 23,
     marginHorizontal: SPACING.lg,
     marginTop: 10,
     borderWidth: 1,
@@ -545,19 +618,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACING.lg,
     minHeight: 52,
   },
-  menuIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: 12,
-    backgroundColor: COLORS.softOrange,
-    alignItems: "center",
-    justifyContent: "center",
-    marginRight: SPACING.md,
-  },
+  menuIcon: { width: 36, height: 36, marginRight: 14 },
   menuLabel: {
     flexShrink: 1,
     fontSize: 15,
-    fontFamily: FONTS.medium,
+    fontFamily: FONTS.semibold,
     color: COLORS.black,
   },
   menuTextBlock: { flex: 1 },
@@ -569,7 +634,7 @@ const styles = StyleSheet.create({
   },
   menuDivider: {
     height: 1,
-    backgroundColor: COLORS.border,
+    backgroundColor: COLORS.gray100,
     marginLeft: SPACING.lg + 36 + SPACING.md,
   },
   footer: {
@@ -581,5 +646,4 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
     fontFamily: FONTS.regular,
   },
-
 });

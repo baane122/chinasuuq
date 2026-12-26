@@ -1,8 +1,9 @@
 {
-  "_comment": "PostgREST contract for Supabase project athkmrvsaijwgsyvwrbp. Includes the verified v2 checkout additions deployed in migration 20261226082044.",
+  "_comment": "PostgREST contract for Supabase project athkmrvsaijwgsyvwrbp. Includes the amount-only checkout quotes deployed in migration 20261226091301.",
   "project": "athkmrvsaijwgsyvwrbp",
   "generated_at": "2026-11-26",
   "rpcs": {
+    "quote_mobile_service_fee": ["p_goods_cents"],
     "_cs_item_int": [
       "j",
       "keys"

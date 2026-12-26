@@ -24,6 +24,7 @@ import { readAddresses } from "@/db";
 import { readShippingPref } from "@/lib/prefs";
 import { refreshFx, useFx } from "@/lib/exchange";
 import { destination, type Destination, type FreightMode } from "@/lib/basketPricing";
+import { useBasketFee } from "@/lib/useBasketFee";
 import { reviewBasket } from "@/lib/basketReview";
 import { BasketFigures, BasketReviewSheet, DeliveryPicker } from "@/components/cart/BasketReview";
 import type { Marketplace } from "@/types";
@@ -104,8 +105,10 @@ function CartScreenContent() {
     return () => { active = false; };
   }, [user?.id, !!items.length]);
   const [sharing, setSharing] = useState(false);
-  const review = useMemo(() => reviewBasket(items, cnyPerUsd, city, mode, locale),
-    [items, cnyPerUsd, city, mode, locale]);
+  const {quote:feeQuote, failed:feeFailed, retry:retryFee} = useBasketFee(items,cnyPerUsd);
+  const review = useMemo(() => reviewBasket(items, cnyPerUsd, city, mode, locale, feeQuote),
+    [items, cnyPerUsd, city, mode, locale, feeQuote]);
+  const checkingFee = review.basket.kind === "unquoted" && !feeFailed;
 
   // Opening the cart precedes money decisions: pull the live rate
   // (non-blocking — a failure keeps the last good cached value).
@@ -271,6 +274,9 @@ function CartScreenContent() {
             ))}
             <DeliveryPicker review={review} onCity={setCity} onMode={setMode} />
             <BasketFigures review={review} />
+            {feeFailed && <Text style={styles.reviewStripText}>
+              {so ? "Khidmadda lama helin. Isku day mar kale ama codso qiime." : "Couldn’t load the fee. Retry or request a quote."}
+            </Text>}
             <View style={styles.bottomSpacer} />
           </ScrollView>
 
@@ -287,6 +293,11 @@ function CartScreenContent() {
             )}
 
             <View style={[styles.actions, sideBySide && styles.actionsWide]}>
+              {(checkingFee || feeFailed) && <GlassPressable tone="primary" disabled={checkingFee}
+                style={[styles.checkoutBtn, sideBySide && styles.wideButton]} onPress={retryFee}>
+                <Text style={styles.checkoutText}>{checkingFee ? (so ? "Waa la xisaabinayaa…" : "Calculating…")
+                  : (so ? "Isku day mar kale" : "Retry fee")}</Text>
+              </GlassPressable>}
               {canCheckout && <GlassPressable tone="primary"
                 accessibilityRole="button"
                 style={[styles.checkoutBtn, sideBySide && styles.wideButton]}
@@ -297,7 +308,7 @@ function CartScreenContent() {
               >
                 <Text style={styles.checkoutText}>{t("cart.checkout")}</Text>
               </GlassPressable>}
-              {canReview ? (
+              {checkingFee ? null : canReview ? (
                 <GlassPressable style={[styles.whatsappBtn, sideBySide && styles.wideButton]} accessibilityRole="button"
                   onPress={() => setSharing(true)}>
                   <MessageCircle size={18} color="#167347" />

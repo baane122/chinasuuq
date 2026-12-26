@@ -1,3 +1,4 @@
+import { ProfileIntro } from "@/components/profile/ProfileIntro";
 import { GlassPressable } from "@/components/ui/Glass";
 import { refreshUnreadBadge } from "@/lib/notificationPreferences";
 import { ScreenHeader } from "@/components/ui/ScreenHeader";
@@ -242,6 +243,9 @@ function Inbox() {
         />
       ) : (
         <FlatList
+          ListHeaderComponent={<ProfileIntro compact art="notifications"
+            title={tt("Your inbox", "Farriimahaaga")}
+            detail={items.some(item=>!item.read) ? tt("Unread","Aan la akhrin") + " · " + items.filter(item=>!item.read).length : tt("All messages read","Dhammaan waa la akhriyay")} />}
           data={items}
           keyExtractor={(it) => it.id}
           renderItem={renderItem}
@@ -277,7 +281,7 @@ const styles = StyleSheet.create({
     gap: SPACING.md,
     backgroundColor: COLORS.white,
     padding: SPACING.md,
-    borderRadius: RADIUS.lg,
+    borderRadius: 22,
     marginVertical: SPACING.xs,
     marginHorizontal: SPACING.xs,
   },

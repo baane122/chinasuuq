@@ -21,16 +21,18 @@ const items = [[38, 20], [55, 16], [89, 2]].map(([price, quantity], i) => ({
 const config = {version: 1, basket: {en: "Hello! {items} • {total}", so: "Salaan! {items} • {total}"}};
 const ref = "WA-2026-08139";
 for (const so of [false, true]) {
-  const review = api.reviewBasket(items, 6.6, "Hargeisa", "air", so ? "so" : "en");
+  const review = api.reviewBasket(items, 6.6, "Hargeisa", "air", so ? "so" : "en", {goods:27545, fee:2204});
   assert.equal(review.pieces, 38);
   assert.deepEqual(review.lines[0].imageOptions, ["https://catalog.invalid/item.jpg", 14]);
   const template = api.publishedBasketCopy(config, so);
   const { url, shortened } = api.basketLink(review, ref, template);
   assert.equal(shortened, false);
   const text = new URL(url).searchParams.get("text");
-  for (const value of [ref, so ? "Salaan!" : "Hello!", "Hargeisa", "16 × Item 1", "$275.45", "8%", "$22.04", "$297.49"]) {
+  for (const value of [ref, so ? "Salaan!" : "Hello!", "Hargeisa", "16 × Item 1", "$275.45", so ? "Khidmadda" : "Service fee", "$22.04", "$297.49"]) {
     assert.ok(text.includes(value), value);
   }
+  assert.deepEqual(review.rows[1], [so ? "Khidmadda" : "Service fee", "$22.04"]);
+  assert.doesNotMatch(text, /%|\$500\.01|\$2,000\.01/);
   assert.doesNotMatch(text, /[{}]|https?:|file:|catalog.invalid/);
   const many = api.basketLink({...review, lines: Array(80).fill(review.lines[0])}, ref, template);
   assert.ok(many.shortened && many.url.length <= 1850);

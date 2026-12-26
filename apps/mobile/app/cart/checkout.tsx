@@ -38,6 +38,7 @@ import { createOrder, getSavedPaymentMethods, readAddresses, type SavedAddress, 
 import { validateCartRemote } from "@/lib/cartValidateRemote";
 import { resolveMoq } from "@/lib/moqIngest";
 import { SmartRoute } from "@/components/orders/SmartRoute";
+import { useBasketFee } from "@/lib/useBasketFee";
 import { priceBasket } from "@/lib/basketPricing";
 import { releaseShipping, basketNotice } from "@/lib/basketReview";
 import { getFxSync, refreshFx, useFx } from "@/lib/exchange";
@@ -218,9 +219,9 @@ function CheckoutScreenContent() {
   // Note: Domestic shipping within China is included in product price
   // Customer pays international shipping (air/sea) when goods arrive in Somalia
   const { cnyPerUsd } = useFx();
-  const basket = useMemo(() => priceBasket(cartItems, cnyPerUsd), [cartItems, cnyPerUsd]);
+  const {quote:feeQuote, failed:feeFailed, retry:retryFee} = useBasketFee(cartItems, cnyPerUsd);
+  const basket = useMemo(() => priceBasket(cartItems, cnyPerUsd, feeQuote), [cartItems, cnyPerUsd, feeQuote]);
   const subtotal = basket.goods / 100;
-  const serviceFeeRate = basket.kind === "ready" ? basket.percent / 100 : 0;
   const serviceFee = basket.kind === "ready" ? basket.fee / 100 : 0;
   const shippingQuotes = useMemo(() => releaseShipping(cartItems), [cartItems]);
   // The method the customer actually picked — what the order summary quotes.
@@ -245,6 +246,19 @@ function CheckoutScreenContent() {
 
   if (!cartItems.length && !submitting) {
     return <SafeAreaView style={styles.container}><ScreenHeader fallback="/cart">{t("checkout.title")}</ScreenHeader><EmptyCart /></SafeAreaView>;
+  }
+
+  if (basket.kind === "unquoted" && !submitting) {
+    return <SafeAreaView style={styles.container}>
+      <ScreenHeader fallback="/cart">{t("checkout.title")}</ScreenHeader>
+      <View style={styles.reviewContent}>
+        {feeFailed ? <>
+          <Text style={styles.reviewText}>{so ? "Khidmadda lama helin. Dambiishaadu way kaydsan tahay." : "Couldn’t load the fee. Your basket is saved."}</Text>
+          <GlassPressable tone="primary" style={styles.nextBtn} onPress={retryFee}><Text style={styles.nextBtnText}>
+            {so ? "Isku day mar kale" : "Try again"}</Text></GlassPressable>
+        </> : <ActivityIndicator color={COLORS.primary} size="large" />}
+      </View>
+    </SafeAreaView>;
   }
 
   if (basket.kind !== "ready" && !submitting) {
@@ -382,7 +396,7 @@ function CheckoutScreenContent() {
 
     // refreshFx was already pulled in parallel with the cart validation above.
     const latest = getFxSync();
-    const current = priceBasket(cartItems, latest.cnyPerUsd);
+    const current = priceBasket(cartItems, latest.cnyPerUsd, feeQuote);
     if (useAuthStore.getState().user?.id !== user.id || useCartStore.getState().items !== cartItems ||
         current.kind !== "ready" || current.goods !== basket.goods || current.fee !== basket.fee ||
         current.unitUSD.some((price, index) => price !== basket.unitUSD[index])) {
@@ -623,7 +637,7 @@ function CheckoutScreenContent() {
         <View style={styles.divider} />
         {/* The server recomputes subtotal + fee authoritatively; everything here is a preview. */}
         <View style={styles.summaryRow}><Text style={styles.summaryLabel}>{t("checkout.subtotal")} ({so ? "qiyaas" : "estimate"})</Text><Text style={styles.summaryValue}>{formatUSD(subtotal)}</Text></View>
-        <View style={styles.summaryRow}><Text style={styles.summaryLabel}>{t("checkout.serviceFee")} ({so ? "qiyaas" : "est."} {Number((serviceFeeRate * 100).toFixed(2))}%)</Text><Text style={styles.summaryValue}>{formatUSD(serviceFee)}</Text></View>
+        <View style={styles.summaryRow}><Text style={styles.summaryLabel}>{t("checkout.serviceFee")}</Text><Text style={styles.summaryValue}>{formatUSD(serviceFee)}</Text></View>
         <View style={styles.divider} />
         <View style={styles.summaryRow}><Text style={styles.totalLabel}>{so ? "Ka hor rarista" : "Before freight"}</Text><Text style={styles.totalValue}>{formatUSD(grandTotal)}</Text></View>
         <View style={styles.shippingNote}><Text style={styles.shippingNoteText}>{t("checkout.shipping")} · {shippingMethod === "air" ? t("checkout.airFreight") : t("checkout.seaFreight")} · {shippingQuoteText(estimatedShipping)} · {arrival}</Text></View>

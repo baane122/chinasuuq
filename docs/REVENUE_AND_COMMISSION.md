@@ -15,7 +15,9 @@ Mission Control / Revenue & Profit reads the actual order's stored USD charges a
 
 ## Mobile checkout and quotes
 
-The updated cart, checkout, WhatsApp drafts and PDF quotes use the same goods-only fee schedule. The app converts CNY at the cart exchange rate, rounds the combined goods subtotal to cents, then applies the whole-cart percentage. It uses cumulative rounding so each line contributes the right number of cents to the total. Displayed unit prices may be approximate. A $275.45 basket carries a $22.04 fee and comes to $297.49 before freight. When freight needs a quote, the app still shows this subtotal.
+The updated cart, checkout, WhatsApp drafts and PDF quotes use the same goods-only fee schedule. The app converts CNY at the cart exchange rate and rounds the combined goods subtotal to cents. It passes only that amount to the server. The server applies the whole-cart percentage and returns a fee in cents. It uses cumulative rounding so each line contributes the right number of cents to the total. Displayed unit prices may be approximate. A $275.45 basket carries a $22.04 fee and comes to $297.49 before freight. When freight needs a quote, the app still shows this subtotal.
+
+Migration `20261226091301_amount_only_mobile_fee.sql` adds `quote_mobile_service_fee` for guest and signed-in previews. New and replayed v2 receipts omit the internal percentage. Customer-facing quotes and checkout show only money amounts. A missing quote leaves the basket available for a manual quote and prevents checkout until a fee is obtained.
 
 The updated app sends the reviewed goods, fee and amount due in cents to `submit_mobile_order_v2`. The server checks authentication and active account status, calculates amounts independently from the line snapshots and server exchange rate, and rejects goods under $150 or a mismatch with the reviewed amounts. The fee excludes freight. Supplier availability, final prices and payment still require confirmation.
 

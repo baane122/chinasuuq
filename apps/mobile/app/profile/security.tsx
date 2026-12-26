@@ -1,3 +1,4 @@
+import { ProfileIntro } from "@/components/profile/ProfileIntro";
 import { GlassPressable } from "@/components/ui/Glass";
 import { Image } from "expo-image";
 import { ScreenHeader } from "@/components/ui/ScreenHeader";
@@ -168,23 +169,9 @@ export default function SecurityScreen() {
         </View>
       ) : (
         <ScrollView contentContainerStyle={styles.scroll}>
-          <View style={styles.ruleCard}>
-            <View style={styles.ruleIcon}>
-              <Smartphone size={20} color={COLORS.primary} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.ruleTitle}>
-                {tt("One phone at a time", "Hal taleefan hal mar")}
-              </Text>
-              <Text style={styles.ruleBody}>
-                {tt(
-                  "Your account stays signed in on one phone. Signing in on a new phone signs the previous one out automatically.",
-                  "Akoonkaaga wuxuu ku sii jiraa hal taleefan. Marka aad taleefan cusub gasho, kii hore si otomaatig ah ayaa laga saaraa."
-                )}
-              </Text>
-            </View>
-          </View>
-
+          <ProfileIntro art="security" title={tt("One phone at a time", "Hal taleefan markiiba")}
+            detail={tt("Signing in on a new phone automatically signs out your previous phone.",
+              "Markaad taleefan cusub ka gasho akoonkaaga, taleefankii hore si toos ah ayaa looga saaraa.")} />
           {loadError ? (
             <View style={styles.errorCard}>
               <Text style={styles.errorText}>
@@ -277,39 +264,10 @@ const styles = StyleSheet.create({
     color: COLORS.gray700,
     textAlign: "center",
   },
-  scroll: { width: "100%", maxWidth: 720, alignSelf: "center", padding: SPACING.lg, paddingBottom: SPACING.xxxl, gap: SPACING.lg },
-  ruleCard: {
-    flexDirection: "row",
-    gap: SPACING.md,
-    backgroundColor: COLORS.white,
-    borderRadius: RADIUS.lg,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    padding: SPACING.lg,
-  },
-  ruleIcon: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: COLORS.primaryBg,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  ruleTitle: {
-    fontSize: 15,
-    fontFamily: FONTS.bold,
-    color: COLORS.black,
-    marginBottom: 4,
-  },
-  ruleBody: {
-    fontSize: 13,
-    fontFamily: FONTS.regular,
-    color: COLORS.textSecondary,
-    lineHeight: 19,
-  },
+  scroll: { width: "100%", maxWidth: 720, alignSelf: "center", padding: SPACING.lg, paddingBottom: SPACING.xxxl, gap: SPACING.sm },
   listCard: {
     backgroundColor: COLORS.white,
-    borderRadius: RADIUS.lg,
+    borderRadius: 22,
     borderWidth: 1,
     borderColor: COLORS.border,
     padding: SPACING.lg,
@@ -349,7 +307,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     gap: SPACING.sm,
     minHeight: 48,
-    borderRadius: RADIUS.lg,
+    borderRadius: 22,
     borderWidth: 1,
     padding: SPACING.md,
     borderColor: COLORS.errorBg,
@@ -367,14 +325,14 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.primary,
     paddingHorizontal: SPACING.xxl,
     paddingVertical: SPACING.md,
-    borderRadius: RADIUS.lg,
+    borderRadius: 22,
     minHeight: 48,
     justifyContent: "center",
   },
   primaryBtnText: { color: COLORS.black, fontSize: 15, fontFamily: FONTS.bold },
   errorCard: {
     backgroundColor: COLORS.errorBg,
-    borderRadius: RADIUS.lg,
+    borderRadius: 22,
     padding: SPACING.lg,
     gap: SPACING.sm,
   },

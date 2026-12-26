@@ -70,7 +70,7 @@ function PhotoSample({ lang, basket }: { lang: Language; basket: boolean }) {
       )}
       {basket && <dl className={s.totals}>
         <div><dt>{so ? "Alaabta" : "Goods"}</dt><dd>{currency(goods)}</dd></div>
-        <div><dt>{so ? "Khidmadda" : "Service fee"} · {fee.rate}%</dt><dd>{currency(fee.commission)}</dd></div>
+        <div><dt>{so ? "Khidmadda" : "Service fee"}</dt><dd>{currency(fee.commission)}</dd></div>
         <div><dt>{so ? "Rarista ka hor" : "Before freight"}</dt><dd>{beforeFreight}</dd></div>
       </dl>}
     </figure>

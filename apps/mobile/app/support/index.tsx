@@ -1,3 +1,4 @@
+import { ProfileIntro } from "@/components/profile/ProfileIntro";
 import { GlassPressable } from "@/components/ui/Glass";
 import { expo as appConfig } from "../../app.json";
 import { ScreenHeader } from "@/components/ui/ScreenHeader";
@@ -35,9 +36,9 @@ import {
 import { useI18n } from "@/lib/i18n";
 import { createSupportTicket } from "@/db";
 import { useAuthStore } from "@/store/auth";
-import { Image } from "expo-image";
 
-const SUPPORT_HERO = require("../../assets/icons/support.webp");
+
+
 
 const FAQ_ITEMS = [
   {
@@ -172,10 +173,9 @@ export default function SupportScreen() {
         style={styles.scroll}
         showsVerticalScrollIndicator={false}
       >
-        {/* Support Hero Illustration */}
-        <View style={styles.heroWrap}>
-          <Image source={SUPPORT_HERO} style={styles.heroImg} contentFit="contain" />
-          <Text style={styles.heroTitle}>{t("support.heroTitle")}</Text>
+        <View style={{paddingHorizontal:16,paddingTop:16,marginBottom:-12}}>
+          <ProfileIntro art="help" title={t("support.heroTitle")}
+            detail={locale === "so" ? "Nala wadaag tixraaca dalabka si aan kuu caawinno." : "Have your order reference ready if you need help with a purchase."}/>
         </View>
 
         {/* WhatsApp Contact Card */}
@@ -256,7 +256,7 @@ export default function SupportScreen() {
             <View style={styles.ticketIconWrap}>
               <Send size={18} color={COLORS.primary} />
             </View>
-            <View>
+            <View style={{ flex: 1, minWidth: 0 }}>
               <Text style={styles.ticketTitle}>{t("support.ticketTitle")}</Text>
               <Text style={styles.ticketSubtitle}>
                 {t("support.ticketSubtitle")}
@@ -324,22 +324,6 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: COLORS.warmWhite,
   },
-  heroWrap: {
-    alignItems: "center",
-    paddingTop: SPACING.xl,
-    paddingBottom: SPACING.lg,
-  },
-  heroImg: {
-    width: 112,
-    height: 112,
-    marginBottom: SPACING.md,
-  },
-  heroTitle: {
-    textAlign: "center",
-    fontSize: 22,
-    fontFamily: FONTS.bold,
-    color: COLORS.black,
-  },
   scroll: {
     width: "100%", maxWidth: 720, alignSelf: "center", flex: 1,
   },
@@ -350,7 +334,7 @@ const styles = StyleSheet.create({
     marginHorizontal: SPACING.lg,
     marginTop: SPACING.lg,
     backgroundColor: COLORS.successBg,
-    borderRadius: RADIUS.lg,
+    borderRadius: 22,
     padding: SPACING.lg,
     borderWidth: 1,
     borderColor: "#A7F3D0",
@@ -379,7 +363,7 @@ const styles = StyleSheet.create({
   },
   contactCard: {
     backgroundColor: COLORS.white,
-    borderRadius: RADIUS.lg,
+    borderRadius: 22,
     marginHorizontal: SPACING.lg,
     marginTop: SPACING.lg,
     borderWidth: 1,
@@ -428,7 +412,7 @@ const styles = StyleSheet.create({
   },
   faqCard: {
     backgroundColor: COLORS.white,
-    borderRadius: RADIUS.lg,
+    borderRadius: 22,
     marginHorizontal: SPACING.lg,
     marginTop: SPACING.lg,
     borderWidth: 1,
@@ -469,7 +453,7 @@ const styles = StyleSheet.create({
   // Contact / Submit Ticket form
   ticketCard: {
     backgroundColor: COLORS.white,
-    borderRadius: RADIUS.lg,
+    borderRadius: 22,
     marginHorizontal: SPACING.lg,
     marginTop: SPACING.lg,
     borderWidth: 1,

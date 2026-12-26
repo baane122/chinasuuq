@@ -15,15 +15,16 @@ const draft = {
     line("Silicone Kitchen Utensil Set", 16, "$8.33", "$133.33"),
     line("Wireless Earbuds Pro", 2, "$13.48", "$26.97"),
   ],
-  rows: [["Goods", "$275.45"], ["Service fee · 8%", "$22.04"], ["Est. freight", "By quote"], ["Est. total", "By quote"]],
+  rows: [["Goods", "$275.45"], ["Service fee", "$22.04"], ["Est. freight", "By quote"], ["Est. total", "By quote"]],
 };
 
 const quote = basketDocument(draft, reference, draft.lines.map(() => photo), photo);
 assert.equal(quote.match(/<img /g).length, 4);
 assert.equal(quote.match(/src="data:image\/jpeg;base64,/g).length, 4);
-for (const value of [reference, "38 pieces", "Service fee · 8%", "$22.04", "$275.45", "$297.49", "By quote"]) {
+for (const value of [reference, "38 pieces", "Service fee", "$22.04", "$275.45", "$297.49", "By quote"]) {
   assert.ok(quote.includes(value), value);
 }
+assert.doesNotMatch(quote.replace(/<style[\s\S]*?<\/style>|<[^>]+>/g, ""), /%|\$500\.01|\$2,000\.01/);
 assert.match(quote, /class="amount key"><span>Goods \+ fee<\/span><b>\$297\.49/);
 assert.doesNotMatch(quote, /https?:\/\/|file:\/\//);
 

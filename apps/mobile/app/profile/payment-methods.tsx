@@ -1,3 +1,6 @@
+import { formatUSD } from "@/lib/utils";
+import { paymentLabel } from "@/lib/orderProgress";
+import { ProfileIntro } from "@/components/profile/ProfileIntro";
 import { GlassPressable } from "@/components/ui/Glass";
 import { SignInPrompt } from "@/components/ui/SignInPrompt";
 import { ScreenHeader } from "@/components/ui/ScreenHeader";
@@ -17,7 +20,7 @@ import {
   ScrollView,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Image } from "expo-image";
+
 import {
   CreditCard,
   Check,
@@ -57,6 +60,14 @@ interface SavedMethod {
   label: string | null;
   is_default: boolean;
 }
+// The API can serialize a decimal column as a string. An unavailable value
+// is not evidence of a zero payment.
+function paymentAmount(raw: unknown) {
+  const amount = typeof raw === "number" ? raw
+    : typeof raw === "string" && raw.trim() ? Number(raw) : NaN;
+  return Number.isFinite(amount) ? formatUSD(amount) : "—";
+}
+
 export default function PaymentMethodsScreen() {
   const owner = useAuthStore((s) => s.user?.id);
   return <PaymentMethodsContent key={owner ?? "guest"} />;
@@ -159,7 +170,7 @@ function PaymentMethodsContent() {
       setModalMethod(null);
       setPhone("");
     } catch (e: any) {
-      Alert.alert("Error", e?.message || "Could not save payment method.");
+      Alert.alert(t("common.error"), locale === "so" ? "Habka lacag bixinta lama kaydin." : e?.message || "Could not save payment method.");
     } finally {
       setSaving(false);
     }
@@ -185,12 +196,12 @@ function PaymentMethodsContent() {
               try {
                 const res = await deleteSavedPaymentMethod(user.id, id);
                 if (!res.ok) {
-                  Alert.alert(t("common.error"), res.error || "Could not remove payment method.");
+                  Alert.alert(t("common.error"), locale === "so" ? "Habka lacag bixinta lama tirtirin." : res.error || "Could not remove payment method.");
                   return;
                 }
                 setSaved((prev) => prev.filter((m) => m.id !== id));
               } catch (e: any) {
-                Alert.alert(t("common.error"), e?.message || "Could not remove payment method.");
+                Alert.alert(t("common.error"), locale === "so" ? "Habka lacag bixinta lama tirtirin." : e?.message || "Could not remove payment method.");
               }
             })();
           },
@@ -212,9 +223,8 @@ function PaymentMethodsContent() {
         contentContainerStyle={styles.list}
         showsVerticalScrollIndicator={false}
         ListHeaderComponent={
-          <View style={styles.heroWrap}>
-            <Image source={PAYMENT_IMG} style={styles.heroImg} contentFit="contain" transition={150} />
-          </View>
+          <ProfileIntro art="wallet" title={locale === "so" ? "Lacag bixintaada" : "Your payments"}
+            detail={locale === "so" ? "Dooro habka lacag bixinta oo eeg lacagihii hore." : "Set a preference and review recent payments."}/>
         }
         data={[
           { key: "methods", title: locale === "en" ? "Choose your preferred method" : "Dooro habkaaga" },
@@ -235,7 +245,7 @@ function PaymentMethodsContent() {
                     <React.Fragment key={m.id}>
                       {i > 0 && <View style={styles.divider} />}
                       <Pressable
-                        style={styles.methodRow} accessibilityRole="radio" accessibilityState={{ checked: isSel }}
+                        style={[styles.methodRow,isSel && styles.methodSelected]} accessibilityRole="radio" accessibilityState={{ checked: isSel }}
                         onPress={() => choose(m.id)}
                       >
                         <View style={styles.methodIconWrap}>
@@ -352,12 +362,14 @@ function PaymentMethodsContent() {
                         <CreditCard size={16} color={COLORS.primary} />
                       </View>
                       <View style={{ flex: 1 }}>
-                        <Text style={styles.paymentRef}>{p.reference || "Order payment"}</Text>
+                        <Text style={styles.paymentRef}>{p.reference || (locale === "so" ? "Lacagta dalabka" : "Order payment")}</Text>
                         <Text style={styles.paymentStatus}>
-                          {p.status} · {p.shipping_method || "—"} freight
+                          {paymentLabel(p.status ?? "", locale === "so")}
+                          {p.shipping_method === "air" ? (locale === "so" ? " · Hawada" : " · Air")
+                            : p.shipping_method === "sea" ? (locale === "so" ? " · Badda" : " · Sea") : ""}
                         </Text>
                       </View>
-                      <Text style={styles.paymentAmount}>${(p.amount ?? 0).toFixed(2)}</Text>
+                      <Text style={styles.paymentAmount}>{paymentAmount(p.amount)}</Text>
                     </View>
                   </React.Fragment>
                 ))
@@ -425,17 +437,16 @@ function PaymentMethodsContent() {
 const styles = StyleSheet.create({
   list: { width: "100%", maxWidth: 720, alignSelf: "center", padding: SPACING.lg, paddingBottom: SPACING.xxl },
   container: { flex: 1, backgroundColor: COLORS.warmWhite },
-  heroWrap: { alignItems: "center", marginBottom: SPACING.sm },
-  heroImg: { width: 96, height: 96 },
   card: {
     backgroundColor: COLORS.white,
-    borderRadius: RADIUS.lg,
+    borderRadius: 22,
     borderWidth: 1,
     borderColor: COLORS.border,
     padding: SPACING.lg,
     marginBottom: SPACING.lg,
   },
   sectionTitle: { fontSize: 14, fontFamily: FONTS.semibold, color: COLORS.black, marginBottom: SPACING.sm },
+  methodSelected:{backgroundColor:COLORS.primaryBg,borderRadius:15,paddingHorizontal:10},
   methodRow: { flexDirection: "row", alignItems: "center", gap: SPACING.md, paddingVertical: SPACING.md },
   savedRow: { flexDirection: "row", alignItems: "center", gap: SPACING.md, paddingVertical: SPACING.md },
   methodIconWrap: { width: 36, height: 36, borderRadius: 10, backgroundColor: COLORS.softOrange, alignItems: "center", justifyContent: "center" },
@@ -448,7 +459,7 @@ const styles = StyleSheet.create({
   paymentIconWrap: { width: 32, height: 32, borderRadius: 8, backgroundColor: COLORS.softOrange, alignItems: "center", justifyContent: "center" },
   paymentRef: { fontSize: 13, fontFamily: FONTS.semibold, color: COLORS.black },
   paymentStatus: { fontSize: 12, fontFamily: FONTS.regular, color: COLORS.textSecondary, textTransform: "capitalize" },
-  paymentAmount: { fontSize: 14, fontFamily: FONTS.bold, color: COLORS.primary },
+  paymentAmount: { fontSize: 15, fontFamily: FONTS.bold, color: COLORS.primaryDark },
   emptyText: { fontSize: 13, fontFamily: FONTS.regular, color: COLORS.textSecondary, paddingVertical: 12 },
   addMethodRow: { flexDirection: "row", flexWrap: "wrap", gap: SPACING.xs, marginTop: SPACING.md },
   addMethodChip: {
@@ -489,7 +500,7 @@ const styles = StyleSheet.create({
   },
   input: {
     height: 52,
-    borderRadius: RADIUS.lg,
+    borderRadius: 22,
     borderWidth: 1,
     borderColor: COLORS.border,
     paddingHorizontal: SPACING.lg,
@@ -501,7 +512,7 @@ const styles = StyleSheet.create({
   cancelBtn: {
     flex: 1,
     minHeight: 50,
-    borderRadius: RADIUS.lg,
+    borderRadius: 22,
     borderWidth: 1.5,
     borderColor: COLORS.border,
     alignItems: "center",
@@ -511,7 +522,7 @@ const styles = StyleSheet.create({
   saveBtn: {
     flex: 2,
     minHeight: 50,
-    borderRadius: RADIUS.lg,
+    borderRadius: 22,
     backgroundColor: COLORS.primary,
     alignItems: "center",
     justifyContent: "center",

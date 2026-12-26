@@ -2,6 +2,7 @@ import { GlassFace } from "@/components/ui/Glass";
 import { FadeIn } from "@/components/animations/FadeIn";
 import { SITE_URL } from "@/lib/constants";
 import { expo as appConfig } from "../../app.json";
+import { Image } from "expo-image";
 import { ScreenHeader } from "@/components/ui/ScreenHeader";
 import React from "react";
 import {
@@ -42,9 +43,10 @@ export default function AboutScreen() {
       >
         {/* App Logo / Brand */}
         <FadeIn style={styles.brandCard} fromY={8}>
-          <GlassFace radius={RADIUS.lg} />
-          <BrandSignature />
-          <Text style={styles.version}>Version {appConfig.version}</Text>
+          <GlassFace radius={22} />
+          <Image accessible={false} source={require("../../assets/icons/storefront.webp")} style={styles.art} contentFit="contain" />
+          <BrandSignature compact/>
+          <Text style={styles.version}>{locale === "so" ? "Nooca" : "Version"} {appConfig.version}</Text>
         </FadeIn>
 
         {/* Mission Statement */}
@@ -201,16 +203,17 @@ const styles = StyleSheet.create({
   content: { width: "100%", maxWidth: 720, alignSelf: "center", padding: SPACING.lg },
 
   // Brand
+  art:{width:100,height:100,position:"absolute",right:20},
   brandCard: {
-    alignItems: "center",
-    backgroundColor: COLORS.white,
-    borderRadius: RADIUS.lg,
+    alignItems: "flex-start", justifyContent:"center",
+    backgroundColor: COLORS.primaryBg,
+    borderRadius: 22,
     padding: SPACING.xxl,
     borderWidth: 1,
     borderColor: COLORS.border,
     marginBottom: SPACING.lg,
   },
-  version: {
+  version: {maxWidth:"52%",
     marginTop: SPACING.sm,
     fontSize: 13,
     fontFamily: FONTS.regular,
@@ -220,7 +223,7 @@ const styles = StyleSheet.create({
   // Sections
   sectionCard: {
     backgroundColor: COLORS.white,
-    borderRadius: RADIUS.lg,
+    borderRadius: 22,
     padding: SPACING.lg,
     borderWidth: 1,
     borderColor: COLORS.border,

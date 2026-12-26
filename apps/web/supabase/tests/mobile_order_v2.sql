@@ -44,6 +44,7 @@ create table public.order_items(
 \ir ../migrations/202610310011_mobile_order_active_account.sql
 \ir ../migrations/20261223055135_customer_cart_minimum_150.sql
 \ir ../migrations/20261226082044_tiered_mobile_checkout.sql
+\ir ../migrations/20261226091301_amount_only_mobile_fee.sql
 
 set local plpgsql.check_asserts = on;
 set local app.test_fx = '6.6';
@@ -64,10 +65,15 @@ declare
 begin
   assert not has_function_privilege('anon', 'public.submit_mobile_order_v2(text,text,text,text,text,jsonb,bigint,bigint,bigint)', 'EXECUTE');
   assert not has_table_privilege('authenticated', 'public.mobile_order_v2_receipts', 'SELECT,INSERT,UPDATE,DELETE');
+  assert has_function_privilege('anon', 'public.quote_mobile_service_fee(bigint)', 'EXECUTE');
+  assert public.quote_mobile_service_fee(14999) is null;
+  assert public.quote_mobile_service_fee(-1) is null;
+  assert public.quote_mobile_service_fee(45727) = 3658;
   for goods, fee in select * from (values
     (15000,1200), (15007,1201), (50000,4000), (50001,3000), (50025,3002),
     (200000,12000), (200001,10000), (250000,12500), (250010,12501)
   ) values_in_cents loop
+    assert public.quote_mobile_service_fee(goods) = fee;
     source := jsonb_build_array(jsonb_build_object('product_name','Sample','quantity',1,
               'unit_price_usd',goods/100.0,'freight',100,'duties',200,'service_fee_pct',0));
     response := public.submit_mobile_order_v2('tier-'||goods, 'sea', null, 'Hargeisa', null,
@@ -78,7 +84,7 @@ begin
 
   original := public.submit_mobile_order_v2('screen', 'air', null, 'Hargeisa', null,
                 lines, 27545, 2204, 29749);
-  assert (original->>'service_fee_pct')::numeric = 0.08;
+  assert not (original ? 'service_fee_pct');
   assert (original->>'item_count')::integer = 3;
   perform public.submit_mobile_order_v2('mixed', 'sea', null, null, null,
     '[{"product_name":"USD","unit_price_cny":100,"unit_price_usd":50,"marketplace_key":"dollarstore","quantity":1},

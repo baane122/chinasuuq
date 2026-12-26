@@ -1,3 +1,4 @@
+import { ProfileIntro } from "@/components/profile/ProfileIntro";
 import { ScreenHeader } from "@/components/ui/ScreenHeader";
 import React, { useState, useEffect } from "react";
 import {
@@ -194,21 +195,15 @@ function Preferences({ userId }: { userId: string }) {
           <RefreshControl refreshing={refreshingHistory} onRefresh={onRefreshHistory} tintColor={COLORS.primary} />
         }
       >
-        {/* Intro */}
-        <View style={styles.iconWrap}>
-          <Bell size={32} color={COLORS.primary} />
-        </View>
-        <Text style={styles.intro}>
-          {locale === "en"
-            ? "Choose which updates count toward the unread badge on this device. All messages stay in your inbox."
-            : "Dooro ogeysiisyada aan la akhrin ee qalabkani tirinayo. Dhammaan farriimaha way kuu kaydsan yihiin."}
-        </Text>
-
+        <ProfileIntro art="notifications"
+          title={tt("Unread badge", "Tirada aan la akhrin")}
+          detail={tt("Choose which messages count toward the badge on this device. All messages stay in your inbox.",
+            "Dooro ogeysiisyada aan la akhrin ee qalabkani tirinayo. Dhammaan farriimaha way kuu kaydsan yihiin.")}/>
         {/* Toggle Settings */}
         {items.map((item) => (
           <View key={item.key} style={styles.settingCard}>
-            <View style={styles.settingIcon}>
-              <item.icon size={20} color={COLORS.primary} />
+            <View style={[styles.settingIcon,!settings[item.key] && {backgroundColor: COLORS.gray100}]}>
+              <item.icon size={20} color={settings[item.key] ? COLORS.primaryDark : COLORS.textMuted} />
             </View>
             <View style={styles.settingTextBlock}>
               <Text style={styles.settingTitle}>{item.title}</Text>
@@ -298,21 +293,12 @@ const styles = StyleSheet.create({
   content: { width: "100%", maxWidth: 720, alignSelf: "center", padding: SPACING.lg, paddingBottom: 40 },
 
   // Intro
-  iconWrap: { alignItems: "center", paddingVertical: SPACING.md },
-  intro: {
-    fontFamily: FONTS.regular, lineHeight: 21, fontSize: 14,
-    color: COLORS.textSecondary,
-    textAlign: "center",
-    marginBottom: SPACING.xl,
-  },
-
-  // Settings
   settingCard: {
     flexDirection: "row",
     alignItems: "center",
     gap: SPACING.md,
     backgroundColor: COLORS.white,
-    borderRadius: RADIUS.lg,
+    borderRadius: 22,
     padding: SPACING.lg,
     marginBottom: SPACING.sm,
     borderWidth: 1,
@@ -352,7 +338,7 @@ const styles = StyleSheet.create({
   // History
   historyCard: {
     backgroundColor: COLORS.white,
-    borderRadius: RADIUS.lg,
+    borderRadius: 22,
     borderWidth: 1,
     borderColor: COLORS.border,
     overflow: "hidden",
@@ -390,7 +376,7 @@ const styles = StyleSheet.create({
   // Empty state
   emptyCard: {
     backgroundColor: COLORS.white,
-    borderRadius: RADIUS.lg,
+    borderRadius: 22,
     borderWidth: 1,
     borderColor: COLORS.border,
     padding: SPACING.xxl,

@@ -30,7 +30,6 @@ export interface FxSnapshot {
   cnyPerUsd: number;
   usdPerCny: number;
   sosPerUsd: number;
-  serviceFeeRate: number;
   ready: boolean; // a live/managed rate has been loaded (not just the offline default)
 }
 
@@ -39,7 +38,6 @@ type FxSource = "default" | "storage" | "exchange_rates" | "er-api";
 interface FxState {
   cnyPerUsd: number;
   sosPerUsd: number;
-  serviceFeeRate: number;
   updatedAt: number;
   source: FxSource;
 }
@@ -47,7 +45,6 @@ interface FxState {
 const fx: FxState = {
   cnyPerUsd: DEFAULT_CNY_PER_USD,
   sosPerUsd: DEFAULT_SOS_PER_USD,
-  serviceFeeRate: 0.05,
   updatedAt: 0,
   source: "default",
 };
@@ -68,7 +65,6 @@ function buildSnap(): FxSnapshot {
     cnyPerUsd: fx.cnyPerUsd,
     usdPerCny: 1 / fx.cnyPerUsd,
     sosPerUsd: fx.sosPerUsd,
-    serviceFeeRate: fx.serviceFeeRate,
     ready,
   };
 }
@@ -104,7 +100,7 @@ function saneSosPerUsd(raw: unknown): number | null {
 }
 
 function applyRates(
-  next: { cnyPerUsd?: number | null; sosPerUsd?: number | null; serviceFeeRate?: number },
+  next: { cnyPerUsd?: number | null; sosPerUsd?: number | null },
   source: FxSource,
   at = Date.now()
 ): void {
@@ -127,12 +123,6 @@ function applyRates(
       changed = true;
     }
   }
-  // fx_rates normalizes the fraction used by submit_mobile_order, including zero.
-  const fee = next.serviceFeeRate;
-  if (fee != null && Number.isFinite(fee) && fee >= 0 && fee <= 0.5 && fee !== fx.serviceFeeRate) {
-    fx.serviceFeeRate = fee;
-    changed = true;
-  }
   const wasReady = ready;
   const wasStale = Date.now() - fx.updatedAt >= CACHE_TTL_MS;
   fx.updatedAt = at;
@@ -147,7 +137,6 @@ function applyRates(
 // ── AsyncStorage ───────────────────────────────────────────────────────────
 
 interface FxCache {
-  serviceFeeRate?: number;
   cnyPerUsd?: number;
   sosPerUsd?: number;
   rate?: number; // legacy shape: CNY-per-USD only
@@ -158,7 +147,7 @@ async function persist(): Promise<void> {
   try {
     await AsyncStorage.setItem(
       FX_CACHE_KEY,
-      JSON.stringify({ cnyPerUsd: fx.cnyPerUsd, sosPerUsd: fx.sosPerUsd, serviceFeeRate: fx.serviceFeeRate, ts: fx.updatedAt } satisfies FxCache)
+      JSON.stringify({ cnyPerUsd: fx.cnyPerUsd, sosPerUsd: fx.sosPerUsd, ts: fx.updatedAt } satisfies FxCache)
     );
   } catch {
     /* ignore storage failures */
@@ -176,7 +165,7 @@ async function hydrateFromStorage(): Promise<void> {
   try {
     const parsed = JSON.parse(raw) as FxCache;
     if (!parsed || typeof parsed.ts !== "number") return;
-    applyRates({ cnyPerUsd: parsed.cnyPerUsd ?? parsed.rate, sosPerUsd: parsed.sosPerUsd, serviceFeeRate: parsed.serviceFeeRate }, "storage", parsed.ts);
+    applyRates({ cnyPerUsd: parsed.cnyPerUsd ?? parsed.rate, sosPerUsd: parsed.sosPerUsd }, "storage", parsed.ts);
   } catch {
     /* corrupt cache ignore */
   }
@@ -192,10 +181,10 @@ async function hydrateFromStorage(): Promise<void> {
  * try live names first, then migration names. Rows are ordered newest-first,
  * so the first row per from_currency wins.
  */
-async function fetchRatesFromSupabase(): Promise<{ serviceFeeRate?: number; cnyPerUsd: number | null; sosPerUsd: number | null }> {
+async function fetchRatesFromSupabase(): Promise<{ cnyPerUsd: number | null; sosPerUsd: number | null }> {
   // ONE round trip through the server's own reader. public.fx_rates() already
   // resolves "which active row is live" for both pairs, flips an upside-down
-  // entry, rejects an implausible one and returns the service fee — all in the
+  // entry, rejects an implausible one and returns the live FX rates — all in the
   // database. The previous implementation queried the `exchange_rates` table
   // directly and walked TWO column vocabularies in sequence, so a cold start
   // could cost two HTTP round trips (and one guaranteed failure) before the
@@ -209,9 +198,7 @@ async function fetchRatesFromSupabase(): Promise<{ serviceFeeRate?: number; cnyP
       const outCny = saneCnyPerUsd(Number.isFinite(cny) ? cny : null);
       const outSos = saneSosPerUsd(Number.isFinite(sos) ? sos : null);
       if (outCny !== null || outSos !== null) {
-        const fee = rec.service_fee_pct;
-        const serviceFeeRate = typeof fee === "number" || (typeof fee === "string" && fee.trim()) ? Number(fee) : undefined;
-        return { cnyPerUsd: outCny, sosPerUsd: outSos, serviceFeeRate };
+        return { cnyPerUsd: outCny, sosPerUsd: outSos };
       }
     }
   } catch {
@@ -276,7 +263,7 @@ function refreshRemote(): Promise<void> {
         source = source ?? "er-api";
       }
     }
-    if (source) applyRates({ cnyPerUsd: cny, sosPerUsd: sos, serviceFeeRate: db.serviceFeeRate }, source);
+    if (source) applyRates({ cnyPerUsd: cny, sosPerUsd: sos }, source);
     else console.warn("[exchange] no reachable rate source; keeping last good value");
   })().finally(() => {
     inflight = null;

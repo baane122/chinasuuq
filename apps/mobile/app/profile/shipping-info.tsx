@@ -1,3 +1,4 @@
+import { ProfileIntro } from "@/components/profile/ProfileIntro";
 import { GlassPressable } from "@/components/ui/Glass";
 import { Image } from "expo-image";
 import { ScreenHeader } from "@/components/ui/ScreenHeader";
@@ -76,17 +77,15 @@ export default function ShippingInfoScreen() {
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
       >
-        {/* Air vs Sea Comparison */}
-        <Text style={styles.sectionLabel}>
-          {locale === "en" ? "Shipping Methods" : "Hababka Rarka"}
-        </Text>
+        <ProfileIntro art="delivery" title={locale === "so" ? "Shiinaha ilaa Soomaaliya" : "China to Somalia"}
+          detail={locale === "so" ? "Isbarbar dhig muddada iyo qiimaha gaarsiinta." : "Compare shipping times and estimate your costs."} />
         <View style={styles.methodRow}>
           <View style={[styles.methodCard, compact && styles.methodCompact, styles.airCard]}>
-            <Image source={require("../../assets/icons/air.webp")} style={{ width: 54, height: 54 }} contentFit="contain" />
+            <Image source={require("../../assets/icons/air.webp")} style={{ width: 70, height: 70 }} contentFit="contain" />
             <Text style={styles.methodTitle}>
               {locale === "en" ? "Air Freight" : "Rarka Hawada"}
             </Text>
-            <Text style={[styles.methodTime, { color: COLORS.air }]}>
+            <Text style={[styles.methodTime, { color: COLORS.primaryDark }]}>
               7–14 {locale === "en" ? "days" : "maalmood"}
             </Text>
             <Text style={styles.methodPrice}>~$8.50/kg</Text>
@@ -97,11 +96,11 @@ export default function ShippingInfoScreen() {
             </Text>
           </View>
           <View style={[styles.methodCard, compact && styles.methodCompact, styles.seaCard]}>
-            <Image source={require("../../assets/icons/sea.webp")} style={{ width: 54, height: 54 }} contentFit="contain" />
+            <Image source={require("../../assets/icons/sea.webp")} style={{ width: 70, height: 70 }} contentFit="contain" />
             <Text style={styles.methodTitle}>
               {locale === "en" ? "Sea Freight" : "Rarka Badda"}
             </Text>
-            <Text style={[styles.methodTime, { color: COLORS.sea }]}>
+            <Text style={[styles.methodTime, { color: "#1853A7" }]}>
               25–35 {locale === "en" ? "days" : "maalmood"}
             </Text>
             <Text style={styles.methodPrice}>~$2.20/kg</Text>
@@ -175,7 +174,7 @@ export default function ShippingInfoScreen() {
                   </Text>
                 </View>
                 <Text style={styles.calcResultDays}>{airEstimate.days} {locale === "so" ? "maalmood" : "days"}</Text>
-                <Text style={[styles.calcResultCost, { color: COLORS.air }]}>
+                <Text style={[styles.calcResultCost, { color: COLORS.primaryDark }]}>
                   ${airEstimate.costUSD.toFixed(2)}
                 </Text>
               </View>
@@ -188,7 +187,7 @@ export default function ShippingInfoScreen() {
                   </Text>
                 </View>
                 <Text style={styles.calcResultDays}>{seaEstimate.days} {locale === "so" ? "maalmood" : "days"}</Text>
-                <Text style={[styles.calcResultCost, { color: COLORS.sea }]}>
+                <Text style={[styles.calcResultCost, { color: "#1853A7" }]}>
                   ${seaEstimate.costUSD.toFixed(2)}
                 </Text>
               </View>
@@ -300,14 +299,14 @@ const styles = StyleSheet.create({
   methodCard: {
     flex: 1,
     backgroundColor: COLORS.white,
-    borderRadius: RADIUS.lg,
+    borderRadius: 22,
     padding: SPACING.lg,
     alignItems: "center",
     borderWidth: 1,
     borderColor: COLORS.border,
   },
-  airCard: { borderColor: COLORS.air + "40" },
-  seaCard: { borderColor: COLORS.sea + "40" },
+  airCard: { backgroundColor:"#FFF7EF", borderColor: COLORS.air + "40" },
+  seaCard: { backgroundColor:"#F2F8FF", borderColor: COLORS.sea + "40" },
   methodCompact: { paddingHorizontal: SPACING.sm },
   methodTitle: {
     textAlign: "center",
@@ -339,7 +338,7 @@ const styles = StyleSheet.create({
   // Calculator
   calcCard: {
     backgroundColor: COLORS.white,
-    borderRadius: RADIUS.lg,
+    borderRadius: 22,
     padding: SPACING.lg,
     borderWidth: 1,
     borderColor: COLORS.border,
@@ -454,7 +453,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: SPACING.md,
     backgroundColor: COLORS.white,
-    borderRadius: RADIUS.lg,
+    borderRadius: 22,
     padding: SPACING.lg,
     marginBottom: SPACING.sm,
     borderWidth: 1,
@@ -486,7 +485,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     gap: SPACING.sm,
     backgroundColor: COLORS.infoBg,
-    borderRadius: RADIUS.lg,
+    borderRadius: 22,
     padding: SPACING.lg,
     marginBottom: SPACING.xl,
   },

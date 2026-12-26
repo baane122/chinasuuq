@@ -17,8 +17,8 @@ const questions = [
     so: ["Sideen u bixiyaa lacagta?", "Codsiga qiimuhu waa bilaash. Markaad oggolaato qiimaha, ku bixi ZAAD, EVC Plus, Sahal ama bangi. WhatsApp naga weydii hababka kale ee magaaladaada laga isticmaalo."],
   },
   {
-    en: ["How much is the service fee?", "We apply one rate to all the goods in your cart. It’s 8% for $150–$500, 6% for $500.01–$2,000 and 5% above $2,000. We calculate freight separately."],
-    so: ["Waa imisa khidmadda adeeggu?", "Hal boqolley ayaan ku xisaabinnaa wadarta qiimaha alaabta. Khidmaddu waa 8% haddii qiimuhu yahay $150–$500, 6% haddii uu yahay $500.01–$2,000 iyo 5% haddii uu ka badan yahay $2,000. Rarista si gaar ah ayaan u xisaabinnaa."],
+    en: ["How much is the service fee?", "Your cart shows the service fee in US dollars before you confirm your order. We calculate it on the goods only. Freight is separate."],
+    so: ["Waa imisa khidmadda adeeggu?", "Ka hor intaadan xaqiijin dalabka, dambiishaada ayaad ka arki kartaa khidmadda adeegga oo doolar ah. Waxaa lagu xisaabiyaa qiimaha alaabta oo keliya. Raristu waa gooni."],
   },
   {
     en: ["What if something is wrong with my order?", "We check your items in China and contact you about any issues before shipping. If you spot a problem after delivery, send us photos and your order number within seven days so we can review your options."],

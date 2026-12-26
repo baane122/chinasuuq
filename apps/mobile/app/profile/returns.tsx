@@ -1,15 +1,16 @@
+import { ProfileIntro } from "@/components/profile/ProfileIntro";
 import { GlassPressable } from "@/components/ui/Glass";
 import { ScreenHeader } from "@/components/ui/ScreenHeader";
 import React from "react";
 import { View, Text, StyleSheet, ScrollView, useWindowDimensions } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
-import { Image } from "expo-image";
+
 import { CheckCircle, Clock, MessageCircle } from "lucide-react-native";
 import { COLORS, SPACING, RADIUS, FONTS } from "@/lib/theme";
 import { useI18n } from "@/lib/i18n";
 
-const RETURNS_IMG = require("../../assets/screens/returns_hero.webp");
+
 
 export default function ReturnsScreen() {
   const { locale } = useI18n();
@@ -35,12 +36,8 @@ export default function ReturnsScreen() {
     <SafeAreaView style={styles.container}>
       <ScreenHeader>{locale === "en" ? "Returns Policy" : "Siyaasadda Dib-u-celinta"}</ScreenHeader>
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        <View style={styles.heroSection}>
-          <Image source={RETURNS_IMG} style={styles.heroImg} contentFit="contain" transition={150} />
-          <Text style={styles.heroTitle}>{locale === "en" ? "Easy Returns" : "Dib-u-celin Fudud"}</Text>
-          <Text style={styles.heroSub}>{locale === "en" ? "7-day return window for all orders" : "Fasax dib-u-celin 7 maalmood ah"}</Text>
-        </View>
-
+        <ProfileIntro art="returns" title={locale === "so" ? "Codsiga dib-u-celinta" : "Request a return"}
+          detail={locale === "so" ? "Diyaari tixraaca dalabka iyo sawirrada alaabta." : "Keep your order reference and photos of the item handy."}/>
         {/* Policy highlights */}
         <View style={[styles.highlightRow, compact && styles.highlightStack]}>
           <View style={[styles.highlightCard, compact ? styles.highlightLine : styles.highlightColumn]}>
@@ -85,12 +82,8 @@ export default function ReturnsScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.warmWhite },
   content: { width: "100%", maxWidth: 720, alignSelf: "center", padding: SPACING.lg, paddingBottom: SPACING.xxl },
-  heroSection: { alignItems: "center", paddingVertical: SPACING.md, marginBottom: SPACING.sm },
-  heroImg: { width: 128, height: 128, borderRadius: RADIUS.pill },
-  heroTitle: { textAlign: "center", fontSize: 22, fontFamily: FONTS.bold, color: COLORS.black, marginTop: SPACING.md },
-  heroSub: { textAlign: "center", fontSize: 13, color: COLORS.textSecondary, marginTop: SPACING.xs },
   highlightRow: { flexDirection: "row", gap: SPACING.sm, marginBottom: SPACING.xl },
-  highlightCard: { backgroundColor: COLORS.white, borderRadius: RADIUS.lg, padding: SPACING.md, alignItems: "center", borderWidth: 1, borderColor: COLORS.border },
+  highlightCard: { backgroundColor: COLORS.white, borderRadius: 22, padding: SPACING.md, alignItems: "center", borderWidth: 1, borderColor: COLORS.border },
   highlightTitle: { textAlign: "center", fontSize: 16, fontFamily: FONTS.bold, color: COLORS.black, marginTop: SPACING.sm },
   highlightDesc: { fontSize: 11, color: COLORS.textSecondary, marginTop: 2, textAlign: "center" },
   highlightStack: { flexDirection: "column" },
@@ -99,12 +92,12 @@ const styles = StyleSheet.create({
   highlightLabel: { flex: 1, fontSize: 14, marginTop: 0, textAlign: "left" },
   highlightDetail: { flex: 1, fontSize: 12, marginTop: 0, textAlign: "right" },
   sectionLabel: { fontSize: 14, fontFamily: FONTS.bold, color: COLORS.textSecondary, marginBottom: SPACING.md, textTransform: "uppercase", letterSpacing: 0.5 },
-  stepCard: { flexDirection: "row", gap: SPACING.md, backgroundColor: COLORS.white, borderRadius: RADIUS.lg, padding: SPACING.lg, marginBottom: SPACING.sm, borderWidth: 1, borderColor: COLORS.border },
+  stepCard: { flexDirection: "row", gap: SPACING.md, backgroundColor: COLORS.white, borderRadius: 22, padding: SPACING.lg, marginBottom: SPACING.sm, borderWidth: 1, borderColor: COLORS.border },
   stepNum: { width: 36, height: 36, borderRadius: 18, backgroundColor: COLORS.primary, alignItems: "center", justifyContent: "center" },
   stepNumText: { fontSize: 16, fontFamily: FONTS.bold, color: COLORS.black },
   stepContent: { flex: 1 },
   stepTitle: { fontSize: 15, fontFamily: FONTS.semibold, color: COLORS.black },
   stepDesc: { fontSize: 13, color: COLORS.textSecondary, marginTop: 4, lineHeight: 18 },
-  ctaBtn: { backgroundColor: COLORS.primary, borderRadius: RADIUS.lg, paddingVertical: SPACING.lg, alignItems: "center", marginTop: SPACING.lg },
+  ctaBtn: { backgroundColor: COLORS.primary, borderRadius: 22, paddingVertical: SPACING.lg, alignItems: "center", marginTop: SPACING.lg },
   ctaText: { fontSize: 16, fontFamily: FONTS.bold, color: COLORS.black },
 });

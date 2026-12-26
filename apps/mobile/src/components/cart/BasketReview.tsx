@@ -8,7 +8,7 @@ import { QuoteArtwork } from "./QuoteArtwork";
 import { supabase } from "@/lib/supabase";
 import { ChevronDown, FileText, MapPin, MessageCircle, Image as ImageIcon, Plane, Ship, X } from "lucide-react-native";
 import { COLORS, FONTS } from "@/lib/theme";
-import { DESTINATIONS, SERVICE_TIERS, type Destination, type FreightMode } from "@/lib/basketPricing";
+import { DESTINATIONS, type Destination, type FreightMode } from "@/lib/basketPricing";
 import { basketLink, PAYMENT_METHODS, paymentLabel, publishedBasketCopy, requestPayment, type BasketReview } from "@/lib/basketReview";
 import { shareBasketPdf } from "@/lib/basketPdf";
 import { generateOrderRef, WHATSAPP_NUMBER } from "@/lib/utils";
@@ -66,15 +66,6 @@ export function BasketFigures({ review }: { review: BasketReview }) {
           <Text style={s.bold}>{amount}</Text>
         </View>
       ))}
-      {basket.kind !== "invalid" && <View style={s.bands}>
-        {SERVICE_TIERS.map(tier => {
-          const active = basket.kind === "ready" && basket.percent === tier.percent;
-          return <View key={tier.percent} style={[s.band, active && s.selected]}>
-            <Text style={[s.bold, active && s.accent]}>{tier.percent}%</Text>
-            <Text style={[s.range, active && s.accent]}>{tier.label}</Text>
-          </View>;
-        })}
-      </View>}
       {!!review.subtotalWithFee && <View style={[s.line,s.total]}>
         <Text style={s.bold}>{so ? "Ka hor rarista" : "Before freight"}</Text>
         <Text style={s.title}>{review.subtotalWithFee}</Text>
@@ -253,10 +244,6 @@ const s = StyleSheet.create({
   total: { borderTopColor: COLORS.border, borderTopWidth: 1, paddingTop: 11 },
   actions: { paddingHorizontal: 16, paddingVertical: 10, backgroundColor: COLORS.white, borderTopWidth: 1, borderTopColor: COLORS.border, gap: 8 },
   action: { minHeight: 48, padding: 12, borderRadius: 15, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 9 },
-  bands: { flexDirection:"row", flexWrap:"wrap", gap:5, marginVertical:3 },
-  band: { flexGrow:1, flexBasis:82, backgroundColor:COLORS.warmWhite, paddingVertical:9, paddingHorizontal:3, alignItems:"center", borderRadius:12, borderWidth:1, borderColor:COLORS.border, gap:4 },
-  range: { fontFamily:FONTS.medium, fontSize:10, textAlign:"center", color:COLORS.textSecondary },
-  accent: { color:"#943B00" },
   twins: { flexDirection:"row", gap:8 },
   buttonText: { flexShrink:1, fontFamily:FONTS.semibold, fontSize:14, textAlign:"center", color:COLORS.black },
   pdf: { flex:1, paddingHorizontal:6, borderWidth: 1, borderColor: COLORS.border, backgroundColor: COLORS.white },
