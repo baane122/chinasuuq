@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync, existsSync } from "node:fs";
-import { searchStaffMarket, createMarketClient, MARKET_IDS, MARKET_NAMES, isMarket, marketplaceLabel } from "../src/lib/marketApi.ts";
+import { availableStaffPhotoMarkets, searchStaffPhoto, searchStaffMarket, createMarketClient, MARKET_IDS, MARKET_NAMES, isMarket, marketplaceLabel } from "../src/lib/marketApi.ts";
 for (const path of ["../app/marketplace/[marketplace].tsx", "../app/(tabs)/markets.tsx", "../app/search/index.tsx",
-  "../src/components/home/SearchStudio.tsx", "../src/components/home/SearchResults.tsx"]) {
+  "../src/components/home/SearchCamera.tsx", "../src/components/home/SearchStudio.tsx", "../src/components/home/SearchResults.tsx"]) {
   const code = readFileSync(new URL(path,import.meta.url),"utf8");
   assert.doesNotMatch(code,/\bWebView\b|react-native-webview|Linking\.openURL|window\.open\(/);
 }
@@ -103,3 +103,78 @@ for (const [status, error, reason] of [[401, "", /staff_session/], [403, "", /pe
 }
 await assert.rejects(pilot(bag, async () => Response.json({ ok: true, items: [{ ...source.items[0], market: "1688" }] })), /invalid_response/);
 console.log("Passed staff search, single-market routing, thumbnails, access, free limits and provider errors.");
+
+// Synthetic JPEG-shaped bytes only. All requests below use injected fixtures.
+const synthetic = bytes => {
+  const body = Buffer.alloc(bytes);
+  body.set([0xff, 0xd8, 0xff]);
+  body.set([0xff, 0xd9], bytes - 2);
+  return "data:image/jpeg;base64," + body.toString("base64");
+};
+const photoRequest = { market: "alibaba", photo: synthetic(64), consent: true };
+const photoPosts = [];
+const reply = (data, status = 200) => async (url, init) => {
+  assert.equal(url, creds.url + "/functions/v1/marketplace-pilot");
+  assert.equal(init.method, "POST");
+  assert.equal(init.credentials, "omit");
+  assert.equal(init.redirect, "error");
+  assert.equal(init.headers.Authorization, "Bearer test-session");
+  assert.equal(init.headers.apikey, "test");
+  photoPosts.push(JSON.parse(init.body));
+  return Response.json(data, { status });
+};
+const never = async () => assert.fail("Unexpected network call");
+for (const market of ["auto", "yiwugo", "unknown", undefined]) {
+  await assert.rejects(searchStaffPhoto({ ...photoRequest, market }, creds, undefined, never), /choose_market/);
+}
+for (const consent of [false, undefined, "true"]) {
+  await assert.rejects(searchStaffPhoto({ ...photoRequest, consent }, creds, undefined, never), /invalid_photo/);
+}
+for (const photo of [undefined, "", "file:///camera.jpg", "data:image/png;base64,AAAA", synthetic(31),
+  synthetic(1048577), synthetic(64).replace("AAAA", "****")]) {
+  await assert.rejects(searchStaffPhoto({ ...photoRequest, photo }, creds, undefined, never), /invalid_photo/);
+}
+for (const bad of [{ accessToken: "" }, { anonKey: "" }, { url: "https://market.test" }]) {
+  const invalid = { ...creds, ...bad };
+  await assert.rejects(availableStaffPhotoMarkets(invalid, undefined, never), /staff_session/);
+  await assert.rejects(searchStaffPhoto(photoRequest, invalid, undefined, never), /staff_session/);
+}
+await assert.rejects(availableStaffPhotoMarkets(creds, controller.signal, never), /cancelled/);
+await assert.rejects(searchStaffPhoto(photoRequest, creds, controller.signal, never), /cancelled/);
+const available = await availableStaffPhotoMarkets(creds, undefined,
+  reply({ ok: true, markets: ["alibaba", "auto", "yiwugo", "alibaba", "1688", "chinagoods", "other"] }));
+assert.deepEqual(available, ["1688", "alibaba", "chinagoods"]);
+assert.deepEqual(photoPosts, [{ action: "photo-markets" }]);
+await assert.rejects(availableStaffPhotoMarkets(creds, undefined, reply({ ok: true, markets: "alibaba" })), /invalid_response/);
+assert.deepEqual(await availableStaffPhotoMarkets(creds, undefined, reply({ ok: true, markets: [] })), []);
+const photoResults = Array.from({ length: 5 }, (_, i) => ({ ...source.items[0], id: String(123450 + i) }));
+for (const market of available) {
+  const query = { ...photoRequest, market };
+  const items = photoResults.map(row => ({ ...row, market }));
+  const response = await searchStaffPhoto({ ...query, text: "should be omitted", uri: "file:///private" },
+    creds, undefined, reply({ ok: true, items }));
+  assert.deepEqual(photoPosts.at(-1), { action: "search-photo", ...query });
+  assert.equal(response.kind, "photo");
+  assert.equal(response.sources.length, 1);
+  assert.equal(response.sources[0].market, market);
+  assert.equal(response.sources[0].items.length, 5);
+}
+const noPhotos = await searchStaffPhoto({ ...photoRequest, photo: synthetic(1048576) }, creds, undefined, reply({ ok: true, items: [] }));
+assert.equal(noPhotos.sources[0].state, "no-match");
+for (const items of [[...photoResults, photoResults[0]], [{ ...photoResults[0], market: "1688" }], null]) {
+  await assert.rejects(searchStaffPhoto(photoRequest, creds, undefined, reply({ ok: true, items })), /invalid_response/);
+}
+for (const [status, error, reason] of [
+  [401, "", /staff_session/], [403, "", /permission_denied/], [200, "permission_denied", /permission_denied/],
+  [200, "busy", /busy/], [200, "allowance-stop", /wait/], [200, "service_unavailable", /service_unavailable/],
+  [429, "", /wait/], [503, "", /service_unavailable/], [500, "", /offline/],
+]) {
+  const fixture = reply({ error }, status);
+  await assert.rejects(availableStaffPhotoMarkets(creds, undefined, fixture), reason);
+  await assert.rejects(searchStaffPhoto(photoRequest, creds, undefined, fixture), reason);
+}
+for (const error of ["invalid_photo", "provider_unavailable", "unverified_result"]) {
+  await assert.rejects(searchStaffPhoto(photoRequest, creds, undefined, reply({ error })),
+    new RegExp(error === "provider_unavailable" ? "service_unavailable" : error));
+}
+console.log("Passed private photo availability, explicit consent, size limits, one-market routing and five-result cap.");

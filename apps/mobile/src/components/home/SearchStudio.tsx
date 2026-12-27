@@ -10,12 +10,15 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { ArrowLeft, ArrowRight, Camera, FileText, Link2, Search, X } from "lucide-react-native";
 import Constants from "expo-constants";
 import { supabase, SUPABASE_URL, SUPABASE_ANON_KEY, withDeadline } from "@/lib/supabase";
-import { apiConfigured, searchMarkets, searchStaffMarket, type Listing, type SearchResult } from "@/lib/marketApi";
+import {
+  apiConfigured, availableStaffPhotoMarkets, searchMarkets, searchStaffMarket, searchStaffPhoto,
+  type Listing, type SearchResult,
+} from "@/lib/marketApi";
 import { COLORS, FONTS } from "@/lib/theme";
 import { useI18n } from "@/lib/i18n";
 import { useAuthStore } from "@/store/auth";
 import { GlassFace, GlassPressable } from "@/components/ui/Glass";
-import { SearchCamera } from "./SearchCamera";
+import { SearchCamera, photoSearchError, type PhotoRequest } from "./SearchCamera";
 import { SearchResults } from "./SearchResults";
 import { MarketChoice, names, type Selection } from "./SearchMarkets";
 
@@ -39,7 +42,7 @@ export function SearchStudio(props: Props) {
   const staff = useAuthStore((state) => state.isStaff);
   // Clear results, drafts and in-flight work when the account or access changes.
   const preview = !apiConfigured && !!user?.id && staff;
-  return <Studio key={(user?.id ?? "guest") + ":" + preview} {...props} preview={preview} account={user?.id} destination={user?.city} />;
+  return <Studio key={[user?.id ?? "guest", user?.role, preview].join(":")} {...props} preview={preview} account={user?.id} destination={user?.city} />;
 }
 
 function Studio({
@@ -68,6 +71,15 @@ function Studio({
   const staffMarket = preview && market !== "auto" && market !== "yiwugo" ? market : null;
   const canSearch = apiConfigured || (preview && (isLink || !!staffMarket));
   const showLogin = !apiConfigured && !account && Constants.executionEnvironment === "storeClient";
+
+  const staffCredentials = useCallback(async (signal: AbortSignal) => {
+    if (!preview || !account || signal.aborted) throw new Error("staff_session");
+    const { data: { session } } = await withDeadline(supabase.auth.getSession());
+    if (signal.aborted || !session || session.user.id !== account) throw new Error("staff_session");
+    return { url: SUPABASE_URL, anonKey: SUPABASE_ANON_KEY, accessToken: session.access_token };
+  }, [account, preview]);
+  const checkStaffPhotos = useCallback(async (signal: AbortSignal) =>
+    availableStaffPhotoMarkets(await staffCredentials(signal), signal), [staffCredentials]);
 
   // Focus once on an intentional text search. Returning from an item, draft,
   // or the photo picker must not reopen the keyboard over the catalogue.
@@ -136,9 +148,9 @@ function Studio({
 
   // No effect or text change runs a supplier search. Photo data reaches this
   // branch only from the review screen's explicit sharing action.
-  async function run(photo?: string) {
+  async function run(photo?: PhotoRequest) {
     Keyboard.dismiss();
-    if (request.current || !canSearch || (photo && !apiConfigured)) return;
+    if (request.current || !canSearch || (photo && (photo.market !== market || !photo.consent || (preview && !staffMarket)))) return;
     if (!photo && (!text || text.length > (isLink ? 2048 : 160))) {
       setMessage(isLink ? l("Paste a direct product link.", "Geli linkiga badeecadda oo dhan.")
         : l("Use a name up to 160 characters.", "Geli magac aan ka badnayn 160 xaraf."));
@@ -151,15 +163,14 @@ function Studio({
     try {
       let data: SearchResult;
       if (preview) {
-        const { data: { session } } = await withDeadline(supabase.auth.getSession());
+        const credentials = await staffCredentials(controller.signal);
         if (request.current !== controller) return;
-        if (!session || session.user.id !== account) throw new Error("staff_session");
-        data = await searchStaffMarket({ text, market, kind: isLink ? "link" : "text" }, {
-          url: SUPABASE_URL, anonKey: SUPABASE_ANON_KEY, accessToken: session.access_token,
-        }, controller.signal);
+        data = photo
+          ? await searchStaffPhoto(photo, credentials, controller.signal)
+          : await searchStaffMarket({ text, market, kind: isLink ? "link" : "text" }, credentials, controller.signal);
       } else {
         data = await searchMarkets(
-          photo ? { photo, market, consent: true } : { text, market: isLink ? "auto" : market },
+          photo ?? { text, market: isLink ? "auto" : market },
           controller.signal
         );
       }
@@ -172,7 +183,8 @@ function Studio({
     } catch (error) {
       if (request.current !== controller) return;
       const status = error instanceof Error ? error.message : "";
-      setMessage(status === "wait" ? l("Search limit reached. Try again later.", "Xadkii raadinta waa la gaaray. Mar kale isku day.")
+      setMessage(photo && preview ? photoSearchError(status, l)
+        : status === "wait" ? l("Search limit reached. Try again later.", "Xadkii raadinta waa la gaaray. Mar kale isku day.")
         : status === "busy" ? l("Wait 8 seconds between searches.", "Sug 8 ilbiriqsi inta u dhexeysa raadinta.")
         : status === "staff_session" ? l("Sign in to ChinaSuuq again.", "Mar kale gal ChinaSuuq.")
         : status === "permission_denied" ? l("This preview requires Manage Roles permission.", "Tijaabadani waxay u baahan tahay oggolaanshaha Manage Roles.")
@@ -346,7 +358,8 @@ function Studio({
             {warning}
             <SearchCamera
               city={city} market={market} setMarket={setMarket}
-              onSearch={(data) => run(data)}
+              staffMarkets={preview ? checkStaffPhotos : undefined}
+              login={login} onSearch={run}
               onKeyword={(v) => { onExample(v); setMessage(""); setCamera(false); }}
               onDraft={editDraft}
             />

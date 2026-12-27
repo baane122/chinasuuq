@@ -1,4 +1,6 @@
 import { createClient } from "jsr:@supabase/supabase-js@2";
+import { cleanJpeg } from "./clean-jpeg.mjs";
+import { photoStore, withPrivatePhoto } from "./staff-photos.mjs";
 function dbClient() {
   return createClient(
     Deno.env.get("SUPABASE_URL")!,
@@ -489,8 +491,32 @@ function normalize(
   }
   return result.slice(0, kind === "link" ? 1 : kind === "photo" ? 5 : 3);
 }
+async function photoAvailability() {
+  const budget = await meter("read");
+  const markets = supported.filter((m) =>
+    budget.remaining >= totalUnits(job(m, "photo", ""))
+  );
+  if (!markets.length || budget.decision === "stopped" ||
+      !(await apifyBalance(await key("apify"))).allowed)
+    return { error: "allowance-stop" };
+  await photoStore(dbClient().storage);
+  return { ok: true, markets };
+}
+
 async function run(body: any) {
-  const { action, market, kind } = body;
+  const { action, market } = body;
+  if (action === "photo-markets") {
+    if (Object.keys(body).length !== 1) return { error: "invalid_input" };
+    return await photoAvailability();
+  }
+  // The old photo demo accepts only its fixed example. The separate native
+  // flow needs specific consent and accepts no caller-controlled URLs.
+  const upload = action === "search-photo";
+  const kind = upload ? "photo" : body.kind;
+  if (upload && (body.consent !== true || !supported.includes(market) ||
+      typeof body.photo !== "string" || Object.keys(body).length !== 4))
+    return { error: "invalid_photo" };
+  if (!upload && ("photo" in body || "consent" in body)) return { error: "invalid_input" };
   if (action === "read" || action === "stop") {
     if (action === "stop" && body.provider !== "apify")
       return { error: "invalid_input" };
@@ -498,7 +524,7 @@ async function run(body: any) {
     return settings(await accounts(), b);
   }
   if (
-    action !== "search" ||
+    (!upload && action !== "search") ||
     !supported.includes(market) ||
     !["text", "link", "photo"].includes(kind) ||
     (market === "chinagoods" && kind === "link")
@@ -518,14 +544,20 @@ async function run(body: any) {
     if (!q || q.length > 90 || !/^([\p{L}\p{N} ,&'()+-])+$/u.test(q))
       return { error: "invalid_keyword" };
   } else if (q) return { error: "demo_only" };
+  const pixels = upload ? cleanJpeg(body.photo) : null;
+  if (upload && !pixels) return { error: "invalid_photo" };
   const j = job(market, kind, q);
   const secret = await key("apify");
   const a = await apifyBalance(secret);
   if (!a.allowed) return { error: "allowance-stop" };
+  const files = pixels ? await photoStore(dbClient().storage) : null;
   const b = await meter("reserve", totalUnits(j));
   if (b.decision !== "reserved") return { error: b.decision };
   const started = Date.now();
-  let res = await lookup(j, secret, j.backup ? 35 : 90);
+  let res = pixels && files
+    ? await withPrivatePhoto(files, pixels, new URL(Deno.env.get("SUPABASE_URL")!).origin,
+      (signed: string) => lookup({ ...j, i: { ...j.i, imageUrls: [signed] } }, secret, 75))
+    : await lookup(j, secret, j.backup ? 35 : 90);
   let items = normalize(res.rows, market, kind, id);
   // A successful Apify run can contain an error record and no products.
   // Never fan out after account limits, invalid requests or authorization errors.
@@ -577,7 +609,9 @@ Deno.serve(async (req) => {
         { error: "permission_denied" },
         access.ok ? 403 : access.status,
       );
-    if (Number(req.headers.get("content-length")) > 4096)
+    // Bound allocation even when the HTTP client streams without a length.
+    const limit = 1_400_000;
+    if (Number(req.headers.get("content-length")) > limit)
       return reply(origin, { error: "invalid_input" }, 413);
     const stream = req.body?.getReader();
     if (!stream) return reply(origin, { error: "invalid_input" }, 400);
@@ -588,13 +622,20 @@ Deno.serve(async (req) => {
       const chunk = await stream.read();
       if (chunk.done) break;
       length += chunk.value.byteLength;
-      if (length > 4096) {
+      if (length > limit) {
         await stream.cancel();
         return reply(origin, { error: "invalid_input" }, 413);
       }
       raw += decoder.decode(chunk.value, { stream: true });
     }
-    const body = JSON.parse(raw + decoder.decode());
+    let body;
+    try {
+      body = JSON.parse(raw + decoder.decode());
+    } catch {
+      return reply(origin, { error: "invalid_input" }, length > 4096 ? 413 : 400);
+    }
+    if (length > 4096 && body?.action !== "search-photo")
+      return reply(origin, { error: "invalid_input" }, 413);
     if (!body || Array.isArray(body) || typeof body !== "object")
       return reply(origin, { error: "invalid_input" }, 400);
     return reply(origin, await run(body));
