@@ -82,7 +82,15 @@ async function accounts() {
 }
 const photo =
   "https://ae-pic-a1.aliexpress-media.com/kf/S839cc59057084e4a954fd1ed6f26d014T.jpg";
-function job(m: string, kind: string, q: string) {
+type ActorJob = {
+  a: string;
+  v: string;
+  cap: number;
+  i: Record<string, unknown>;
+  backup?: ActorJob;
+};
+
+function job(m: string, kind: string, q: string): ActorJob {
   const link = kind === "link",
     n = link ? 1 : 3;
   if (kind === "photo") {
@@ -116,19 +124,36 @@ function job(m: string, kind: string, q: string) {
         i: { ...x, sort: "best_match" },
       };
   }
+  if (m === "1688" && kind === "text")
+    return {
+      a: "scrapewise~alibaba-1688-scraper",
+      v: "0.1.60",
+      cap: 0.003,
+      i: {
+        keywords: [q],
+        maxItems: 3,
+        maxItemsPerKeyword: 3,
+        includeDetails: false,
+        excludeAds: true,
+      },
+      backup: {
+        a: "s_actors~1688-scraper",
+        v: "0.1.10",
+        cap: 0.001,
+        i: { searchQueries: [q], maxItems: 2, includeDetails: false },
+      },
+    };
   if (m === "1688")
     return {
       a: "blueskyscraper~1688-scraper",
       v: "0.1.188",
-      cap: link ? 0.01 : 0.004,
-      i: link
-        ? {
-            mode: "details",
-            productUrls: ["https://detail.1688.com/offer/" + q + ".html"],
-            keywords: [],
-            maxResultsPerInput: 1,
-          }
-        : { mode: "products", keywords: [q], maxResultsPerInput: n },
+      cap: 0.01,
+      i: {
+        mode: "details",
+        productUrls: ["https://detail.1688.com/offer/" + q + ".html"],
+        keywords: [],
+        maxResultsPerInput: 1,
+      },
     };
   if (m === "alibaba")
     return {
@@ -161,7 +186,11 @@ function job(m: string, kind: string, q: string) {
     };
   throw Error("inactive");
 }
-async function lookup(j: ReturnType<typeof job>, secret: string) {
+// Reserve both attempts up front. A partial success never triggers another call.
+function totalUnits(j: ActorJob) {
+  return Math.round(j.cap * 1e6) + Math.round((j.backup?.cap ?? 0) * 1e6);
+}
+async function lookup(j: ActorJob, secret: string, seconds = 90) {
   const h = {
     Authorization: "Bearer " + secret,
     "content-type": "application/json",
@@ -175,7 +204,7 @@ async function lookup(j: ReturnType<typeof job>, secret: string) {
     restartOnError: "false",
     limit: "5",
     clean: "true",
-    timeout: "90",
+    timeout: String(seconds),
     forcePermissionLevel: "LIMITED_PERMISSIONS",
   }).toString();
   try {
@@ -184,7 +213,7 @@ async function lookup(j: ReturnType<typeof job>, secret: string) {
       redirect: "error",
       headers: h,
       body: JSON.stringify(j.i),
-      signal: AbortSignal.timeout(94000),
+      signal: AbortSignal.timeout((seconds + 4) * 1000),
     });
     const b = await r.json().catch(() => null);
     if (!r.ok || !Array.isArray(b))
@@ -254,8 +283,7 @@ function settings(a: any, b: any) {
             return [kind, "source-off"];
           return [
             kind,
-            allowed &&
-            b.remaining >= Math.round(job(market, kind, "").cap * 1e6)
+            allowed && b.remaining >= totalUnits(job(market, kind, ""))
               ? "configured"
               : "allowance-stop",
           ];
@@ -282,6 +310,9 @@ function normalize(
     if (
       !r ||
       r.isAd ||
+      r.error ||
+      r.errorCode ||
+      r.type === "error" ||
       r.sponsored ||
       r.matchConfidence === "low" ||
       (r.source &&
@@ -298,6 +329,12 @@ function normalize(
       continue;
     const sourceUrl = r.url ?? r.detailUrl ?? r.productUrl ?? r.offerUrl;
     const parsed = parseProductLink(sourceUrl);
+    if (
+      market === "1688" &&
+      kind === "text" &&
+      (!parsed || (!r.offerId && !r.productId))
+    )
+      continue;
     if (sourceUrl != null && (!parsed?.productId || parsed.market !== market))
       continue;
     // TubeText supplies the Alibaba ID in the listing URL. Never use an arbitrary provider URL.
@@ -389,10 +426,27 @@ async function run(body: any) {
   const secret = await key("apify");
   const a = await apifyBalance(secret);
   if (!a.allowed) return { error: "allowance-stop" };
-  const b = await meter("reserve", Math.round(j.cap * 1e6));
+  const b = await meter("reserve", totalUnits(j));
   if (b.decision !== "reserved") return { error: b.decision };
   const started = Date.now();
-  const res = await lookup(j, secret);
+  let res = await lookup(j, secret, j.backup ? 35 : 90);
+  let items = normalize(res.rows, market, kind, id);
+  // A successful Apify run can contain an error record and no products.
+  // Never fan out after account limits, invalid requests or authorization errors.
+  if (
+    j.backup &&
+    !items.length &&
+    (res.status === 0 ||
+      res.status >= 500 ||
+      [200, 201, 408].includes(res.status))
+  ) {
+    if (!(await apifyBalance(secret)).allowed)
+      return { error: "allowance-stop" };
+    if ((await meter("read")).decision === "stopped")
+      return { error: "stopped" };
+    res = await lookup(j.backup, secret, 35);
+    items = normalize(res.rows, market, kind, id);
+  }
   if (res.status !== 201 && res.status !== 200)
     return {
       error:
@@ -400,7 +454,7 @@ async function run(body: any) {
           ? "provider_limit"
           : "provider_unavailable",
     };
-  const items = normalize(res.rows, market, kind, id);
+
   if (!items.length && res.rows.length) return { error: "unverified_result" };
   return {
     ok: true,
