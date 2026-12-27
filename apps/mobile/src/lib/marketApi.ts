@@ -139,3 +139,64 @@ export const apiConfigured = api.configured;
 export const searchMarkets = api.search;
 export const availablePhotoMarkets = api.photoMarkets;
 
+
+// Native staff preview only. The existing Edge Function independently checks
+// the session, active role, permissions and remaining free allowance. Never
+// forward a Supabase session to the public marketplace gateway or an actor.
+export async function searchStaffMarket(
+  input: { text: string; market: MarketId | "auto"; kind: "text" | "link" },
+  credentials: { url: string; anonKey: string; accessToken: string },
+  signal?: AbortSignal,
+  request: typeof fetch = fetch,
+): Promise<SearchResult> {
+  if (signal?.aborted) throw new Error("cancelled");
+  const origin = originOf(credentials.url);
+  if (origin !== "https://athkmrvsaijwgsyvwrbp.supabase.co" || !credentials.anonKey || !credentials.accessToken)
+    throw new Error("staff_session");
+  const { kind } = input;
+  const query = input.text.trim();
+  let market = input.market;
+  if (kind === "link") {
+    // Only resolve the domain here. The server verifies the product ID and
+    // reconstructs the supplier URL without forwarding tracking parameters.
+    const host = /^(?:https?:\/\/)?([a-z0-9.-]+)\//i.exec(query)?.[1].toLowerCase();
+    if (!host || query.length > 2048) throw new Error("invalid_search");
+    if (hosts.alibaba.some(d => host === d || host.endsWith("." + d))) market = "alibaba";
+    else if (hosts["1688"].some(d => host === d || host.endsWith("." + d))) market = "1688";
+    else throw new Error("invalid_search");
+  } else if (kind !== "text" || !query || query.length > 90 || !/^[\p{L}\p{N} ,&'()+-]+$/u.test(query)) {
+    throw new Error("invalid_keyword");
+  }
+  if (market !== "1688" && market !== "alibaba" && market !== "chinagoods")
+    throw new Error("choose_market");
+
+  const controller = new AbortController();
+  const cancel = () => controller.abort();
+  const timeout = setTimeout(cancel, 110000);
+  signal?.addEventListener("abort", cancel);
+  try {
+    const res = await request(origin + "/functions/v1/marketplace-pilot", {
+      method: "POST", credentials: "omit", redirect: "error", signal: controller.signal,
+      headers: { apikey: credentials.anonKey, Authorization: "Bearer " + credentials.accessToken,
+        "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "search", kind, market, query }),
+    });
+    if (res.status === 401) throw new Error("staff_session");
+    if (res.status === 403) throw new Error("permission_denied");
+    if (res.status === 429) throw new Error("wait");
+    if (!res.ok) throw new Error("offline");
+    const data = await res.json();
+    if (data?.error === "invalid_link") throw new Error("invalid_search");
+    if (data?.error === "busy") throw new Error("busy");
+    if (["allowance-stop", "provider_limit", "stopped", "exhausted", "expired"].includes(data?.error))
+      throw new Error("wait");
+    if (data?.error === "unverified_result") throw new Error("unverified_result");
+    if (data?.error || data?.ok !== true || !Array.isArray(data.items) || data.items.length > (kind === "link" ? 1 : 3))
+      throw new Error("invalid_response");
+    return parseResult({ kind, sources: [{ market, items: data.items, cached: false,
+      state: data.items.length ? "results" : "no-match", fetchedAt: new Date().toISOString() }] }, { market, text: query });
+  } finally {
+    clearTimeout(timeout);
+    signal?.removeEventListener("abort", cancel);
+  }
+}

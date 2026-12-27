@@ -292,6 +292,100 @@ function settings(a: any, b: any) {
     })),
   };
 }
+// The providers sometimes return highlighted HTML and escaped product names.
+// Keep display text only, with no links, phone numbers or contact fields.
+const entities: Record<string, string> = {
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  apos: "'",
+  nbsp: " ",
+  ndash: "–",
+  mdash: "—",
+  rsquo: "’",
+  lsquo: "‘",
+  ldquo: "“",
+  rdquo: "”",
+  times: "×",
+  reg: "®",
+  trade: "™",
+  copy: "©",
+  commat: "@",
+};
+function cleanTitle(value: unknown) {
+  if (typeof value !== "string") return "";
+  let text = value.slice(0, 2048);
+  for (let i = 0; i < 2; i++) {
+    text = text.replace(
+      /&(#x[\da-f]{1,6}|#\d{1,7}|[a-z]{2,10});/gi,
+      (raw, code: string) => {
+        const key = code.toLowerCase();
+        if (key[0] !== "#") return entities[key] ?? raw;
+        const n =
+          key[1] === "x" ? parseInt(key.slice(2), 16) : Number(key.slice(1));
+        return n <= 0x10ffff && !(n >= 0xd800 && n <= 0xdfff)
+          ? String.fromCodePoint(n)
+          : " ";
+      },
+    );
+  }
+  return text
+    .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, " ")
+    .replace(/<[^>]*>/g, "")
+    .replace(/[\x00-\x1f\x7f<>\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, " ")
+    .replace(/(?:https?:\/\/|www\.|wa\.me\/|t\.me\/)\S+|\S*@\S+/gi, " ")
+    .replace(
+      /(?:\b(?:whatsapp|wechat|telegram|e-?mail)\b|\b(?:tel|phone)\b(?=\s*[:：+\d])|微信|电话)\s*[:：]?\s*\S+.*$/gi,
+      "",
+    )
+    .replace(/\+?(?:\d[\s().-]*){7,}/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 160);
+}
+function thumbnail(market: string, row: any): string | null {
+  const domain =
+    market === "chinagoods"
+      ? ".chinagoods.com"
+      : market === "1688" || market === "alibaba"
+        ? ".alicdn.com"
+        : null;
+  if (!domain) return null;
+  for (const value of [row.imageUrl, row.image, row.images?.[0]]) {
+    // Check the raw authority too, since URL normalizes explicit port 443 away.
+    if (
+      typeof value !== "string" ||
+      value.length > 2048 ||
+      !/^https:\/\/(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]+\//i.test(
+        value,
+      ) ||
+      /[\s\\\x00-\x1f\x7f]/.test(value)
+    )
+      continue;
+    try {
+      const u = new URL(value);
+      if (u.hostname.endsWith(domain) && u.pathname.length > 1)
+        return u.origin + u.pathname;
+    } catch {
+      /* Try the next provider field. */
+    }
+  }
+  return null;
+}
+function minimumOrder(value: unknown): string | number | null {
+  if (typeof value === "number")
+    return Number.isSafeInteger(value) && value > 0 && value <= 999999
+      ? value
+      : null;
+  if (typeof value !== "string" || value.length > 32) return null;
+  const text = value.trim();
+  return /^[1-9]\d{0,5}(?:\s*(?:pcs?|pieces?|units?|sets?|pairs?|bags?|boxes|box|lots?|packs?|kg|meters?|m|个|件|套|双))?$/i.test(
+    text,
+  )
+    ? text
+    : null;
+}
 function normalize(
   rows: any[],
   market: string,
@@ -299,13 +393,6 @@ function normalize(
   expected: string | null,
 ) {
   const result = [];
-  const clean = (s: unknown) =>
-    typeof s === "string"
-      ? s
-          .replace(/[\x00-\x1f\x7f<>\u202a-\u202e\u2066-\u2069]/g, " ")
-          .trim()
-          .slice(0, 160)
-      : "";
   for (const r of rows) {
     if (
       !r ||
@@ -342,10 +429,10 @@ function normalize(
     if (typeof raw !== "string" && !Number.isSafeInteger(raw)) continue;
     const id = String(raw);
     const title =
-      clean(r.titleEn) ||
-      clean(r.title) ||
-      clean(r.productName) ||
-      clean(r.titleZh);
+      cleanTitle(r.titleEn) ||
+      cleanTitle(r.title) ||
+      cleanTitle(r.productName) ||
+      cleanTitle(r.titleZh);
     if (
       !/^[1-9]\d{4,31}$/.test(id) ||
       !title ||
@@ -381,6 +468,15 @@ function normalize(
       id,
       title,
       url,
+      image: thumbnail(market, r),
+      minimum: minimumOrder(
+        r.minOrderQuantity ??
+          r.minimumOrderQuantity ??
+          r.minOrder ??
+          r.moq ??
+          r.moqText,
+      ),
+      seller: null,
       currency,
       indicativeFrom:
         known &&

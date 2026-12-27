@@ -206,12 +206,14 @@ function SearchScreenContent({ useRouteDefaults }: { useRouteDefaults: boolean }
     return { product, title, terms };
   }), [products, browse.categories]);
 
+  // Keep the same keyword and category when offering matches from other markets.
+  const catalogueMatches = useMemo(() => catalogIndex.filter(({ product, terms }) =>
+    (!selectedCat || productInCategory(product, selectedCat)) &&
+    queryTokens.every(token => terms.includes(token))
+  ), [catalogIndex, queryTokens, selectedCat]);
+
   const filteredProducts = useMemo(() => {
-    const list = catalogIndex.filter(({ product, terms }) =>
-      (allSelected || product.marketplace === marketplaceFilter) &&
-      (!selectedCat || productInCategory(product, selectedCat)) &&
-      queryTokens.every(token => terms.includes(token))
-    );
+    const list = catalogueMatches.filter(({ product }) => allSelected || product.marketplace === marketplaceFilter);
     if (sort === "relevance") {
       if (queryTokens.length) {
         list.sort((a, b) => titleScore(b.title, queryTokens) - titleScore(a.title, queryTokens));
@@ -241,20 +243,22 @@ function SearchScreenContent({ useRouteDefaults }: { useRouteDefaults: boolean }
       }
     });
     return ordered;
-  }, [catalogIndex, queryTokens, marketplaceFilter, selectedCat, allSelected, sort, cnyPerUsd]);
+  }, [catalogueMatches, queryTokens, marketplaceFilter, allSelected, sort, cnyPerUsd]);
 
   // Device picks are available even when the inventory endpoint is offline.
   // Keep a deliberate tab choice stable as the customer refines their query.
-  const catalogPicks = useMemo(() => {
-    if (!allSelected) return [];
+  const matchingPicks = useMemo(() => {
     const ids = new Set(pickIndex.search(debouncedQuery).map(item => item.id));
     const matches = browse.picks.filter(p => ids.has(p.id) && (!selectedCat || browse.groups.get(p.slug) === selectedCat.id));
     if (!queryTokens.length) return matches;
     const score = (p: (typeof matches)[number]) => titleScore(normalize(p.title + " " + p.titleSo), queryTokens);
     return matches.sort((a, b) => score(b) - score(a));
-  }, [browse, debouncedQuery, queryTokens, selectedCat, allSelected]);
+  }, [browse, debouncedQuery, queryTokens, selectedCat]);
+  const catalogPicks = useMemo(() => allSelected ? matchingPicks : [], [allSelected, matchingPicks]);
   const resultCount = filteredProducts.length + catalogPicks.length;
   const onlyIdeas = !filteredProducts.length && !!catalogPicks.length;
+  const offerOtherMatches = !allSelected && !resultCount && (catalogueMatches.length > 0 || matchingPicks.length > 0);
+  const catalogueLabel = l("ChinaSuuq catalogue", "Liiska ChinaSuuq");
   const categoryTitle = l("Category", "Qaybta");
   const sortTitle = l("Sort by", "Kala saar");
   const options = !panel ? [] : panel === "category"
@@ -412,9 +416,7 @@ function SearchScreenContent({ useRouteDefaults }: { useRouteDefaults: boolean }
                 )}
                 {(!loading || onlyIdeas) && <View style={styles.resultRow}>
                   <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={styles.resultText}>
-                    {onlyIdeas ? l("Sourcing ideas", "Fikrado aad qiime u dalban karto") + " · " + resultCount
-                      : loadFailed ? l("Catalogue unavailable", "Liiska lama heli karo")
-                      : (allSelected ? l("Catalogue", "Liiska") : names[marketplaceFilter]) + " · " + resultCount}
+                    {catalogueLabel}{resultCount > 0 ? " · " + resultCount : ""}
                   </Text>
                   {loading && <ActivityIndicator color={COLORS.primary} />}
                   {aiState === "loading" && (
@@ -447,6 +449,9 @@ function SearchScreenContent({ useRouteDefaults }: { useRouteDefaults: boolean }
                     {l("AI is unavailable. Showing the original order.", "AI lama heli karo. Kala horreyntii hore ayaa muuqata.")}
                   </Text>
                 )}
+                {onlyIdeas && !loadFailed && (
+                  <Text style={styles.status}>{l("Sourcing ideas", "Fikrado aad qiime u dalban karto")}</Text>
+                )}
                 {loadFailed && onlyIdeas && (
                   <View style={styles.failure}>
                     <Text style={styles.failureText}>{l("Catalogue unavailable. Showing ideas saved on this device.",
@@ -459,7 +464,7 @@ function SearchScreenContent({ useRouteDefaults }: { useRouteDefaults: boolean }
             ListEmptyComponent={
               loading ? <LoadingSpinner fullScreen /> : loadFailed ? (
                 <View style={styles.emptyState}>
-                  <Text style={styles.emptyTitle}>{l("Couldn’t load products", "Alaabta lama soo gelin karo")}</Text>
+                  <Text style={styles.emptyTitle}>{l("Couldn’t load the ChinaSuuq catalogue", "Liiska ChinaSuuq lama soo gelin karo")}</Text>
                   <Text style={styles.emptySubtitle}>
                     {l("Check your connection and try again. Your saved items are safe.",
                       "Hubi internetka oo mar kale isku day. Alaabta aad kaydisay waa kuu jirtaa.")}
@@ -473,12 +478,24 @@ function SearchScreenContent({ useRouteDefaults }: { useRouteDefaults: boolean }
                 </View>
               ) : filteredProducts.length === 0 ? (
                 <View style={styles.emptyState}>
-                  <Image source={EMPTY_SEARCH_IMG} style={styles.emptyImg} contentFit="contain" transition={reduced ? 0 : 150} />
-                  <Text style={styles.emptyTitle}>{l("No catalogue matches", "Liiska lagama helin")}</Text>
-                  <Text style={styles.emptySubtitle}>
-                    {l("Try another keyword or change your filters.", "Isku day erey kale ama beddel shaandhada.")}
+                  {!offerOtherMatches && <Image source={EMPTY_SEARCH_IMG} style={styles.emptyImg} contentFit="contain" transition={reduced ? 0 : 150} />}
+                  <Text style={styles.emptyTitle}>
+                    {allSelected ? l("No matches in the ChinaSuuq catalogue", "Liiska ChinaSuuq waxba lagama helin")
+                      : l(`No catalogue matches with ${names[marketplaceFilter]} selected`,
+                        `Liiska ChinaSuuq waxba lagama helin marka la doorto ${names[marketplaceFilter]}`)}
                   </Text>
-                  {hasFilters && (
+                  <Text style={styles.emptySubtitle}>
+                    {offerOtherMatches
+                      ? catalogueMatches.length > 0
+                        ? l("The catalogue has matches from other markets.", "Liiska waxaa ku jira alaab u dhiganta oo ka timid suuqyo kale.")
+                        : l("ChinaSuuq has matching sourcing ideas.", "ChinaSuuq waxay haysaa fikrado ku habboon raadintaada.")
+                      : l("Try another keyword or change your filters.", "Isku day erey kale ama beddel shaandhada.")}
+                  </Text>
+                  {offerOtherMatches ? (
+                    <GlassPressable tone="peach" style={styles.retry} onPress={() => setMarketplaceFilter("auto")}>
+                      <Text style={styles.retryText}>{l("Show all catalogue matches", "Muuji dhammaan natiijooyinka")}</Text>
+                    </GlassPressable>
+                  ) : hasFilters && (
                     <GlassPressable tone="peach" style={styles.retry} onPress={clearFilters}>
                       <Text style={styles.retryText}>{l("Clear filters", "Nadiifi shaandhada")}</Text>
                     </GlassPressable>
@@ -613,5 +630,5 @@ const styles = StyleSheet.create({
     marginTop: SPACING.lg, flexDirection: "row", alignItems: "center", gap: SPACING.sm, minHeight: 46,
     paddingHorizontal: SPACING.lg, borderRadius: RADIUS.pill,
   },
-  retryText: { fontSize: 14, fontFamily: FONTS.bold, color: "#9D4100" },
+  retryText: { flexShrink: 1, textAlign: "center", fontSize: 14, fontFamily: FONTS.bold, color: "#9D4100" },
 });

@@ -8,7 +8,9 @@ import { useFocusEffect, useRouter } from "expo-router";
 import { LinearGradient } from "expo-linear-gradient";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { ArrowLeft, ArrowRight, Camera, FileText, Link2, Search, X } from "lucide-react-native";
-import { apiConfigured, searchMarkets, type Listing, type SearchResult } from "@/lib/marketApi";
+import Constants from "expo-constants";
+import { supabase, SUPABASE_URL, SUPABASE_ANON_KEY, withDeadline } from "@/lib/supabase";
+import { apiConfigured, searchMarkets, searchStaffMarket, type Listing, type SearchResult } from "@/lib/marketApi";
 import { COLORS, FONTS } from "@/lib/theme";
 import { useI18n } from "@/lib/i18n";
 import { useAuthStore } from "@/store/auth";
@@ -34,13 +36,15 @@ export const looksLikeLink = (s: string) =>
 
 export function SearchStudio(props: Props) {
   const user = useAuthStore((state) => state.user);
-  // Drop any unsaved editor state if the account changes while search is open.
-  return <Studio key={user?.id ?? "guest"} {...props} account={user?.id} destination={user?.city} />;
+  const staff = useAuthStore((state) => state.isStaff);
+  // Clear results, drafts and in-flight work when the account or access changes.
+  const preview = !apiConfigured && !!user?.id && staff;
+  return <Studio key={(user?.id ?? "guest") + ":" + preview} {...props} preview={preview} account={user?.id} destination={user?.city} />;
 }
 
 function Studio({
-  initialMode, activeMarket: market, setMarket, query, setQuery, onExample, focusOnOpen, children, account, destination,
-}: Props & { account?: string; destination?: string }) {
+  initialMode, activeMarket: market, setMarket, query, setQuery, onExample, focusOnOpen, children, account, destination, preview,
+}: Props & { account?: string; destination?: string; preview: boolean }) {
   const router = useRouter();
   const { locale } = useI18n();
   const l = (en: string, so: string) => locale === "so" ? so : en;
@@ -61,6 +65,9 @@ function Studio({
   const key = "chinasuuq.quote.v1." + (account || "guest");
   const text = query.trim();
   const isLink = looksLikeLink(text);
+  const staffMarket = preview && market !== "auto" && market !== "yiwugo" ? market : null;
+  const canSearch = apiConfigured || (preview && (isLink || !!staffMarket));
+  const showLogin = !apiConfigured && !account && Constants.executionEnvironment === "storeClient";
 
   // Focus once on an intentional text search. Returning from an item, draft,
   // or the photo picker must not reopen the keyboard over the catalogue.
@@ -131,7 +138,7 @@ function Studio({
   // branch only from the review screen's explicit sharing action.
   async function run(photo?: string) {
     Keyboard.dismiss();
-    if (!apiConfigured || request.current) return;
+    if (request.current || !canSearch || (photo && !apiConfigured)) return;
     if (!photo && (!text || text.length > (isLink ? 2048 : 160))) {
       setMessage(isLink ? l("Paste a direct product link.", "Geli linkiga badeecadda oo dhan.")
         : l("Use a name up to 160 characters.", "Geli magac aan ka badnayn 160 xaraf."));
@@ -142,10 +149,20 @@ function Studio({
     setBusy(true);
     setMessage("");
     try {
-      const data = await searchMarkets(
-        photo ? { photo, market, consent: true } : { text, market: isLink ? "auto" : market },
-        controller.signal
-      );
+      let data: SearchResult;
+      if (preview) {
+        const { data: { session } } = await withDeadline(supabase.auth.getSession());
+        if (request.current !== controller) return;
+        if (!session || session.user.id !== account) throw new Error("staff_session");
+        data = await searchStaffMarket({ text, market, kind: isLink ? "link" : "text" }, {
+          url: SUPABASE_URL, anonKey: SUPABASE_ANON_KEY, accessToken: session.access_token,
+        }, controller.signal);
+      } else {
+        data = await searchMarkets(
+          photo ? { photo, market, consent: true } : { text, market: isLink ? "auto" : market },
+          controller.signal
+        );
+      }
       if (request.current !== controller) return;
       if (data.sources.some(source => source.state === "manual-review")) {
         setMessage(l("This product needs a manual check. Add the link to a quote request.", "Alaabtan waa in la hubiyaa. Ku dar linkiga codsiga qiimaha."));
@@ -156,6 +173,11 @@ function Studio({
       if (request.current !== controller) return;
       const status = error instanceof Error ? error.message : "";
       setMessage(status === "wait" ? l("Search limit reached. Try again later.", "Xadkii raadinta waa la gaaray. Mar kale isku day.")
+        : status === "busy" ? l("Wait 8 seconds between searches.", "Sug 8 ilbiriqsi inta u dhexeysa raadinta.")
+        : status === "staff_session" ? l("Sign in to ChinaSuuq again.", "Mar kale gal ChinaSuuq.")
+        : status === "permission_denied" ? l("This preview requires Manage Roles permission.", "Tijaabadani waxay u baahan tahay oggolaanshaha Manage Roles.")
+        : status === "unverified_result" ? l("We couldn’t verify these products. Try a more specific name.", "Ma xaqiijin karno alaabtan. Geli magac gaar ah.")
+        : status === "invalid_keyword" ? l("Use letters and numbers, up to 90 characters.", "Adeegso xarfo iyo tirooyin aan ka badnayn 90.")
         : status === "invalid_search" && isLink ? l("Use a direct item link with a product ID.", "Geli link ay ku jirto lambarka alaabta.")
         : l("Couldn’t complete the search. Try again.", "Raadintu way fashilantay. Mar kale isku day."));
     } finally {
@@ -191,8 +213,15 @@ function Studio({
   );
   const submit = () => {
     Keyboard.dismiss();
-    if (apiConfigured && text) void run();
+    if (canSearch && text) void run();
   };
+  const login = showLogin ? (
+    <GlassPressable accessibilityRole="button" tone="peach" style={styles.submit}
+      onPress={() => { Keyboard.dismiss(); router.push({ pathname: "/(auth)/login", params: { resume: "1" } }); }}>
+      <Text style={styles.textActionLabel}>{l("Staff sign in · Live market search", "Gelitaanka shaqaalaha · Ka raadi suuqyada")}</Text>
+      <ArrowRight size={17} color={COLORS.primaryDark} />
+    </GlassPressable>
+  ) : null;
   const field = (
     <View style={styles.header}>
       {backButton}
@@ -222,7 +251,7 @@ function Studio({
             <X size={18} color={COLORS.gray600} />
           </TouchableOpacity>
         )}
-        {apiConfigured && !!text && !isLink ? (
+        {canSearch && !!text && !isLink ? (
           <GlassPressable accessibilityRole="button" accessibilityLabel={l("Search markets", "Ka raadi suuqyada")}
             style={styles.icon} tone="primary" onPress={submit}>
             <ArrowRight size={21} color={COLORS.black} />
@@ -242,12 +271,22 @@ function Studio({
     <View style={styles.controls}>
       <MarketChoice value={market} onChange={(id) => { setMessage(""); setMarket(id); }} />
       {warning}
+      {login}
+      {staffMarket && !!text && (
+        <GlassPressable accessibilityRole="button" tone="primary" style={styles.submit} onPress={submit}>
+          <Search size={18} color={COLORS.black} />
+          <Text style={styles.submitLabel}>{l("Search " + names[staffMarket], "Ka raadi " + names[staffMarket])}</Text>
+        </GlassPressable>
+      )}
       {(!apiConfigured || !!text || !!saved) && (
         <View style={styles.actions}>
           <Text style={styles.offline}>
-            {!apiConfigured
-              ? l("Catalogue only · Markets offline", "Liiska oo keliya · Suuqyadu way xiran yihiin")
-              : !!text ? l("Submit to search markets", "Riix fallaarta si aad suuqyada uga raadiso") : ""}
+            {apiConfigured ? (text ? l("Submit to search markets", "Riix fallaarta si aad suuqyada uga raadiso") : "")
+              : market === "yiwugo" ? l("YiwuGo search isn’t available yet.", "Raadinta YiwuGo weli lama heli karo.")
+              : !preview ? l("Browsing the ChinaSuuq catalogue", "Waxaad eegaysaa liiska ChinaSuuq")
+              : !staffMarket ? l("For live search, choose 1688, Alibaba.com or ChinaGoods.", "Si aad toos u raadiso, dooro 1688, Alibaba.com ama ChinaGoods.")
+              : text ? l("Staff preview · Uses free credits", "Tijaabada shaqaalaha · Dhibcaha bilaashka ah")
+              : l("Enter a product name to search " + names[staffMarket], "Geli magaca alaabta si aad uga raadiso " + names[staffMarket])}
           </Text>
           {(!!text || !!message) && draftAction}
           {savedButton}
@@ -318,9 +357,11 @@ function Studio({
             <Text style={styles.title}>{l("Product link", "Linkiga alaabta")}</Text>
             <Text style={styles.note}>{apiConfigured
               ? l("Use a direct item link from 1688, Alibaba.com, YiwuGo or ChinaGoods.", "Geli linkiga alaabta ee 1688, Alibaba.com, YiwuGo ama ChinaGoods.")
-              : l("Market search is offline. Save this link in a quote request on this device.", "Raadinta suuqyadu way xiran tahay. Linkigan ku kaydi codsiga qiimaha qalabkan.")}</Text>
+              : preview ? l("Use a direct 1688 or Alibaba.com product link.", "Geli linkiga alaabta ee 1688 ama Alibaba.com.")
+              : l("Save this link in a quote request on this device.", "Linkigan ku kaydi codsiga qiimaha qalabkan.")}</Text>
             {warning}
-            {apiConfigured && (
+            {login}
+            {canSearch && (
               <GlassPressable accessibilityRole="button" tone="primary" style={styles.submit} onPress={submit}>
                 <Text style={styles.submitLabel}>{l("Check product link", "Hubi linkiga")}</Text>
                 <ArrowRight size={19} color={COLORS.black} />
