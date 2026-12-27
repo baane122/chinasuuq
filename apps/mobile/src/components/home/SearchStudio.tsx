@@ -146,7 +146,12 @@ function Studio({
         photo ? { photo, market, consent: true } : { text, market: isLink ? "auto" : market },
         controller.signal
       );
-      if (request.current === controller) setResult(data);
+      if (request.current !== controller) return;
+      if (data.sources.some(source => source.state === "manual-review")) {
+        setMessage(l("This product needs a manual check. Add the link to a quote request.", "Alaabtan waa in la hubiyaa. Ku dar linkiga codsiga qiimaha."));
+        return;
+      }
+      setResult(data);
     } catch (error) {
       if (request.current !== controller) return;
       const status = error instanceof Error ? error.message : "";

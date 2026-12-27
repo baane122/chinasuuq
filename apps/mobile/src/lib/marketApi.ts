@@ -68,6 +68,36 @@ function parseResult(data: SearchResult, input: Input): SearchResult {
 export function createMarketClient(value?: string, request: typeof fetch = fetch) {
   const origin = originOf(value);
   let token = "";
+  // Check routes without sending the selected photo, its URI or any search terms.
+  async function photoMarkets(): Promise<MarketId[]> {
+    if (!origin) return [];
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 10000);
+    try {
+      const options = { credentials: "omit", redirect: "error", signal: controller.signal } as const;
+      const client = { "X-ChinaSuuq-Client": "mobile-v1" };
+      for (let attempt = 0; attempt < 2; attempt++) {
+        if (!token) {
+          const res = await request(origin + "/api/mobile/session", {
+            ...options, method: "POST", headers: { ...client, "Content-Type": "application/json" }, body: "{}",
+          });
+          if (!res.ok) return [];
+          const session = await res.json();
+          if (typeof session?.token !== "string" || !/^[a-f0-9]{48}$/.test(session.token)) return [];
+          token = session.token;
+        }
+        const available = await request(origin + "/api/mobile/photo-markets", {
+          ...options, method: "GET", headers: { ...client, Authorization: "Bearer " + token },
+        });
+        if (available.status === 403) { token = ""; continue; }
+        if (!available.ok) return [];
+        const data = await available.json();
+        return Array.isArray(data?.markets) ? MARKET_IDS.filter(id => data.markets.includes(id)) : [];
+      }
+      return [];
+    } catch { return []; }
+    finally { clearTimeout(timeout); }
+  }
   async function search(input: Input, signal?: AbortSignal): Promise<SearchResult> {
     if (!origin) throw new Error("not_configured");
     if (input.photo !== undefined && (input.consent !== true || input.photo.length > 1398127 ||
@@ -92,7 +122,7 @@ export function createMarketClient(value?: string, request: typeof fetch = fetch
           token = guest.token;
         }
         const reply = await post("/api/marketplace/search", input, token);
-        if (reply.status === 403) { token = ""; continue; }
+        if (reply.status === 403) { token = ""; if (input.photo) throw new Error("expired"); continue; }
         if (!reply.ok) throw new Error(reply.status === 400 ? "invalid_search" : reply.status === 429 ? "wait" : "offline");
         return parseResult(await reply.json(), input);
       }
@@ -102,8 +132,10 @@ export function createMarketClient(value?: string, request: typeof fetch = fetch
       signal?.removeEventListener("abort", cancel);
     }
   }
-  return { configured: Boolean(origin), search };
+  return { configured: Boolean(origin), photoMarkets, search };
 }
 const api = createMarketClient(process.env.EXPO_PUBLIC_MARKETPLACE_ORIGIN);
 export const apiConfigured = api.configured;
 export const searchMarkets = api.search;
+export const availablePhotoMarkets = api.photoMarkets;
+

@@ -80,6 +80,13 @@ export async function startMarketplaceServer({db,settings=config(),port=0,search
       const now=Date.now();
       const guest=guests.get(token);
       const valid=guest?.until>now && !!guest.native===native;
+      if(req.url==='/api/mobile/photo-markets'&&req.method==='GET'){
+        if(!native||!valid)return json(403,{error:'reload_search'});
+        if(guest.start+60000<=now){guest.start=now;guest.count=0}
+        if(++guest.count>12)return json(429,{error:'wait'});
+        guest.photos=await service.photoMarketsReady();
+        return json(200,{markets:guest.photos});
+      }
       if(req.url==='/api/mobile/session' && req.method==='POST') {
         if(!native || req.headers.authorization) return json(403,{error:'forbidden'});
         if(issuedAt+60000<=now){issued=0;issuedAt=now}
@@ -126,7 +133,12 @@ export async function startMarketplaceServer({db,settings=config(),port=0,search
       active++;guest.active++;
       try {
         const input=await body(req);
-        if(!res.destroyed) return json(200,await service.search(input,token));
+        if (settings.apifyOnly && input?.photo !== undefined) {
+          if(!native || !guest.photos?.length ||
+             (input.market!=='auto' && !guest.photos.includes(input.market)))
+            return json(403,{error:'check_photo_markets'});
+        }
+        if(!res.destroyed) return json(200,await service.search(input,token,guest.photos));
       } finally { active--;guest.active--; }
     } catch(err) {
       if(err instanceof BadSearch) return json(400,{error:'invalid_search'});
@@ -157,3 +169,4 @@ if(import.meta.main) {
     db.close();
   });
 }
+

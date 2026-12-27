@@ -7,7 +7,7 @@ import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import { ArrowUpRight, Camera, Images, LockKeyhole, MapPin, ScanLine } from "lucide-react-native";
 import { COLORS, FONTS } from "@/lib/theme";
 import { useI18n } from "@/lib/i18n";
-import { apiConfigured } from "@/lib/marketApi";
+import { apiConfigured, availablePhotoMarkets, MARKET_NAMES, type MarketId } from "@/lib/marketApi";
 import { usePrefersReduceMotion } from "@/lib/useReduceMotion";
 import { GlassFace, GlassPressable } from "@/components/ui/Glass";
 import { MarketChoice, type Selection } from "./SearchMarkets";
@@ -79,6 +79,15 @@ export function SearchCamera({ city, market, setMarket, onSearch, onKeyword, onD
   const [review, setReview] = useState<{ jpeg?: string; example?: Example } | null>(null);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  const [live, setLive] = useState<MarketId[] | null>(null);
+  const [retry, setRetry] = useState(0);
+  useEffect(() => {
+    let active = true;
+    if (apiConfigured && review?.jpeg) {
+      void availablePhotoMarkets().then(markets => { if (active) setLive(markets); });
+    }
+    return () => { active = false; };
+  }, [review, retry]);
   const pending = useRef(0);
   const picking = useRef(false);
   useEffect(() => () => { pending.current++; }, []);
@@ -132,20 +141,29 @@ export function SearchCamera({ city, market, setMarket, onSearch, onKeyword, onD
   if (review) {
     const data = review.jpeg;
     const example = review.example;
+    const allowed = live && (market === "auto" || live.includes(market));
+    const recipients = market === "auto" ? live?.map(id => MARKET_NAMES[id]).join(", ") : MARKET_NAMES[market];
     return (
       <View style={styles.review}>
         <Image source={data ? { uri: data } : example?.image} style={styles.preview} contentFit="contain" cachePolicy="none" />
         <Text style={styles.reviewTitle}>
           {example ? l("Example", "Tusaale") + " · " + l(...example.name) : l("Review your photo", "Hubi sawirkaaga")}
         </Text>
-        {apiConfigured && data ? (
+        {apiConfigured && data && live === null ? (
+          <View style={styles.note}>
+            <ActivityIndicator />
+            <Text style={styles.info}>{l("Checking markets. Your photo is still on this device.", "Suuqyada ayaa la hubinayaa. Sawirkaagu weli qalabkan ayuu ku jiraa.")}</Text>
+          </View>
+        ) : apiConfigured && data && live && live.length > 0 ? (
           <>
-            <MarketChoice value={market} onChange={setMarket} />
+            <MarketChoice value={market} onChange={setMarket} available={live} />
             <Text style={styles.info}>
-              {l("Searching shares this photo with the selected markets’ search providers. Keep faces and personal details out of the frame.",
-                 "Raadintu sawirkan ayay la wadaagaysaa adeegyada suuqyada aad dooratay. Ka saar wejiyada iyo xogta gaarka ah.")}
+              {allowed ? l(
+                "Share a temporary photo link with Apify and search providers for " + recipients + ". They may retain copies. Avoid faces and private details.",
+                "Apify iyo adeegyada raadinta ee " + recipients + " waxay heli doonaan xiriir sawir oo ku meel gaar ah. Nuqul ayay kaydin karaan. Ka saar wejiyada iyo xogta gaarka ah."
+              ) : l("This market is unavailable. Select another market above.", "Suuqan hadda lama heli karo. Dooro suuq kale.")}
             </Text>
-            <GlassPressable tone="primary" style={styles.action} onPress={() => onSearch(data)}>
+            <GlassPressable tone="primary" style={styles.action} disabled={!allowed} onPress={() => { if (allowed) onSearch(data); }}>
               <ScanLine size={19} color={COLORS.black} />
               <Text style={styles.dark}>{l("Share photo & search", "La wadaag oo raadi")}</Text>
             </GlassPressable>
@@ -157,6 +175,9 @@ export function SearchCamera({ city, market, setMarket, onSearch, onKeyword, onD
                 ? l("Demo only. Look for this example by name in the ChinaSuuq catalogue.", "Tijaabo keliya. Magaca tusaalahan ka raadi liiska ChinaSuuq.")
                 : l("Photo search is offline. Your photo stays on this device.", "Sawir ku raadintu way xiran tahay. Sawirku qalabkan ayuu ku ekaanayaa.")}
             </Text>
+            {apiConfigured && !!data && <GlassPressable style={styles.action} onPress={() => { setLive(null); setRetry(v => v + 1); }}>
+              <Text style={styles.dark}>{l("Check markets again", "Mar kale hubi suuqyada")}</Text>
+            </GlassPressable>}
             <GlassPressable tone="primary" style={styles.action} onPress={() => onKeyword(example?.name[0] ?? "")}>
               <Text style={styles.dark}>{l("Search the catalogue", "Ka raadi liiska")}</Text>
             </GlassPressable>
@@ -165,7 +186,7 @@ export function SearchCamera({ city, market, setMarket, onSearch, onKeyword, onD
             </GlassPressable>
           </>
         )}
-        <GlassPressable tone="peach" onPress={() => setReview(null)} style={styles.change}>
+        <GlassPressable tone="peach" onPress={() => { setLive(null); setReview(null); }} style={styles.change}>
           <Images size={18} color={COLORS.primaryDark} />
           <Text style={styles.dark}>{l("Change photo", "Beddel sawirka")}</Text>
         </GlassPressable>
