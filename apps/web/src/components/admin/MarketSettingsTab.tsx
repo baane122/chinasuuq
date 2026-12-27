@@ -10,7 +10,7 @@ import { PageHeader } from "@/components/admin/ui";
 import { MarketIcon, unifiedMarkets } from "@/components/admin/UnifiedMarkets";
 import { useAdminPermissions } from "@/lib/admin/permissions";
 import { androidDownload } from "@/lib/androidDownload";
-import { supabase } from "@/lib/supabase";
+import { edgeFetch } from "@/lib/supabase";
 import { useLoaderEffect } from "@/lib/useLoaderEffect";
 import styles from "./MarketSettingsTab.module.css";
 
@@ -19,18 +19,22 @@ type Provider = (typeof providers)[number];
 const providerName = { apish: "API.SH", apify: "Apify" };
 const methods = [
   { id: "text", name: "Keyword", Icon: Search },
-  { id: "photo", name: "Photo", Icon: Camera },
+  { id: "photo", name: "Sample photo", Icon: Camera },
   { id: "link", name: "Product link", Icon: Link2 },
 ] as const;
 const states = {
-  configured: "Configured",
+  configured: "Staff pilot",
   "source-off": "Not connected",
-  "allowance-stop": "No allowance",
+  "allowance-stop": "Paused",
   "photo-off": "Photos off",
 };
 const status = z.enum(["configured", "source-off", "allowance-stop", "photo-off"]);
 const units = z.number().int().nonnegative().safe();
 const usageSchema = z.object({
+  accounts: z.object({
+    apish: z.object({ free: units.nullable() }),
+    apify: z.object({ allowed: z.boolean(), used: z.number().nullable(), max: z.number().nullable() }),
+  }),
   budgets: z.array(z.object({
     provider: z.enum(providers), granted: units, reserved: units, remaining: units,
     expiresAt: units.max(8640000000000000),
@@ -39,19 +43,18 @@ const usageSchema = z.object({
     market: z.enum(["1688", "alibaba", "yiwugo", "chinagoods"]),
     text: status, photo: status, link: status,
   })).max(unifiedMarkets.length).refine(rows => new Set(rows.map(row => row.market)).size === rows.length),
-  sifalo: z.object({ sandbox: z.boolean(), walletSandbox: z.boolean() }),
+  sifalo: z.object({ sandbox: z.boolean(), walletSandbox: z.boolean() }).optional(),
 });
 type Usage = z.infer<typeof usageSchema>;
 type Market = (typeof unifiedMarkets)[number]["id"];
 type Method = (typeof methods)[number]["id"];
 
-// Mirror the service's default five-result reservation plan. A link targets one product.
-// Integer millionths of USD keep small Apify reservations exact.
+// Maximum reservations in millionths of USD per staff search.
 const apifyCeilings: Record<Market, Partial<Record<Method, number>>> = {
-  "1688": { photo: 200 * 5 },
-  alibaba: {},
-  yiwugo: { text: 800 * 5, photo: 10_050, link: 800 },
-  chinagoods: { text: 50 + 880 * 5, photo: 20_050, link: 50 + 880 },
+  "1688": { text: 4000, photo: 2000, link: 10000 },
+  alibaba: { text: 14000, photo: 12000, link: 14000 },
+  yiwugo: {},
+  chinagoods: { text: 4000, photo: 22000 },
 };
 
 function amount(provider: Provider, value: number) {
@@ -61,9 +64,111 @@ function amount(provider: Provider, value: number) {
   });
 }
 
+const resultsSchema = z.object({
+  ok: z.literal(true),
+  items: z.array(z.object({
+    id: z.string(), title: z.string(),
+    url: z.string().regex(/^https:\/\/(?:[a-z0-9-]+\.)*(?:1688|alibaba|chinagoods)\.com\//i),
+    currency: z.enum(["USD", "CNY"]), indicativeFrom: z.number().positive().nullable(),
+  })).max(5),
+  elapsed: units,
+});
+const errors: Record<string, string> = {
+  busy: "Wait eight seconds between searches.",
+  invalid_link: "Use the full product link from the selected marketplace.",
+  invalid_keyword: "Enter a short product name without a URL.",
+  provider_limit: "The provider reached its limit. Please try later.",
+  "allowance-stop": "The free allowance is unavailable. Searches are paused.",
+  stopped: "The pilot has stopped.",
+  unverified_result: "We couldn’t verify the product details. Try another search.",
+};
+function PilotSearch({ usage, pending, refresh }: { usage: Usage; pending: boolean; refresh: () => void }) {
+  const [market, setMarket] = useState<Market>("1688");
+  const [kind, setKind] = useState<Method>("text");
+  const [query, setQuery] = useState("school bag");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const [items, setItems] = useState<z.infer<typeof resultsSchema>["items"]>([]);
+  const enabled = usage.availability.find(row => row.market === market)?.[kind] === "configured";
+  const cap = apifyCeilings[market][kind];
+  const clear = () => { setMessage(""); setItems([]); };
+  async function search() {
+    if (busy || pending || !enabled || (kind !== "photo" && !query.trim())) return;
+    clear();
+    setBusy(true);
+    try {
+      const raw = await edgeFetch("marketplace-pilot", {
+        method: "POST", timeoutMs: 112000,
+        body: { action: "search", market, kind, query: kind === "photo" ? "" : query.trim() },
+      });
+      const data = resultsSchema.safeParse(raw);
+      if (!data.success) {
+        setMessage(errors[String(raw?.error)] || "Search unavailable. Check the provider status and try later.");
+        return;
+      }
+      setItems(data.data.items);
+      setMessage(data.data.items.length
+        ? data.data.items.length + " found in " + (data.data.elapsed / 1000).toFixed(1) + "s. Confirm prices with the supplier."
+        : "No matching products found.");
+    } catch {
+      setMessage("Search interrupted. Check the allowance before retrying.");
+    } finally {
+      setBusy(false);
+      refresh();
+    }
+  }
+  const field = "admin-input w-full min-w-0 rounded-xl border p-3";
+  return (
+    <section className="admin-card grid gap-4 p-5" aria-labelledby="pilot-search">
+      <div className={styles.row}>
+        <h2 id="pilot-search">Live search · Staff only</h2>
+        <strong>{amount("apify", usage.budgets[0]?.remaining ?? 0)} pilot allowance left</strong>
+      </div>
+      <p>Apify receives your search. Use public product details only. Customers still see the local catalogue.</p>
+      <form onSubmit={event => { event.preventDefault(); void search(); }}
+        className="grid min-w-0 items-end gap-3 md:grid-cols-[1fr_1fr_2fr_auto]">
+        <label className="grid min-w-0 gap-1">Marketplace
+          <select className={field} value={market} disabled={busy} onChange={event => {
+            const id = event.target.value as Market;
+            setMarket(id);
+            if (kind === "link") { setKind("text"); setQuery(""); }
+            clear();
+          }}>
+            {unifiedMarkets.map(({ id, name }) => <option key={id} disabled={id === "yiwugo"} value={id}>{name}</option>)}
+          </select>
+        </label>
+        <label className="grid min-w-0 gap-1">Search by
+          <select className={field} value={kind} disabled={busy} onChange={event => {
+            setKind(event.target.value as Method); setQuery(""); clear();
+          }}>
+            {methods.map(({id, name}) => <option key={id} value={id} disabled={!apifyCeilings[market][id]}>{name}</option>)}
+          </select>
+        </label>
+        {kind === "photo" ? <p className="py-3">Public sample · Yoga pad</p> :
+          <label className="grid min-w-0 gap-1">{kind === "link" ? "Full product link" : "Product name"}
+            <input required value={query} disabled={busy} className={field} autoComplete="off"
+              maxLength={kind === "text" ? 90 : 2048} placeholder={kind === "text" ? "school bag" : "https://…"}
+              onChange={e => { setQuery(e.target.value); clear(); }} />
+          </label>}
+        <button type="submit" disabled={!enabled || busy || pending || (kind !== "photo" && !query.trim())}
+          className="admin-btn-primary disabled:opacity-60"><Search size={16} aria-hidden />{busy ? "Searching…" : "Search"}</button>
+      </form>
+      <p role="status">{busy ? "Waiting for the marketplace. This can take up to 90 seconds." :
+        message || (!enabled ? "Search paused. Check the provider allowance below." :
+        "Reserves up to " + amount("apify", cap ?? 0) + " in free credits per search, including unsuccessful requests.")}</p>
+      {items.length > 0 && <ul className="grid min-w-0 gap-3">
+        {items.map(item => <li key={item.id} className="grid min-w-0 gap-1 border-t pt-3">
+          <a className="break-words font-semibold underline" href={item.url} target="_blank" rel="noopener noreferrer">{item.title} ↗</a>
+          <span>{item.indicativeFrom ? "From " + item.currency + " " + item.indicativeFrom : "Request price"} · {item.id}</span>
+        </li>)}
+      </ul>}
+    </section>
+  );
+}
+
 function SearchMatrix({ usage, pending }: { usage: Usage | null; pending: boolean }) {
   const [estimate, setEstimate] = useState(false);
-  const [requests, setRequests] = useState(100);
+  const [requests, setRequests] = useState(1);
   return (
     <section aria-labelledby="search-methods" className={"admin-card " + styles.matrix}>
       <header className={styles.row}>
@@ -85,7 +190,7 @@ function SearchMatrix({ usage, pending }: { usage: Usage | null; pending: boolea
       ) : (
         <div className={styles.simulated}>
           <CheckCircle2 size={16} aria-hidden />
-          <span>All 12 methods passed simulated tests. Live products still need verification.</span>
+          <span>YiwuGo awaits written permission. ChinaGoods link lookup is off pending verification.</span>
         </div>
       )}
       <div role="table" aria-label={estimate ? "Estimated reservations" : "Marketplace availability"}>
@@ -102,17 +207,17 @@ function SearchMatrix({ usage, pending }: { usage: Usage | null; pending: boolea
               <h3 role="rowheader"><MarketIcon market={id} size={32} />{name}</h3>
               {methods.map(({ id: method, name: label }) => {
                 const ceiling = apifyCeilings[id][method];
-                const provider = ceiling === undefined ? "apish" : "apify";
+
                 const value = row?.[method];
                 return (
                   <div key={method} role="cell">
                     <span className={styles.mobileLabel}>{label}</span>
-                    {estimate ? <strong>{amount(provider, requests * (ceiling ?? 1))}</strong> : (
+                    {estimate ? <strong>{ceiling ? amount("apify", requests * ceiling) : "—"}</strong> : (
                       <span className={styles.status} data-state={value}>
                         {value ? states[value] : pending ? "Checking…" : "Unverified"}
                       </span>
                     )}
-                    <small>{providerName[provider]}</small>
+                    <small>{ceiling ? "Apify" : "Off"}</small>
                   </div>
                 );
               })}
@@ -122,8 +227,8 @@ function SearchMatrix({ usage, pending }: { usage: Usage | null; pending: boolea
       </div>
       <p className={styles.caption}>
         {estimate
-          ? "Estimated maximum reservation for each method at the default five-result limit. Product links target one item. This calculator runs locally."
-          : "Configured means the server has credentials, permissions enabled and allowance. Refresh checks the server without searching for products or spending credits."}
+          ? "Maximum reservations for three keyword results, five sample photo results or one linked product per request. Estimates run locally."
+          : "Staff pilot means a method is available for private tests. Refresh checks balances without running a search."}
       </p>
     </section>
   );
@@ -135,7 +240,7 @@ function SetupChecklist() {
       <h2 id="setup-title"><ShieldCheck size={19} aria-hidden /> Setup checklist</h2>
       <p>Before customers can search live products</p>
       {[
-        ["Connect provider accounts", "Create or verify API.SH and Apify accounts. Keep credentials on the server. Connect the admin usage endpoint to the private marketplace service."],
+        ["Check provider balances", "Apify powers the staff pilot. API.SH stays on standby. Check its free credits before routing any searches there."],
         ["Confirm marketplace rights", "Verify commercial search and listing permissions for each marketplace. Get written authorization from YiwuGo. Check image display rights separately."],
         ["Set spending limits", "Disable paid overages and automatic recharges. Confirm the free balance and set an expiry for each allowance before enabling a source."],
         ["Approve photo search", "Require customer consent and approve temporary photo hosting before enabling each marketplace’s photo search."],
@@ -175,36 +280,17 @@ function MarketControls({ access, recheck }: {
     if (access !== "admin" || active.current) return;
     const controller = new AbortController();
     active.current = controller;
-    const timeout = setTimeout(() => controller.abort(), 20000);
+
     let failure = provider
       ? "Couldn’t confirm the stop. Refresh to check the provider before trying again."
       : "Couldn’t load marketplace settings. Refresh to try again.";
     try {
-      const { data: { session }, error } = await supabase.auth.getSession();
-      if (error || !session?.access_token) {
-        failure = "Sign in again to view marketplace settings.";
-        throw new Error();
-      }
-      if (active.current !== controller) return;
-      const response = await fetch("/api/admin/marketplace-usage", {
-        method: "POST", mode: "same-origin", cache: "no-store", redirect: "error",
-        signal: controller.signal,
-        headers: { Authorization: "Bearer " + session.access_token, "Content-Type": "application/json" },
-        body: JSON.stringify(provider ? { action: "stop", provider } : { action: "read" }),
+      const raw = await edgeFetch("marketplace-pilot", {
+        method: "POST", timeoutMs: 25000,
+        body: provider ? { action: "stop", provider } : { action: "read" },
       });
-      if (!response.ok) {
-        if (!provider && [404, 405].includes(response.status)) failure = "The admin usage endpoint is missing. Connect it to the marketplace service.";
-        if (!provider && response.status === 503) {
-          const reason = await response.json().catch(() => null);
-          failure = reason?.error === "setup_required"
-            ? "Marketplace usage is not configured on the server. Check the private service connection."
-            : "The marketplace service is unavailable. Live status and balances can’t be checked.";
-        }
-        if (response.status === 401) failure = "Sign in again to view marketplace settings.";
-        if (response.status === 403) failure = "You don’t have permission to manage marketplaces.";
-        throw new Error();
-      }
-      const data = usageSchema.parse(await response.json());
+      if (raw?.error === "permission_denied") failure = "Sign in with marketplace management access.";
+      const data = usageSchema.parse(raw);
       if (active.current !== controller) return;
       if (provider && data.budgets.find(b => b.provider === provider)?.remaining !== 0) throw new Error();
       setUsage(data);
@@ -216,7 +302,6 @@ function MarketControls({ access, recheck }: {
       setCheckedAt(null);
       setNotice({ error: true, text: failure });
     } finally {
-      clearTimeout(timeout);
       if (active.current === controller) {
         active.current = null;
         setPending(null);
@@ -269,6 +354,7 @@ function MarketControls({ access, recheck }: {
           <button type="button" className="underline" onClick={recheck}>Check again</button>
         </div>
       )}
+      {usage && access === "admin" && <PilotSearch usage={usage} pending={!!pending} refresh={() => submit()} />}
       <div className={styles.panels}>
         <SearchMatrix usage={usage} pending={access === "checking" || !!pending} />
         <SetupChecklist />
@@ -294,13 +380,13 @@ function MarketControls({ access, recheck }: {
               <article key={provider} aria-label={name} className={"admin-card " + styles.account}>
                 <div className={styles.row}>
                   <h3><Icon size={20} aria-hidden />{name}</h3>
-                  <span>Cap · {provider === "apish" ? "1,000 credits" : "$5.00 USD"}</span>
+                  <span>{provider === "apish" ? "Standby" : usage?.accounts.apify.allowed && budget?.remaining ? "Free pilot" : "Inactive"}</span>
                 </div>
-                <p>{provider === "apish" ? "Alibaba.com and 1688 keyword and link searches" : "1688 photo search, YiwuGo and ChinaGoods"}</p>
+                <p>{provider === "apish" ? "No searches routed to this account." : usage?.accounts.apify.used != null && usage.accounts.apify.max != null ? "$" + usage.accounts.apify.used.toFixed(4) + " used across the account out of $" + usage.accounts.apify.max.toFixed(2) : "Account usage unavailable."}</p>
                 {!budget ? (
                   <div className={styles.noBudget}>
                     <CircleDashed size={16} aria-hidden />
-                    {usage ? "No allowance configured." : access === "restricted" || access === "failed"
+                    {usage ? (provider === "apish" && usage.accounts.apish.free != null ? amount("apish", usage.accounts.apish.free) + " free" : "Balance unavailable") : access === "restricted" || access === "failed"
                       ? "Balance restricted" : pending || access === "checking" ? "Checking allowance…" : "Balance unavailable"}
                   </div>
                 ) : (
@@ -344,7 +430,7 @@ function MarketControls({ access, recheck }: {
         </div>
       </section>
 
-      {usage && (
+      {usage?.sifalo && (
         <section className={"admin-card " + styles.sandbox} aria-label="Sifalo sandbox">
           <h2>Sifalo sandbox</h2>
           {([["Sifalo", usage.sifalo.sandbox], ["Wallet", usage.sifalo.walletSandbox]] as const).map(([label, ready]) => (
