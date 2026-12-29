@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { createReadStream } from "node:fs";
 import { test, expect } from "./export-fixture";
 import apk from "../../mobile/apk-manifest.json";
 import { stubTracking, stubOffline, trackingRow } from "./helpers";
@@ -115,5 +117,28 @@ test.describe("/track", () => {
     }
     await expect(page.locator("#download small")).toContainText(apk.appVersion);
     await expect(page.locator("#download small")).toContainText((apk.bytes / 1_000_000).toFixed(1) + " MB");
+  });
+
+  test("the Android button downloads the complete signed APK recorded in the release manifest", async ({ page }) => {
+    test.setTimeout(120_000);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/#download");
+    const link = page.locator("#download a[download]");
+    const path = "/app/chinasuuq.apk";
+    await expect(link).toHaveAttribute("href", path + "?build=" + apk.androidVersionCode);
+    // The isolated fixture intercepts pages but Chromium cancels intercepted
+    // downloads. CI and live tests use the real HTTP download stream.
+    const stream = process.env.E2E_OFFLINE === "1"
+      ? createReadStream("out" + path)
+      : await Promise.all([page.waitForEvent("download"), link.click()])
+          .then(([download]) => download.createReadStream());
+    const digest = createHash("sha256");
+    let bytes = 0;
+    for await (const chunk of stream) {
+      bytes += chunk.length;
+      digest.update(chunk);
+    }
+    expect(bytes).toBe(apk.bytes);
+    expect(digest.digest("hex")).toBe(apk.sha256);
   });
 });

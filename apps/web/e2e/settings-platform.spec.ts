@@ -1,4 +1,6 @@
 import type { Page } from "@playwright/test";
+import { stat } from "node:fs/promises";
+import apk from "../../mobile/apk-manifest.json";
 import { test, expect } from "./export-fixture";
 
 async function staff(page: Page, role: "staff"|"super_admin" = "super_admin", failedDb = false, manager = false) {
@@ -24,7 +26,11 @@ async function staff(page: Page, role: "staff"|"super_admin" = "super_admin", fa
   });
   await page.route("https://export.invalid/api/admin/marketplace-usage",route=>route.fulfill({status:503,json:{error:"setup_required"}}));
   await page.route("https://export.invalid/",route=>route.request().method()==="HEAD"?route.fulfill({status:200,headers:{"content-type":"text/html"}}):route.fallback());
-  await page.route("https://export.invalid/app/chinasuuq.apk?*",route=>route.request().method()==="HEAD"?route.fulfill({status:200,headers:{"content-length":"62564541"}}):route.fallback());
+  await page.route("https://export.invalid/app/chinasuuq.apk?*", async route => {
+    if (route.request().method() !== "HEAD") return route.fallback();
+    const { size } = await stat("out/app/chinasuuq.apk");
+    return route.fulfill({ status: 200, headers: { "content-length": String(size) } });
+  });
   return methods;
 }
 
@@ -43,6 +49,9 @@ test("platform controls reach real existing editors and health separates failure
   await page.getByRole("button",{name:"System Health",exact:true}).click();
   await page.getByRole("button",{name:"Run health check"}).click();
   const health=page.getByRole("region",{name:"Platform health"});
+  // Health results appear together after the slowest check (10 second timeout).
+  await expect(health.getByText("Download · build " + apk.androidVersionCode, { exact: true })).toBeVisible({ timeout: 15_000 });
+  await expect(health.getByText("Download is available · " + (apk.bytes / 1_000_000).toFixed(1) + " MB")).toBeVisible();
   await expect(health.getByText("Database read failed.")).toBeVisible();
   await expect(health.getByText("Publication store could not be read.")).toBeVisible();
   await expect(health.getByText("Built-in defaults · no custom publication yet.").first()).toBeVisible();
@@ -96,7 +105,7 @@ test("marketplace key editor saves protected key without activating a provider",
   const key=editor.getByLabel("API.SH API key",{exact:true});
   await expect(key).toHaveAttribute("type","password");
   await key.fill("synthetic-only-key");
-  await editor.getByRole("button",{name:"Save protected key"}).first().click();
+  await editor.getByRole("button",{name:"Save API.SH key",exact:true}).click();
   await expect(editor.getByText("Key stored",{exact:true})).toBeVisible();
   await expect(key).toHaveValue("");
   await expect(editor.getByText(/activation and budget limits remain unchanged/)).toBeVisible();
