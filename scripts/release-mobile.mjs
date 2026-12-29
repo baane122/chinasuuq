@@ -43,8 +43,13 @@ const tool = name => join(tools, latest, name);
 function verifyFile(file, expectedVersion = version) {
   assert(statSync(file).size < 100 * 1024 * 1024, "APK exceeds the GitHub file limit");
   run("unzip", ["-tq", file]);
-  const signer = run(tool("apksigner"), ["verify", "--print-certs", file]);
-  assert.equal(signer.match(/Signer #1 certificate SHA-256 digest: (\w+)/)?.[1], certificate,
+  const signer = run(tool("apksigner"), ["verify", "--verbose", "--print-certs", file]);
+  assert.match(signer, /^Number of signers: 1$/m, "Expected one Android signing identity");
+  // Build Tools 37 labels certificates by signing scheme, e.g. "V2 Signer:".
+  const digests = Array.from(signer.matchAll(
+    /^(?:Signer #1|V\d+(?:\.\d+)? Signer:) certificate SHA-256 digest: ([a-f0-9]{64})$/gm
+  ), match => match[1]);
+  assert(digests.length > 0 && digests.every(digest => digest === certificate),
     "Signing certificate differs from the published APK. Stop before replacing it.");
   const info = run(tool("aapt"), ["dump", "badging", file]);
   const pkg = info.match(/^package: name='([^']+)' versionCode='(\d+)' versionName='([^']+)'/m);
