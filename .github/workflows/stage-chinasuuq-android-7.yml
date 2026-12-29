@@ -11,7 +11,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Verify the published Expo binary and stage it on the release branch
         shell: bash
         run: |
@@ -23,7 +23,7 @@ jobs:
           test "$(git hash-object "$apk")" = 'a766e565b0f50420d734faaab7087786f30f080e'
           unzip -tq "$apk"
           signer="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)"
-          "$signer" verify --print-certs "$apk" | grep -Fx 'Signer #1 certificate SHA-256 digest: c249797dd2ee1879365d9ba0c2b98466e4e1a696a459a779c81a017ee7d90e1e'
+          "$signer" verify --print-certs "$apk" | grep -Ex '(Signer #1|V2 Signer:) certificate SHA-256 digest: c249797dd2ee1879365d9ba0c2b98466e4e1a696a459a779c81a017ee7d90e1e'
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           cp "$apk" apps/web/public/app/chinasuuq.apk
           git add -- apps/web/public/app/chinasuuq.apk
