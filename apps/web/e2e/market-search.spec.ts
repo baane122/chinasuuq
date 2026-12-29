@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import { test, expect } from "./export-fixture";
 
 type Role = "super_admin" | "manager" | "staff" | "failed";
-type Action = { action: "read" } | { action: "stop"; provider: "apish" | "apify" };
+type Action = { action: "read" } | { action: "stop"; provider: "apify" };
 
 async function setup(page: Page, role: Role, reply: (action: Action) => { status?: number; json: unknown }) {
   const user = { id: "00000000-0000-0000-0000-000000000001", email: "staff@example.invalid", role: "authenticated" };
@@ -26,11 +26,12 @@ async function setup(page: Page, role: Role, reply: (action: Action) => { status
     return route.fulfill({ json, headers: { "content-range": "*/1", "access-control-expose-headers": "content-range" } });
   });
   const actions: Action[] = [];
-  await page.route("**/api/admin/marketplace-usage", route => {
+  await page.route("https://*.supabase.co/functions/v1/marketplace-pilot", route => {
     const req = route.request();
     expect(req.headers().authorization).toBe("Bearer offline");
     expect(req.method()).toBe("POST");
     const body: Action = req.postDataJSON();
+    expect(["read", "stop"]).toContain(body.action);
     actions.push(body);
     return route.fulfill(reply(body));
   });
@@ -38,18 +39,23 @@ async function setup(page: Page, role: Role, reply: (action: Action) => { status
 }
 
 function usage(stopped = false) {
+  // The current staff pilot meters Apify only. API.SH is a read-only standby.
+  const state = stopped ? "allowance-stop" : "configured";
   return {
+    ok: true,
+    accounts: {
+      apish: { free: 70 },
+      apify: { allowed: true, used: 0.1, max: 5 },
+    },
     availability: [
-      { market: "1688", text: "configured", photo: stopped ? "allowance-stop" : "configured", link: "configured" },
-      { market: "alibaba", text: "configured", photo: "photo-off", link: "configured" },
+      { market: "1688", text: state, photo: state, link: state },
+      { market: "alibaba", text: state, photo: state, link: state },
+      { market: "chinagoods", text: state, photo: state, link: "source-off" },
       { market: "yiwugo", text: "source-off", photo: "source-off", link: "source-off" },
-      { market: "chinagoods", text: "allowance-stop", photo: "photo-off", link: "allowance-stop" },
     ],
     budgets: [
-      { provider: "apish", granted: 80, reserved: 10, remaining: 70, expiresAt: 1924934400000 },
       { provider: "apify", granted: stopped ? 50 : 5000000, reserved: 50, remaining: stopped ? 0 : 4999950, expiresAt: 1924934400000 },
     ],
-    sifalo: { sandbox: true, walletSandbox: false },
   };
 }
 
@@ -60,20 +66,20 @@ test("missing configuration keeps the setup guide, all methods and both accounts
   const actions = await setup(page, "super_admin", () => ({ status: 503, json: { error: "setup_required" } }));
   await page.goto("/admin/market-search/");
   await expect(page.getByRole("heading", { name: "Unified search" })).toBeVisible();
-  await expect(page.getByRole("alert").filter({ hasText: "not configured on the server" })).toBeVisible();
-  await expect(page.getByText(/All 12 methods passed simulated tests/)).toBeVisible();
+  await expect(page.getByRole("alert").filter({ hasText: "Couldn’t load marketplace settings" })).toBeVisible();
+  await expect(page.getByText(/YiwuGo awaits written permission/)).toBeVisible();
   await expect(page.getByRole("cell")).toHaveCount(12);
   await expect(page.getByText("Unverified", { exact: true })).toHaveCount(12);
-  await expect(page.getByRole("article", { name: "API.SH" })).toContainText("1,000 credits");
-  await expect(page.getByRole("article", { name: "Apify" })).toContainText("$5.00 USD");
+  await expect(page.getByRole("article", { name: "API.SH" })).toContainText("Standby");
+  await expect(page.getByRole("article", { name: "Apify" })).toContainText("Account usage unavailable");
   await expect(page.getByText("Balance unavailable")).toHaveCount(2);
   await expect(page.getByRole("button", { name: /^Stop / })).toHaveCount(0);
   await page.getByText("Confirm marketplace rights").click();
   await expect(page.getByText(/written authorization from YiwuGo/)).toBeVisible();
   await page.getByRole("button", { name: "Estimate", exact: true }).click();
-  await expect(page.getByRole("row", { name: /ChinaGoods/ })).toContainText("$2.005");
-  await page.getByRole("slider").press("Home");
-  await expect(page.getByRole("row", { name: /ChinaGoods/ })).toContainText("$0.02005");
+  await expect(page.getByRole("row", { name: /ChinaGoods/ })).toContainText("$0.022");
+  await page.getByRole("slider").press("End");
+  await expect(page.getByRole("row", { name: /ChinaGoods/ })).toContainText("$22.00");
   expect(await page.locator(".admin-body").evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
   expect(actions).toEqual([{ action: "read" }]);
   await page.getByRole("button", { name: "Refresh", exact: true }).click();
@@ -86,10 +92,10 @@ test("authorized managers can review balances and confirm a stop for exactly one
   const actions = await setup(page, "manager", body => ({ json: usage(body.action === "stop") }));
   await page.goto("/admin/market-search/");
   const table = page.getByRole("table", { name: "Marketplace availability" });
-  await expect(table.getByText("Configured", { exact: true })).toHaveCount(5);
-  await expect(table.getByText("Photos off")).toHaveCount(2);
-  await expect(table.getByText("No allowance")).toHaveCount(2);
-  await expect(table.getByText("Not connected")).toHaveCount(3);
+  await expect(table.getByText("Staff pilot", { exact: true })).toHaveCount(8);
+  await expect(table.getByText("Not connected")).toHaveCount(4);
+  await expect(table.getByRole("row", { name: /YiwuGo/ }).getByText("Not connected")).toHaveCount(3);
+  await expect(page.getByRole("heading", { name: "Live search · Staff only" })).toBeVisible();
   await expect(page.getByRole("article", { name: "Apify" })).toContainText("$4.99995");
   await expect(page.getByRole("article", { name: "API.SH" })).toContainText("70 credits");
   const stop = page.getByRole("button", { name: "Stop Apify" });
@@ -100,8 +106,8 @@ test("authorized managers can review balances and confirm a stop for exactly one
   await page.getByRole("button", { name: "Confirm stop" }).click();
   await expect(page.getByText("Apify searches stopped.")).toBeVisible();
   await expect(page.getByRole("button", { name: "No remaining allowance" })).toBeDisabled();
-  await expect(table.getByText("No allowance")).toHaveCount(3);
-  await expect(page.getByRole("button", { name: "Stop API.SH" })).toBeEnabled();
+  await expect(table.getByText("Paused")).toHaveCount(8);
+  await expect(page.getByRole("button", { name: "Stop API.SH" })).toHaveCount(0);
   expect(actions).toEqual([{ action: "read" }, { action: "stop", provider: "apify" }]);
 });
 
@@ -109,10 +115,11 @@ test("a partial stop response never confirms success or retains stale balances",
   await setup(page, "super_admin", body => ({ json: body.action === "read" ? usage() : { ...usage(), budgets: [] } }));
   await page.goto("/admin/settings/?tab=marketplaces");
   await expect(page).toHaveURL(/\/admin\/market-search\/$/);
-  await page.getByRole("button", { name: "Stop API.SH" }).click();
+  await page.getByRole("button", { name: "Stop Apify" }).click();
   await page.getByRole("button", { name: "Confirm stop" }).click();
   await expect(page.getByRole("alert").filter({ hasText: "Couldn’t confirm the stop" })).toBeVisible();
-  await expect(page.getByText("70 credits")).toHaveCount(0);
+  await expect(page.getByText(/70 credits|\$4\.99995/)).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Live search · Staff only" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: /^Stop / })).toHaveCount(0);
 });
 
