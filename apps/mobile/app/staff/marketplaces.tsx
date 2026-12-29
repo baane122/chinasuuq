@@ -1,7 +1,7 @@
 /**
  * StaffMarketplacesScreen
- * 
- * Staff-only view showing all marketplaces with session status and sync controls
+ *
+ * Staff use the same four search routes as shoppers. Supplier sessions are separate.
  */
 import { GlassPressable } from "@/components/ui/Glass";
 import { ScreenHeader } from "@/components/ui/ScreenHeader";
@@ -9,7 +9,9 @@ import React, { useEffect, useState } from "react";
 import { View, Text, StyleSheet, ScrollView, ActivityIndicator, Alert } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
-import { Cookie } from "lucide-react-native";
+import { Camera, ChevronDown, ChevronRight, ChevronUp, PanelsTopLeft, Search } from "lucide-react-native";
+import { MarketLogo, markets, names } from "@/components/home/SearchMarkets";
+import { TabWash } from "@/components/home/TabCanvas";
 import { COLORS, SPACING, RADIUS, FONTS } from "@/lib/theme";
 import { STAFF_MARKETPLACES } from "@/lib/staffMarketplaceCatalog";
 import { StaffMarketplaceCard } from "@/components/staff/StaffMarketplaceCard";
@@ -120,7 +122,7 @@ export default function StaffMarketplacesScreen() {
   if (roleError && !isStaff) {
     return (
       <SafeAreaView style={styles.container}>
-        <ScreenHeader fallback="/(tabs)/home">{tt("Staff Marketplaces", "Suuqyada Shaqaalaha")}</ScreenHeader>
+        <ScreenHeader fallback="/(tabs)/home">{tt("Unified Market", "Suuqa mideysan")}</ScreenHeader>
         <ScrollView contentContainerStyle={styles.notice}>
           <Text style={styles.noticeText}>
             {roleError}
@@ -144,7 +146,7 @@ export default function StaffMarketplacesScreen() {
        user was stranded with no header and no way out. */
     return (
       <SafeAreaView style={styles.container}>
-        <ScreenHeader fallback="/(tabs)/home">{tt("Staff Marketplaces", "Suuqyada Shaqaalaha")}</ScreenHeader>
+        <ScreenHeader fallback="/(tabs)/home">{tt("Unified Market", "Suuqa mideysan")}</ScreenHeader>
         <ScrollView contentContainerStyle={styles.notice}>
           <Text style={styles.noticeText}>
             {tt(
@@ -167,24 +169,71 @@ export default function StaffMarketplacesScreen() {
 
   return (
     <SafeAreaView style={styles.container}>
-      {/* Header */}
-      <ScreenHeader fallback="/(tabs)/home">{tt("Staff Marketplaces", "Suuqyada Shaqaalaha")}</ScreenHeader>
-
-      <ScrollView contentContainerStyle={styles.scroll}>
-        <View style={styles.infoBanner}>
-          <Cookie size={18} color={COLORS.primaryDark} />
-          <Text style={styles.infoText}>
-            {tt(
-              'Open each marketplace below, log in inside the webview, then tap "Sync session" in the header to save the cookies.',
-              'Fur suuq kasta hoos, kudhex gal webview-ka, kadib taabo "Isku xidh fadhiga" ee madaxa si aad u kaydiso cookies-ka.'
-            )}
-          </Text>
-        </View>
-        {STAFF_MARKETPLACES.map((mp) => (
-          <StaffMarketplaceCard key={mp.id} marketplace={mp} />
-        ))}
-      </ScrollView>
+      <ScreenHeader fallback="/(tabs)/home">{tt("Unified Market", "Suuqa mideysan")}</ScreenHeader>
+      <StaffMarketTools key={authUser?.id} />
     </SafeAreaView>
+  );
+}
+
+function StaffMarketTools() {
+  const router = useRouter();
+  const { locale } = useI18n();
+  const t = (en: string, so: string) => locale === "so" ? so : en;
+  const [showSuppliers, setShowSuppliers] = useState(false);
+
+  return (
+    <View style={{ flex: 1 }}>
+      <TabWash />
+      <ScrollView contentContainerStyle={styles.scroll}>
+        <Text style={styles.heading} accessibilityRole="header">{t("Find a product", "Raadi alaab")}</Text>
+        <Text style={styles.hint}>{t(
+          "Choose a marketplace or search the ChinaSuuq catalogue. Live search depends on your access and the available credits.",
+          "Dooro suuq ama ka raadi liiska ChinaSuuq. Raadinta tooska ahi waxay ku xiran tahay oggolaanshahaaga iyo dhibcaha haray."
+        )}</Text>
+        <View style={styles.actions}>
+          <GlassPressable tone="primary" style={styles.search} onPress={() => router.push("/search")}>
+            <Search size={19} color={COLORS.black} />
+            <Text style={styles.searchText}>{t("Name or link", "Magac ama link")}</Text>
+          </GlassPressable>
+          <GlassPressable style={styles.search} onPress={() => router.push({ pathname: "/search", params: { mode: "image" } })}>
+            <Camera size={19} color={COLORS.primaryDark} />
+            <Text style={styles.searchText}>{t("Photo", "Sawir")}</Text>
+          </GlassPressable>
+        </View>
+        <View style={styles.grid}>
+          {markets.map(market => (
+            <GlassPressable
+              key={market} style={styles.market}
+              accessibilityLabel={market === "yiwugo" ? names[market] + t(" catalogue", " liiska alaabta") : names[market]}
+              onPress={() => router.push({ pathname: "/search", params: { marketplace: market } })}
+            >
+              <View style={styles.row}>
+                <MarketLogo market={market} size={32} />
+                <ChevronRight size={17} color={COLORS.textMuted} />
+              </View>
+              <Text style={styles.marketName}>{names[market]}</Text>
+              {market === "yiwugo" && <Text style={styles.note}>{t("Catalogue only", "Liiska oo keliya")}</Text>}
+            </GlassPressable>
+          ))}
+        </View>
+
+        <GlassPressable tone="peach" accessibilityState={{ expanded: showSuppliers }}
+          style={styles.tools} onPress={() => setShowSuppliers(open => !open)}>
+          <PanelsTopLeft size={18} color={COLORS.primaryDark} />
+          <Text style={styles.toolTitle}>{t("Supplier tools", "Qalabka alaab-qeybiyeyaasha")}</Text>
+          {showSuppliers ? <ChevronUp size={19} color={COLORS.primaryDark} /> : <ChevronDown size={19} color={COLORS.primaryDark} />}
+        </GlassPressable>
+        {showSuppliers && (
+          <>
+            <Text style={styles.hint}>{t(
+              "Use these sites for manual checks and supplier sign-ins. They have separate sessions from Unified Market.",
+              "Bogaggan u isticmaal hubinta alaabta iyo gelitaanka akoonnada alaab-qeybiyeyaasha. Waxay ka madax bannaan yihiin suuqa mideysan."
+            )}</Text>
+            {STAFF_MARKETPLACES.map(mp => <StaffMarketplaceCard key={mp.id} marketplace={mp} />)}
+          </>
+        )}
+      </ScrollView>
+    </View>
   );
 }
 
@@ -198,9 +247,22 @@ const styles = StyleSheet.create({
   noticeAction: { minHeight: 48, borderRadius: RADIUS.pill, paddingHorizontal: SPACING.xxl, justifyContent: "center" },
   noticeActionText: { textAlign: "center", color: COLORS.black, fontSize: 15, fontFamily: FONTS.semibold },
   scroll: { width: "100%", maxWidth: 680, alignSelf: "center", padding: SPACING.lg, gap: SPACING.md },
-  infoBanner: {
-    flexDirection: "row", alignItems: "flex-start", backgroundColor: COLORS.softOrange,
-    padding: SPACING.lg, borderRadius: RADIUS.lg, gap: SPACING.sm,
+  heading: { color: COLORS.black, fontFamily: FONTS.bold, fontSize: 22, letterSpacing: -0.5 },
+  hint: { color: COLORS.textSecondary, fontSize: 14, lineHeight: 21, fontFamily: FONTS.regular },
+  actions: { flexDirection: "row", flexWrap: "wrap", gap: SPACING.sm },
+  search: {
+    flexGrow: 1, maxWidth: "100%", flexDirection: "row", justifyContent: "center", alignItems: "center", gap: SPACING.sm,
+    borderRadius: RADIUS.pill, paddingHorizontal: SPACING.lg, paddingVertical: SPACING.md, minHeight: 52,
   },
-  infoText: { flex: 1, fontSize: 13, fontFamily: FONTS.medium, color: COLORS.primaryDark, lineHeight: 19 },
+  searchText: { textAlign: "center", flexShrink: 1, color: COLORS.black, fontFamily: FONTS.bold, fontSize: 15 },
+  grid: { flexDirection: "row", flexWrap: "wrap", gap: SPACING.md },
+  market: { flexBasis: "46%", flexGrow: 1, minWidth: 125, padding: SPACING.lg, gap: SPACING.sm, borderRadius: RADIUS.xl },
+  row: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
+  marketName: { fontFamily: FONTS.bold, fontSize: 16, color: COLORS.black },
+  note: { fontFamily: FONTS.medium, fontSize: 12, color: COLORS.primaryDark },
+  tools: {
+    flexDirection: "row", alignItems: "center", gap: SPACING.sm, minHeight: 52, marginTop: SPACING.sm,
+    paddingHorizontal: SPACING.lg, paddingVertical: SPACING.md, borderRadius: RADIUS.lg,
+  },
+  toolTitle: { flex: 1, color: COLORS.primaryDark, fontFamily: FONTS.semibold, fontSize: 14 },
 });

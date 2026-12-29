@@ -43,6 +43,7 @@ function ListingImage({ item, large }: { item: Listing; large?: boolean }) {
 }
 
 type Props = {
+  unified?: boolean;
   result: SearchResult;
   selected: Listing | null;
   setSelected: (item: Listing | null) => void;
@@ -50,7 +51,7 @@ type Props = {
   onBack: () => void;
 };
 
-export function SearchResults({ result, selected, setSelected, onDraft, onBack }: Props) {
+export function SearchResults({ unified, result, selected, setSelected, onDraft, onBack }: Props) {
   const { locale } = useI18n();
   const l = (en: string, so: string) => locale === "so" ? so : en;
   const { width, fontScale } = useWindowDimensions();
@@ -130,7 +131,7 @@ export function SearchResults({ result, selected, setSelected, onDraft, onBack }
       columnWrapperStyle={single ? undefined : styles.columns}
       ListHeaderComponent={
         <View style={styles.header}>
-          {result.sources.length > 1 && (
+          {!unified && result.sources.length > 1 && (
             <MarketChoice value={filter} onChange={setFilter} available={result.sources.map((s) => s.market)} />
           )}
           {groups.map((s) => (
@@ -153,7 +154,7 @@ export function SearchResults({ result, selected, setSelected, onDraft, onBack }
           {draftButton()}
           <GlassPressable style={styles.change} onPress={onBack}>
             <ArrowLeft size={17} color={COLORS.black} />
-            <Text style={styles.source}>{l("New search", "Raadi mar kale")}</Text>
+            <Text style={styles.source}>{unified ? l("Show catalogue", "Eeg liiska") : l("New search", "Raadi mar kale")}</Text>
           </GlassPressable>
         </View>
       }

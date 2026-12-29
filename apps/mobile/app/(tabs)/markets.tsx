@@ -34,6 +34,7 @@ export default function MarketsTab() {
   const wide = width >= 700 && fontScale <= 1.3;
   const compact = width < 360;
   const cartCount = useCartStore((s) => s.items.length);
+  const staff = useAuthStore(s => s.isStaff);
   const city = useAuthStore((s) => s.user?.city);
 
   const openMarket = (id: MarketId) => {
@@ -144,8 +145,9 @@ export default function MarketsTab() {
           </FadeIn>
           {!apiConfigured && (
             <Text style={styles.offline}>
-              {l("Marketplace search is offline. You can still browse the ChinaSuuq catalogue.",
-                "Raadinta suuqyadu way xiran tahay. Weli waad ka raadin kartaa liiska ChinaSuuq.")}
+              {staff ? l("Search one live market at a time. YiwuGo is catalogue only.", "Hal suuq mar ka raadi. YiwuGo waxa laga heli karaa liiska oo keliya.")
+                : l("Browse products in the ChinaSuuq catalogue.",
+                "Ka eeg alaabta liiska ChinaSuuq.")}
             </Text>
           )}
 

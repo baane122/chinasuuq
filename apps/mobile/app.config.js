@@ -11,6 +11,12 @@ module.exports = ({ config }) => {
   return {
     ...config,
     name: config.name || "ChinaSuuq",
+    // Only opt in for an isolated Expo Go preview. Standalone apps retain
+    // the native runtime and name from app.json.
+    ...(process.env.CS_EXPO_GO_PREVIEW === "1" && {
+      name: "ChinaSuuq · Unified Market 03",
+      runtimeVersion: { policy: "sdkVersion" },
+    }),
     extra: {
       ...config.extra,
       supabaseUrl: SUPABASE_URL,

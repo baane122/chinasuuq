@@ -16,7 +16,7 @@ import { GlassPressable } from "@/components/ui/Glass";
 import React, { useEffect } from "react";
 import { View, Text, StyleSheet } from "react-native";
 import { useRouter } from "expo-router";
-import { Cookie, LogIn, LogOut } from "lucide-react-native";
+import { BriefcaseBusiness, Search, LogOut } from "lucide-react-native";
 import { COLORS, SPACING, RADIUS, FONTS } from "@/lib/theme";
 import { useStaffStore } from "@/store/staff";
 import { useAuthStore } from "@/store/auth";
@@ -32,7 +32,7 @@ export function StaffEntryBanner() {
   const enterStaffMode = useStaffStore((s) => s.enterStaffMode);
   const exitStaffMode = useStaffStore((s) => s.exitStaffMode);
   const claimStaffWelcome = useStaffStore((s) => s.claimStaffWelcome);
-  const userId = useAuthStore((s) => s.user?.id);
+  const userId = useAuthStore((s) => s.initialized && s.isStaff ? s.user?.id : undefined);
 
   // One-time welcome. `claimStaffWelcome` resolves true at most once per staff
   // account (AsyncStorage marker written before it resolves), so this cannot
@@ -48,16 +48,16 @@ export function StaffEntryBanner() {
     };
   }, [role, userId, claimStaffWelcome, router]);
 
-  if (!role) return null;
+  if (!role || !userId) return null;
 
   return (
     <View style={styles.container}>
       <View style={styles.titleRow}>
-        <Cookie size={15} color={COLORS.primaryDark} />
+        <BriefcaseBusiness size={16} color={COLORS.primaryDark} />
         <Text style={styles.title}>
           {isActive
-            ? t("You are browsing as staff", "Waxaad u fiirineysaa shaqaale ahaan")
-            : t("Staff tools available", "Qalabka shaqaalaha waa la heli karaa")}
+            ? t("Staff mode", "Qaabka shaqaalaha")
+            : t("Staff tools", "Qalabka shaqaalaha")}
         </Text>
       </View>
 
@@ -72,12 +72,8 @@ export function StaffEntryBanner() {
           }}
           accessibilityRole="button"
         >
-          <LogIn size={15} color={COLORS.black} />
-          <Text style={styles.buttonText}>
-            {isActive
-              ? t("Staff marketplaces", "Suuqyada shaqaalaha")
-              : t("Manage marketplaces", "Maamul suuqyada")}
-          </Text>
+          <Search size={16} color={COLORS.black} />
+          <Text style={styles.buttonText}>{t("Unified Market", "Suuqa mideysan")}</Text>
         </GlassPressable>
 
         {isActive ? (
@@ -127,13 +123,15 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
+    flexGrow: 1, maxWidth: "100%",
     backgroundColor: COLORS.primary,
     paddingVertical: SPACING.sm,
     paddingHorizontal: SPACING.md,
-    borderRadius: RADIUS.md,
+    borderRadius: RADIUS.pill,
     gap: SPACING.xs,
   },
   buttonText: {
+    flexShrink: 1, textAlign: "center",
     fontSize: 13,
     fontFamily: FONTS.semibold,
     color: COLORS.black,

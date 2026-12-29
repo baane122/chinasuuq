@@ -11,7 +11,9 @@ import React, { useState, useEffect } from "react";
 import { View, Text, TouchableOpacity, StyleSheet } from "react-native";
 import { useRouter } from "expo-router";
 import { COLORS, SPACING, RADIUS, FONTS } from "@/lib/theme";
-import { Cookie } from "lucide-react-native";
+import { ExternalLink } from "lucide-react-native";
+import { useI18n } from "@/lib/i18n";
+import { nativeCookiesLikelyAvailable } from "@/lib/nativeCookies";
 import { fetchMarketplaceSession } from "@/lib/supabase";
 import type { MarketplaceSessionResult } from "@/lib/supabase";
 import type { StaffMarketplace } from "@/lib/staffMarketplaceCatalog";
@@ -22,6 +24,8 @@ interface Props {
 
 export function StaffMarketplaceCard({ marketplace }: Props) {
   const router = useRouter();
+  const { locale } = useI18n();
+  const t = (en: string, so: string) => locale === "so" ? so : en;
   const [result, setResult] = useState<MarketplaceSessionResult | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -53,14 +57,14 @@ export function StaffMarketplaceCard({ marketplace }: Props) {
   const failed = result?.failed === true;
 
   const statusLabel = loading
-    ? "..."
+    ? t("Checking…", "Waa la hubinayaa…")
     : !session
       ? failed
-        ? "Unknown"
-        : "No Session"
+        ? t("Unknown", "Lama oga")
+        : t("No Session", "Lama gelin")
       : failed
-        ? "Last known"
-        : "Active";
+        ? t("Last known", "Xogtii ugu dambeysay")
+        : t("Session saved", "Waa la kaydiyey");
 
   const statusColor = loading ? COLORS.textSecondary : failed ? "#915500" : session ? "#146444" : COLORS.error;
 
@@ -75,6 +79,8 @@ export function StaffMarketplaceCard({ marketplace }: Props) {
         <TouchableOpacity
           style={[styles.status, { backgroundColor: statusColor + "12" }]}
           accessibilityRole="button"
+          accessibilityLabel={marketplace.name + " · " + statusLabel}
+          accessibilityHint={t("Check the session again", "Mar kale hubi gelitaanka")}
           accessibilityState={{ busy: loading, disabled: loading }}
           onPress={loadSession}
           disabled={loading}
@@ -86,26 +92,29 @@ export function StaffMarketplaceCard({ marketplace }: Props) {
         </TouchableOpacity>
       </View>
 
-      <GlassPressable tone="primary" style={styles.syncButton} onPress={handleOpen}>
-        <Cookie size={17} color={COLORS.black} />
-        <Text style={styles.syncText}>Open Marketplace</Text>
+      <GlassPressable tone="peach" style={styles.syncButton} onPress={handleOpen}
+        accessibilityLabel={t("Open ", "Fur ") + marketplace.name}>
+        <ExternalLink size={17} color={COLORS.black} />
+        <Text style={styles.syncText}>{t("Open supplier site", "Fur bogga alaab-qeybiyaha")}</Text>
       </GlassPressable>
 
       <Text style={styles.syncHint}>
-        Open marketplace, log in, then tap Sync in the header
+        {nativeCookiesLikelyAvailable()
+          ? t("Sign in on the supplier site to sync a session.", "Gal bogga alaab-qeybiyaha si aad u cusboonaysiiso gelitaanka.")
+          : t("Session sync is unavailable in this app build.", "Noocan abka ma taageero wadaagista gelitaanka.")}
       </Text>
 
       {failed && !loading && (
         // Says which of the two it is: the read failed, or the login really is
         // missing. Tapping the chip above retries without leaving the screen.
         <Text style={styles.syncHint}>
-          Couldn’t check the shared session{session ? " — showing the last one read" : ""}. Tap the status to retry.
+          {t("Couldn’t check the shared session. Tap the status to retry.", "Gelitaanka lama hubin karin. Taabo xaaladda si aad mar kale u hubiso.")}
         </Text>
       )}
 
       {session?.cookiesUpdatedAt && (
         <Text style={styles.timestamp}>
-          Last synced: {new Date(session.cookiesUpdatedAt).toLocaleString()}
+          {t("Last sync", "Cusboonaysiintii ugu dambeysay")} · {new Date(session.cookiesUpdatedAt).toLocaleString()}
         </Text>
       )}
     </View>

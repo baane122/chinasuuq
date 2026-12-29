@@ -85,7 +85,8 @@ function matchTarget(p: Product): string {
 // for "bag" should put handbags ahead of sandals in the Shoes & Bags category.
 function titleScore(title: string, tokens: string[]) {
   if (tokens.length === 0) return 0;
-  return tokens.every(token => title.includes(token)) ? 1 : 0;
+  return tokens.every(token => title.includes(token) ||
+    (/^[a-z]{3,}s$/.test(token) && !token.endsWith("ss") && title.includes(token.slice(0,-1)))) ? 1 : 0;
 }
 
 /**
@@ -113,6 +114,7 @@ export default function SearchScreen() {
 }
 
 function SearchScreenContent({ useRouteDefaults }: { useRouteDefaults: boolean }) {
+  const staff = useAuthStore(state => state.isStaff);
   const route = useLocalSearchParams<{ marketplace?: string; q?: string; photo?: string; mode?: string; category?: string; tab?: string }>();
   const params = useRouteDefaults ? route : {};
   const { locale } = useI18n();
@@ -252,13 +254,23 @@ function SearchScreenContent({ useRouteDefaults }: { useRouteDefaults: boolean }
     const matches = browse.picks.filter(p => ids.has(p.id) && (!selectedCat || browse.groups.get(p.slug) === selectedCat.id));
     if (!queryTokens.length) return matches;
     const score = (p: (typeof matches)[number]) => titleScore(normalize(p.title + " " + p.titleSo), queryTokens);
+    // For the staff fallback, keep direct title hits ahead of broad category
+    // matches (e.g. shoes sharing a category with bags).
+    if (staff && !allSelected) {
+      const direct = matches.filter(p => score(p) > 0);
+      if (direct.length) return direct;
+    }
     return matches.sort((a, b) => score(b) - score(a));
-  }, [browse, debouncedQuery, queryTokens, selectedCat]);
-  const catalogPicks = useMemo(() => allSelected ? matchingPicks : [], [allSelected, matchingPicks]);
+  }, [browse, debouncedQuery, queryTokens, selectedCat, staff, allSelected]);
+  // Staff may be waiting on a live supplier. Keep local suggestions available
+  // and distinguish them from that supplier's listings.
+  const liveSelection = staff && !apiConfigured && !allSelected && marketplaceFilter !== "yiwugo" && !!query.trim();
+  const ideaFallback = liveSelection && !filteredProducts.length && !!matchingPicks.length;
+  const catalogPicks = useMemo(() => allSelected || ideaFallback ? matchingPicks : [], [allSelected, matchingPicks, ideaFallback]);
   const resultCount = filteredProducts.length + catalogPicks.length;
   const onlyIdeas = !filteredProducts.length && !!catalogPicks.length;
   const offerOtherMatches = !allSelected && !resultCount && (catalogueMatches.length > 0 || matchingPicks.length > 0);
-  const catalogueLabel = l("ChinaSuuq catalogue", "Liiska ChinaSuuq");
+  const catalogueLabel = ideaFallback ? l("ChinaSuuq ideas", "Fikradaha ChinaSuuq") : l("ChinaSuuq catalogue", "Liiska ChinaSuuq");
   const categoryTitle = l("Category", "Qaybta");
   const sortTitle = l("Sort by", "Kala saar");
   const options = !panel ? [] : panel === "category"
@@ -450,7 +462,9 @@ function SearchScreenContent({ useRouteDefaults }: { useRouteDefaults: boolean }
                   </Text>
                 )}
                 {onlyIdeas && !loadFailed && (
-                  <Text style={styles.status}>{l("Sourcing ideas", "Fikrado aad qiime u dalban karto")}</Text>
+                  <Text style={styles.status}>{ideaFallback
+                    ? l("Saved examples · Supplier listings appear separately", "Tusaalooyin kaydsan · Natiijooyinka suuqu gooni ayay u soo baxaan")
+                    : l("Sourcing ideas", "Fikrado aad qiime u dalban karto")}</Text>
                 )}
                 {loadFailed && onlyIdeas && (
                   <View style={styles.failure}>
@@ -462,7 +476,14 @@ function SearchScreenContent({ useRouteDefaults }: { useRouteDefaults: boolean }
               </View>
             }
             ListEmptyComponent={
-              loading ? <LoadingSpinner fullScreen /> : loadFailed ? (
+              loading ? <LoadingSpinner fullScreen /> : liveSelection && !loadFailed ? (
+                <View style={styles.emptyState}>
+                  <Text style={styles.emptySubtitle}>{l("No local suggestions for this search.", "Raadintan wax tusaale ah looma hayo.")}</Text>
+                  <GlassPressable tone="peach" style={styles.retry} onPress={clearFilters}>
+                    <Text style={styles.retryText}>{l("Browse all markets", "Eeg suuqyada oo dhan")}</Text>
+                  </GlassPressable>
+                </View>
+              ) : loadFailed ? (
                 <View style={styles.emptyState}>
                   <Text style={styles.emptyTitle}>{l("Couldn’t load the ChinaSuuq catalogue", "Liiska ChinaSuuq lama soo gelin karo")}</Text>
                   <Text style={styles.emptySubtitle}>

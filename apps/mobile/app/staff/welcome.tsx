@@ -17,38 +17,32 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { COLORS, SPACING, RADIUS, FONTS } from "@/lib/theme";
 import * as Haptics from "expo-haptics";
-import { Cookie, CheckCircle2, Users, BarChart3 } from "lucide-react-native";
+import { Search, BriefcaseBusiness, FileText, PanelsTopLeft } from "lucide-react-native";
 import { useI18n } from "@/lib/i18n";
-import { useStaffStore, useIsStaff } from "@/store/staff";
+import { useStaffStore } from "@/store/staff";
+import { useAuthStore } from "@/store/auth";
 
-const FEATURES: { Icon: typeof Cookie; en: string; so: string; descEn: string; descSo: string }[] = [
+const FEATURES: { Icon: typeof Search; en: string; so: string; descEn: string; descSo: string }[] = [
   {
-    Icon: Cookie,
-    en: "Marketplace management",
-    so: "Maamulka suuqyada",
-    descEn: "Open each marketplace and sync the shared session",
-    descSo: "Fur suuq kasta oo aad sync gareyso fadhiga wadaaga",
+    Icon: Search,
+    en: "Find products",
+    so: "Raadi alaab",
+    descEn: "Choose a market and search by name or paste a product link.",
+    descSo: "Dooro suuq oo ku raadi magaca alaabta ama geli linkiga alaabta.",
   },
   {
-    Icon: Users,
-    en: "Browse as staff",
-    so: "U fiiri shaqaale ahaan",
-    descEn: "See every marketplace, not just the public catalog",
-    descSo: "Arag suuq kasta, ma aha kaliya alaabta dadweynaha",
+    Icon: FileText,
+    en: "Prepare a quote",
+    so: "Diyaari codsi qiime",
+    descEn: "Save a draft with the product, quantity and destination.",
+    descSo: "Kaydi qabyo ay ku qoran yihiin alaabta, tirada iyo meesha loo dirayo.",
   },
   {
-    Icon: CheckCircle2,
-    en: "Order oversight",
-    so: "Kormeerka dalabka",
-    descEn: "Monitor orders across the stores you manage",
-    descSo: "Raadso dalabyada dhammaan dukaamada aad maamusho",
-  },
-  {
-    Icon: BarChart3,
-    en: "Stays one tap from off",
-    so: "Hal taabasho ayaa ka demisa",
-    descEn: "You can leave staff mode at any time from the staff header",
-    descSo: "Mar walba waad ka bixi kartaa qaabka shaqaalaha",
+    Icon: PanelsTopLeft,
+    en: "Supplier tools",
+    so: "Qalabka alaab-qeybiyeyaasha",
+    descEn: "Open supplier sites separately when you need to check a listing.",
+    descSo: "Si gooni ah u fur bogga alaab-qeybiyaha marka aad hubinayso alaab.",
   },
 ];
 
@@ -56,7 +50,7 @@ export default function StaffWelcomeScreen() {
   const router = useRouter();
   const { locale } = useI18n();
   const t = (en: string, so: string) => (locale === "en" ? en : so);
-  const isStaff = useIsStaff();
+  const isStaff = useAuthStore(s => s.initialized && s.isStaff && !!s.user?.id);
   const enterStaffMode = useStaffStore((s) => s.enterStaffMode);
 
   const leave = () => {
@@ -77,19 +71,19 @@ export default function StaffWelcomeScreen() {
       <ScrollView contentContainerStyle={styles.content}>
         <View style={styles.badgeContainer}>
           <View style={styles.badge}>
-            <Cookie size={24} color={COLORS.primary} />
+            <BriefcaseBusiness size={26} color={COLORS.primary} />
           </View>
           <Text style={styles.badgeText}>{t("Staff mode", "Qaabka shaqaalaha")}</Text>
         </View>
 
         <Text style={styles.title}>
-          {t("Welcome, staff member", "Soo dhawoow, shaqaale")}
+          {t("Unified Market", "Suuqa mideysan")}
         </Text>
         <Text style={styles.subtitle}>
           {isStaff
             ? t(
-                "Shopping works exactly as it always did. Staff tools are one tap away, and only turn on when you tap them.",
-                "Iibsigu waa sida uu ahaan jiray. Qalabka shaqaaluhu waa hal taabasho, waana shidmaa oo kaliya markaad taabato."
+                "Use ChinaSuuq search for sourcing. Staff tools are also available from Home and Account.",
+                "Ka raadi alaabta ChinaSuuq. Qalabka shaqaaluhu wuxuu ku jiraa bogga hore iyo akoonkaaga."
               )
             : t(
                 "This welcome is for staff accounts. You can keep shopping as usual.",
@@ -97,7 +91,7 @@ export default function StaffWelcomeScreen() {
               )}
         </Text>
 
-        <View style={styles.featuresContainer}>
+        {isStaff && <View style={styles.featuresContainer}>
           {FEATURES.map((feature, index) => (
             <View key={feature.en}>
               {index > 0 && <View style={styles.featureDivider} />}
@@ -116,19 +110,19 @@ export default function StaffWelcomeScreen() {
               </View>
             </View>
           ))}
-        </View>
+        </View>}
 
         {isStaff ? (
           <GlassPressable tone="primary" style={styles.continueButton} onPress={enter}>
             <Text style={styles.continueButtonText}>
-              {t("Enter staff mode", "Gal qaabka shaqaalaha")}
+              {t("Open Unified Market", "Fur suuqa mideysan")}
             </Text>
           </GlassPressable>
         ) : null}
 
         <GlassPressable onPress={leave} style={styles.skipButton}>
           <Text style={styles.skipButtonText}>
-            {t("Browse as a customer", "U fiiri macmiil ahaan")}
+            {t("Back to Home", "Ku noqo bogga hore")}
           </Text>
         </GlassPressable>
       </ScrollView>

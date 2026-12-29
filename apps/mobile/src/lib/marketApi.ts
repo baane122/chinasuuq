@@ -43,7 +43,7 @@ function safeUrl(value: unknown, domains: string[]) {
   return null;
 }
 const hosts = { "1688": ["1688.com"], alibaba: ["alibaba.com"], yiwugo: ["yiwugo.com", "yiwugou.com"], chinagoods: ["chinagoods.com"] };
-function parseResult(data: SearchResult, input: Input): SearchResult {
+function parseResult(data: SearchResult, input: { market: Input["market"]; photo?: string | boolean }): SearchResult {
   const invalid = new Error("invalid_response");
   if (!data || !(input.photo ? data.kind === "photo" : ["text", "link"].includes(data.kind)) ||
       !Array.isArray(data.sources) || !data.sources.length || data.sources.length > 4) throw invalid;
@@ -143,16 +143,69 @@ export const availablePhotoMarkets = api.photoMarkets;
 // Native staff preview only. The existing Edge Function independently checks
 // the session, active role, permissions and remaining free allowance. Never
 // forward a Supabase session to the public marketplace gateway or an actor.
-export async function searchStaffMarket(
-  input: { text: string; market: MarketId | "auto"; kind: "text" | "link" },
-  credentials: { url: string; anonKey: string; accessToken: string },
-  signal?: AbortSignal,
-  request: typeof fetch = fetch,
-): Promise<SearchResult> {
+type StaffCredentials = { url: string; anonKey: string; accessToken: string };
+const staffMarkets = ["1688", "alibaba", "chinagoods"] as const;
+type StaffMarket = typeof staffMarkets[number];
+type StaffPayload =
+  | { action: "search"; kind: "text" | "link"; market: StaffMarket; query: string }
+  | { action: "photo-markets" }
+  | { action: "search-photo"; market: StaffMarket; photo: string; consent: true };
+
+async function postStaff(payload: StaffPayload, credentials: StaffCredentials, signal: AbortSignal | undefined,
+  request: typeof fetch): Promise<{ items?: Listing[]; markets?: string[] }> {
   if (signal?.aborted) throw new Error("cancelled");
   const origin = originOf(credentials.url);
   if (origin !== "https://athkmrvsaijwgsyvwrbp.supabase.co" || !credentials.anonKey || !credentials.accessToken)
     throw new Error("staff_session");
+  const controller = new AbortController();
+  const cancel = () => controller.abort();
+  const timeout = setTimeout(cancel, payload.action === "photo-markets" ? 12000 : 110000);
+  signal?.addEventListener("abort", cancel);
+  try {
+    const res = await request(origin + "/functions/v1/marketplace-pilot", {
+      method: "POST", credentials: "omit", redirect: "error", signal: controller.signal,
+      headers: { apikey: credentials.anonKey, Authorization: "Bearer " + credentials.accessToken,
+        "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    if (res.status === 401) throw new Error("staff_session");
+    if (res.status === 403) throw new Error("permission_denied");
+    if (res.status === 429) throw new Error("wait");
+    if (res.status === 413) throw new Error("invalid_photo");
+    if (res.status === 503 && payload.action !== "search") throw new Error("service_unavailable");
+    if (!res.ok) throw new Error("offline");
+    const data = await res.json();
+    if (data?.error === "invalid_link") throw new Error("invalid_search");
+    if (data?.error === "busy") throw new Error("busy");
+    if (["allowance-stop", "provider_limit", "stopped", "exhausted", "expired"].includes(data?.error))
+      throw new Error("wait");
+    if (data?.error === "unverified_result") throw new Error("unverified_result");
+    if (data?.error === "permission_denied") throw new Error("permission_denied");
+    if (data?.error === "service_unavailable" || (payload.action !== "search" && data?.error === "provider_unavailable"))
+      throw new Error("service_unavailable");
+    if (data?.error === "invalid_photo" || data?.error === "photo_too_large") throw new Error("invalid_photo");
+    if (data?.error || data?.ok !== true) throw new Error("invalid_response");
+    return data;
+  } finally {
+    clearTimeout(timeout);
+    signal?.removeEventListener("abort", cancel);
+  }
+}
+
+function staffResult(items: Listing[] | undefined, kind: SearchResult["kind"], market: StaffMarket): SearchResult {
+  if (!Array.isArray(items) || items.length > (kind === "photo" ? 5 : kind === "link" ? 1 : 3))
+    throw new Error("invalid_response");
+  return parseResult({ kind, sources: [{ market, items, cached: false,
+    state: items.length ? "results" : "no-match", fetchedAt: new Date().toISOString() }] },
+    { market, photo: kind === "photo" });
+}
+
+export async function searchStaffMarket(
+  input: { text: string; market: MarketId | "auto"; kind: "text" | "link" },
+  credentials: StaffCredentials,
+  signal?: AbortSignal,
+  request: typeof fetch = fetch,
+): Promise<SearchResult> {
   const { kind } = input;
   const query = input.text.trim();
   let market = input.market;
@@ -170,33 +223,31 @@ export async function searchStaffMarket(
   if (market !== "1688" && market !== "alibaba" && market !== "chinagoods")
     throw new Error("choose_market");
 
-  const controller = new AbortController();
-  const cancel = () => controller.abort();
-  const timeout = setTimeout(cancel, 110000);
-  signal?.addEventListener("abort", cancel);
-  try {
-    const res = await request(origin + "/functions/v1/marketplace-pilot", {
-      method: "POST", credentials: "omit", redirect: "error", signal: controller.signal,
-      headers: { apikey: credentials.anonKey, Authorization: "Bearer " + credentials.accessToken,
-        "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "search", kind, market, query }),
-    });
-    if (res.status === 401) throw new Error("staff_session");
-    if (res.status === 403) throw new Error("permission_denied");
-    if (res.status === 429) throw new Error("wait");
-    if (!res.ok) throw new Error("offline");
-    const data = await res.json();
-    if (data?.error === "invalid_link") throw new Error("invalid_search");
-    if (data?.error === "busy") throw new Error("busy");
-    if (["allowance-stop", "provider_limit", "stopped", "exhausted", "expired"].includes(data?.error))
-      throw new Error("wait");
-    if (data?.error === "unverified_result") throw new Error("unverified_result");
-    if (data?.error || data?.ok !== true || !Array.isArray(data.items) || data.items.length > (kind === "link" ? 1 : 3))
-      throw new Error("invalid_response");
-    return parseResult({ kind, sources: [{ market, items: data.items, cached: false,
-      state: data.items.length ? "results" : "no-match", fetchedAt: new Date().toISOString() }] }, { market, text: query });
-  } finally {
-    clearTimeout(timeout);
-    signal?.removeEventListener("abort", cancel);
-  }
+  const data = await postStaff({ action: "search", kind, market, query }, credentials, signal, request);
+  return staffResult(data.items, kind, market);
+}
+
+// This preflight has no photo, local URI, search terms or provider credentials.
+export async function availableStaffPhotoMarkets(
+  credentials: StaffCredentials, signal?: AbortSignal, request: typeof fetch = fetch,
+): Promise<MarketId[]> {
+  const { markets } = await postStaff({ action: "photo-markets" }, credentials, signal, request);
+  if (!Array.isArray(markets) || !markets.every(m => typeof m === "string")) throw new Error("invalid_response");
+  return staffMarkets.filter(m => markets.includes(m));
+}
+
+export async function searchStaffPhoto(
+  input: { photo: string; market: MarketId | "auto"; consent: true },
+  credentials: StaffCredentials, signal?: AbortSignal, request: typeof fetch = fetch,
+): Promise<SearchResult> {
+  const { photo, market, consent } = input;
+  if (market !== "1688" && market !== "alibaba" && market !== "chinagoods") throw new Error("choose_market");
+  if (consent !== true || typeof photo !== "string" || photo.length > 1398127 ||
+      !photo.startsWith("data:image/jpeg;base64,/9j/")) throw new Error("invalid_photo");
+  const encoded = photo.slice("data:image/jpeg;base64,".length);
+  const bytes = encoded.length * 3 / 4 - (encoded.endsWith("==") ? 2 : encoded.endsWith("=") ? 1 : 0);
+  if (bytes < 32 || bytes > 1048576 || encoded.length % 4 || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded))
+    throw new Error("invalid_photo");
+  const data = await postStaff({ action: "search-photo", market, photo, consent }, credentials, signal, request);
+  return staffResult(data.items, "photo", market);
 }
