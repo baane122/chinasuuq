@@ -1,0 +1,32 @@
+name: Stage verified ChinaSuuq APK 8
+on:
+  push:
+    branches: ['publish/chinasuuq-android-8']
+    paths: ['.github/workflows/stage-chinasuuq-android-8.yml']
+permissions:
+  contents: write
+jobs:
+  stage:
+    if: github.repository == 'baane122/chinasuuq' && github.ref == 'refs/heads/publish/chinasuuq-android-8'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v6
+      - name: Verify the published Expo binary and stage it on the release branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk="$RUNNER_TEMP/ChinaSuuq.apk"
+          curl --fail --silent --show-error --location --retry 3 --max-time 200 --proto '=https' --proto-redir '=https' 'https://expo.dev/artifacts/eas/rfJUeGOmMr4gptykKxp1AovO7Oix7N7iHkoJRjZf6Ag.apk' -o "$apk"
+          echo "7d6023c35ae3b700445a97cf5107307918653a009bdf5586b64c0d26ed05aa68  $apk" | sha256sum --check -
+          test "$(stat -c %s "$apk")" = '63391261'
+          test "$(git hash-object "$apk")" = 'f72acefbb04aa56f63341711a601179a8f263f2f'
+          unzip -tq "$apk"
+          signer="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)"
+          "$signer" verify --print-certs "$apk" | grep -Ex '(Signer #1|V2 Signer:) certificate SHA-256 digest: c249797dd2ee1879365d9ba0c2b98466e4e1a696a459a779c81a017ee7d90e1e'
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          cp "$apk" apps/web/public/app/chinasuuq.apk
+          git add -- apps/web/public/app/chinasuuq.apk
+          test "$(git rev-parse :apps/web/public/app/chinasuuq.apk)" = 'f72acefbb04aa56f63341711a601179a8f263f2f'
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Stage signed ChinaSuuq APK for build 8' -- apps/web/public/app/chinasuuq.apk
+          git push origin HEAD:refs/heads/publish/chinasuuq-android-8
