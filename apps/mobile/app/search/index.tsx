@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   View,
   Text,
@@ -25,13 +25,16 @@ import {
   TrendingUp,
 } from "lucide-react-native";
 import { COLORS, SPACING, RADIUS, FONTS } from "@/lib/theme";
-import { useLocalSearchParams } from "expo-router";
+import { useFocusEffect, useGlobalSearchParams, useLocalSearchParams, useRouter, useSegments } from "expo-router";
 import * as Haptics from "expo-haptics";
 import { getProductsResult } from "@/db";
 import { categoryIllustration } from "@/components/home/categoryIllustration";
 import { BrowseRow, browseRows, type BrowseItem } from "@/components/home/BrowseRow";
 import { pickIndex } from "@/components/home/SavedPicks";
-import { useFx } from "@/lib/exchange";
+import { getFxSync, useFx } from "@/lib/exchange";
+import { listingOptions, marketQuantity, MAX_MARKET_QUANTITY } from "@/lib/listingCart";
+import { createListingLogin, type PendingListing } from "@/lib/pendingListing";
+import { useCartStore } from "@/store/cart";
 import { GlassPressable } from "@/components/ui/Glass";
 import { usePrefersReduceMotion } from "@/lib/useReduceMotion";
 import { useBrowseCategories } from "@/components/home/useBrowseCategories";
@@ -109,7 +112,102 @@ export default function SearchScreen() {
   return (
     <RouteErrorBoundary>
       <SearchScreenContent key={account} useRouteDefaults={owner === null || owner === account} />
+      <ListingLoginReview />
     </RouteErrorBoundary>
+  );
+}
+
+// Keep only the product explicitly chosen before login across the account-keyed
+// search reset. The new account still has to confirm the add.
+function ListingLoginReview() {
+  const router = useRouter();
+  const section = useSegments()[0];
+  const { resume } = useGlobalSearchParams<{ resume?: string }>();
+  const account = useAuthStore(s => s.user?.id);
+  const so = useI18n().locale === "so";
+  const [intent, setIntent] = useState<PendingListing | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [bridge] = useState(() => createListingLogin(() => {
+    const s = useAuthStore.getState();
+    return s.initialized && !s.user && !s.session && !s.loading;
+  }, () => setIntent(null)));
+
+  useEffect(() => {
+    const unsubscribe = useAuthStore.subscribe((next, prev) => {
+      if (next.user?.id === prev.user?.id) return;
+      bridge.accountChanged(prev.user?.id, next.user?.id);
+      setIntent(null);
+    });
+    return () => { unsubscribe(); bridge.dispose(); };
+  }, [bridge]);
+  useEffect(() => {
+    if (section !== "search" && !(section === "(auth)" && resume === "1")) {
+      bridge.clear();
+      setIntent(null);
+    }
+  }, [bridge, section, resume]);
+  useFocusEffect(useCallback(() => {
+    const pending = bridge.focus(useAuthStore.getState().user?.id);
+    if (pending) Keyboard.dismiss();
+    setIntent(pending);
+    setFailed(false);
+    return () => { bridge.blur(); setIntent(null); };
+  }, [bridge]));
+
+  if (!intent || account !== intent.account) return null;
+  const { product, quantity } = intent;
+  const cancel = () => { bridge.clear(); setIntent(null); };
+  const confirm = () => {
+    const auth = useAuthStore.getState();
+    if (!auth.user || auth.user.accountActive === false || auth.session?.user.id !== auth.user.id) {
+      cancel();
+      return;
+    }
+    if (!bridge.confirm(intent, auth.user.id)) return;
+    const options = listingOptions(product);
+    const current = () => useCartStore.getState().items.find(line =>
+      line.product.id === product.id && line.product.marketplace === product.marketplace &&
+      Object.keys(line.selected_options ?? {}).length === Object.keys(options).length &&
+      Object.entries(options).every(([key, value]) => line.selected_options?.[key] === value))?.quantity ?? 0;
+    const expected = current() + quantity;
+    if (expected <= MAX_MARKET_QUANTITY) {
+      useCartStore.getState().addItem(product, quantity, options, { exchange_rate: getFxSync().cnyPerUsd });
+      if (current() === expected) {
+        setIntent(null);
+        router.push("/cart");
+        return;
+      }
+    }
+    setFailed(true);
+  };
+  return (
+    <Modal visible transparent animationType="fade" onRequestClose={cancel}>
+      <View style={styles.sortBackdrop}>
+        <SafeAreaView edges={["bottom"]} style={styles.sortPanel}>
+          <ScrollView>
+            <Text accessibilityRole="header" style={styles.resultText}>
+              {so ? "Ku dar dambiishaada?" : "Add to your cart?"}
+            </Text>
+            <Text style={styles.loginProduct}>
+              {(so && product.title_somali) || product.title_english || product.title_original}
+              {"\n"}{product.marketplace === "alibaba" ? "Alibaba.com" : product.marketplace} · {quantity} {marketQuantity(product).unit}
+            </Text>
+            {failed ? (
+              <Text accessibilityLiveRegion="polite" style={styles.failureText}>
+                {so ? "Alaabta lama darin. Hubi tirada dambiishaada." : "Item not added. Check the quantity in your cart."}
+              </Text>
+            ) : (
+              <GlassPressable accessibilityRole="button" tone="primary" style={styles.sortOption} onPress={confirm}>
+                <Text style={styles.sortOptionText}>{so ? "Ku dar dambiisha" : "Add to cart"}</Text>
+              </GlassPressable>
+            )}
+            <GlassPressable accessibilityRole="button" style={styles.sortOption} onPress={cancel}>
+              <Text style={styles.sortOptionText}>{so ? "Xir" : "Close"}</Text>
+            </GlassPressable>
+          </ScrollView>
+        </SafeAreaView>
+      </View>
+    </Modal>
   );
 }
 
@@ -591,6 +689,7 @@ function SearchScreenContent({ useRouteDefaults }: { useRouteDefaults: boolean }
 }
 
 const styles = StyleSheet.create({
+  loginProduct: { color: COLORS.textSecondary, fontFamily: FONTS.medium, fontSize: 15, marginVertical: SPACING.md },
   backBtn: { width: 44, height: 44, borderRadius: 22, justifyContent: "center", alignItems: "center" },
   handle: { width: 36, height: 4, borderRadius: 2, backgroundColor: COLORS.gray300, alignSelf: "center", marginBottom: 10 },
   optionGrid: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", paddingHorizontal: 2 },

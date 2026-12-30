@@ -56,6 +56,7 @@ const CART_KEY = cartOriginal.match(/CART_STORAGE_KEY\s*=\s*"([^"]+)"/)?.[1]
 assert.ok(CART_KEY, "CART_STORAGE_KEY could not be found in src/lib/constants.ts");
 
 const cartSource = cartOriginal
+  .replace('"@/lib/listingCart"', '"../src/lib/listingCart.ts"')
   .replace('import AsyncStorage from "@react-native-async-storage/async-storage";', "const AsyncStorage = globalThis.__storage;")
   .replace('import { getFxSync } from "@/lib/exchange";', "const getFxSync = () => globalThis.__fx();")
   .replace('import { CART_STORAGE_KEY } from "@/lib/constants";', `const CART_STORAGE_KEY = ${JSON.stringify(CART_KEY)};`);
@@ -433,6 +434,116 @@ await check("a screen crash lands on a boundary with a way back", async () => {
   for (const route of ["app/cart/index.tsx", "app/search/index.tsx", "app/orders/[id].tsx", "app/product/[id].tsx"]) {
     assert.match(read(route), /<RouteErrorBoundary>/, `${route} must render inside a boundary`);
   }
+});
+
+const { listingProduct, listingQuantity, listingMessage, marketCartIssue, listingOptions } = await import("../src/lib/listingCart.ts");
+const { createListingLogin, stageListingForLogin } = await import("../src/lib/pendingListing.ts");
+const { priceBasket } = await import("../src/lib/basketPricing.ts");
+const supplier = {
+  market: "1688", id: "2026123030", title: "Bags 2026, 500 sold", currency: "CNY",
+  url: "https://detail.1688.com/offer/2026123030.html?utm=remove", image: "https://s.alicdn.com/a.jpg",
+  minimum: "10件起批", orderIncrement: 6, seller: "Example", indicativeFrom: 35, indicativeTo: 70,
+  priceTiers: [{ minQty: 10, maxQty: 23, price: 70 }, { minQty: 24, maxQty: null, price: 35 }],
+};
+
+await check("supplier MOQ identifies counts and units without reading pack sizes or sales as minimums", () => {
+  for (const [minimum, qty, unit] of [[1,1,"units"],["1,000 pieces",1000,"pcs"],["MOQ: 5 sets",5,"sets"],
+    ["１０双起批",10,"pairs"],["最小起订量：20件",20,"pcs"],["30 pieces (Min. Order)",30,"pcs"],
+    ["5 kg",5,"kg"],["3 cartons",3,"cartons"],["8 packs",8,"packs"],["2 平方米",2,"m²"]]) {
+    assert.deepEqual(listingQuantity({minimum}),{minimum:qty,unit,step:1,first:qty},String(minimum));
+  }
+  for (const minimum of ["5-100", "2025 style", "50 sold", null, 0, 2.5, 100001, "8 x 10", "12 pcs or 4 packs"])
+    assert.equal(listingQuantity({minimum}).minimum,null);
+  assert.equal(listingQuantity({minimum:"2 boxes", minimumUnit:"pairs"}).minimum,null);
+  assert.equal(listingQuantity(supplier).first,12);
+});
+
+await check("real cart enforces supplier minimum, multiples, tier changes, currency and account scope", async () => {
+  fxRate = 7;
+  const { mod } = await freshCart();
+  await mod.setCartScope("customer");
+  const store = mod.useCartStore.getState;
+  const p = listingProduct(supplier);
+  for (const qty of [1, 10, -1, 0, 12.1, 100002]) store().addItem(p,qty);
+  assert.equal(store().items.length,0);
+  store().addItem(p,12);
+  const line = () => store().items[0];
+  assert.equal(line().price_usd_estimated,10);
+  assert.equal(line().product.source_url,supplier.url.split("?")[0]);
+  assert.deepEqual(line().selected_options, {ID:supplier.id,Unit:"pcs"});
+  assert.equal(line().product.stock_status,"unknown");
+  assert.equal(marketCartIssue(line(),"en"),null);
+  store().addItem(p,12);
+  assert.equal(store().items.length,1);
+  assert.equal(line().quantity,24);
+  assert.equal(line().price_cny_snapshot,35);
+  assert.equal(line().price_usd_estimated,5);
+  for (const qty of [0, 5, 10, 23, NaN, 100001]) store().updateQuantity(line().id,qty);
+  assert.equal(line().quantity,24);
+  assert.ok(marketCartIssue({...line(),price_cny_snapshot:70},"so"));
+  store().updateQuantity(line().id,18);
+  assert.equal(line().price_cny_snapshot,70);
+  await flush();
+  await mod.setCartScope("staff");
+  assert.equal(store().items.length,0);
+  await mod.setCartScope("customer");
+  assert.equal(line().quantity,18);
+  assert.equal(marketCartIssue(line(),"en"),null);
+  store().removeItem(line().id);
+  assert.equal(store().items.length,0);
+});
+
+await check("Alibaba and 1688 IDs coexist and the $150 goods floor applies once to mixed orders", async () => {
+  fxRate = 7;
+  const { mod } = await freshCart();
+  const store = mod.useCartStore.getState;
+  store().addItem(listingProduct(supplier),12);
+  assert.equal(priceBasket(store().items,7).missing,3000);
+  const other = listingProduct({ ...supplier,market:"alibaba",currency:"USD",minimum:"5 pairs",orderIncrement:1,
+    url:"https://www.alibaba.com/product-detail/bag_2026123030.html", indicativeFrom:4, indicativeTo:6, priceTiers:undefined });
+  store().addItem(other,5,listingOptions(other));
+  assert.equal(store().items.length,2);
+  assert.equal(store().items[1].price_cny_snapshot,0);
+  assert.equal(store().items[1].price_usd_estimated,6);
+  assert.equal(priceBasket(store().items,7).goods,15000);
+  assert.equal(priceBasket(store().items,7,{goods:15000,fee:1200}).kind,"ready");
+});
+
+await check("unverified links, missing prices and missing minimums cannot create false checkout lines", async () => {
+  const { mod } = await freshCart();
+  for (const patch of [{minimum:null},{minimum:"10 cm x 7 cm"},{url:"https://detail.1688.com/offer/7.html"},
+    {url:"https://detail.1688.com.invalid/offer/2026123030.html"},{indicativeFrom:null,indicativeTo:null,priceTiers:[]}])
+    mod.useCartStore.getState().addItem(listingProduct({...supplier,...patch}),12);
+  assert.equal(mod.useCartStore.getState().items.length,0);
+  const msg = listingMessage(supplier,18,"en");
+  assert.match(msg,/18 pcs/);
+  assert.match(msg,/2026123030/);
+  assert.doesNotMatch(msg,/utm|alicdn/);
+  assert.match(listingMessage({...supplier,minimum:null},null,"en"),/confirm the minimum/);
+});
+
+await check("a guest login carries only one selected product and requires fresh account confirmation", () => {
+  const login = createListingLogin(() => true, () => {});
+  try {
+    const p = listingProduct(supplier);
+    login.focus(undefined);
+    assert.equal(stageListingForLogin(p,12),true);
+    assert.equal(stageListingForLogin(p,24),false);
+    login.blur();
+    login.accountChanged(undefined,"customer");
+    const item = login.focus("customer");
+    assert.equal(item.quantity,12);
+    assert.equal(login.confirm(item,"other"),false);
+    assert.equal(login.confirm(item,"customer"),true);
+    assert.equal(login.confirm(item,"customer"),false);
+    login.focus(undefined);
+    stageListingForLogin(p,24);
+    login.blur();
+    login.focus(undefined);
+    login.blur();
+    login.accountChanged(undefined,"other");
+    assert.equal(login.focus("other"),null);
+  } finally { login.dispose(); }
 });
 
 // ── report ────────────────────────────────────────────────────────────────────

@@ -20,6 +20,7 @@ import { useAuthStore } from "@/store/auth";
 import { GlassFace, GlassPressable } from "@/components/ui/Glass";
 import { SearchCamera, photoSearchError, type PhotoRequest } from "./SearchCamera";
 import { SearchResults } from "./SearchResults";
+import { listingLink, listingProduct, marketLineIssue, marketQuantity } from "@/lib/listingCart";
 import { keywordResults, runWithSearchDeadline, type KeywordMatches } from "@/lib/unifiedSearch";
 import { MarketChoice, MarketLogo, names, type Selection } from "./SearchMarkets";
 
@@ -266,6 +267,38 @@ function Studio({
     }
   }
 
+  // The buyer explicitly requested this product. Resolve exactly one item
+  // and discard the response if they left it or changed accounts.
+  async function checkListing(item: Listing, signal: AbortSignal) {
+    const url = listingLink(item);
+    if (!url || !result || !selected || signal.aborted) throw new Error("unverified_result");
+    const controller = new AbortController();
+    const cancel = () => controller.abort();
+    signal.addEventListener("abort", cancel);
+    try {
+      const detail = await runWithSearchDeadline(controller, async () =>
+        preview ? searchStaffMarket({ text: url, market: item.market, kind: "link" },
+          await staffCredentials(controller.signal), controller.signal)
+          : searchMarkets({ text: url, market: item.market }, controller.signal), 18_000);
+      const row = detail.sources[0]?.items[0];
+      if (signal.aborted || controller.signal.aborted || useAuthStore.getState().user?.id !== account ||
+          detail.kind !== "link" || detail.sources.length !== 1 || detail.sources[0].items.length !== 1 ||
+          !row || row.id !== item.id || row.market !== item.market || row.currency !== item.currency ||
+          !listingLink(row)) throw new Error("unverified_result");
+      const updated = { ...row, image: row.image ?? item.image, seller: row.seller ?? item.seller };
+      const product = listingProduct(updated);
+      if (marketLineIssue(product, marketQuantity(product).first, locale)) throw new Error("incomplete");
+      const sources = result.sources.map(source => source.market !== row.market ? source : {
+        ...source, items: source.items.map(old => old.id === row.id ? updated : old),
+      });
+      if (keyword) matches.current[row.market] = sources.find(s => s.market === row.market);
+      setResult({ ...result, sources });
+      setSelected(updated);
+    } finally {
+      signal.removeEventListener("abort", cancel);
+    }
+  }
+
   const nested = draft !== null || !!selected || camera || (!keyword && (!!result || busy));
   const heading = draft !== null ? l("Quote draft", "Codsi qiime")
     : selected ? l("Product details", "Faahfaahinta")
@@ -367,10 +400,6 @@ function Studio({
               : market === "auto" ? l("Search markets", "Ka raadi suuqyada")
               : l("Search " + names[market], "Ka raadi " + names[market])}</Text>
           </GlassPressable>
-          <GlassPressable accessibilityRole="button" accessibilityLabel={l("Draft a request","Qor codsi")}
-            onPress={() => editDraft(text)} style={styles.square}>
-            <FileText size={19} color={COLORS.primaryDark} />
-          </GlassPressable>
           {savedButton}
         </View>
       ) : null}
@@ -439,9 +468,7 @@ function Studio({
           </View>}
           <SearchResults key={market} unified={keyword}
             result={result} selected={selected} setSelected={setSelected} onBack={back}
-            onDraft={(item) => editDraft(item
-              ? [names[item.market] + " · #" + item.id, item.title, item.url].filter(Boolean).join("\n")
-              : result.kind === "photo" ? l("I can provide a photo separately.", "Sawirka gooni ayaan u bixin karaa.") : text)}
+            onCheck={checkListing}
           />
           </>
         ) : camera ? (

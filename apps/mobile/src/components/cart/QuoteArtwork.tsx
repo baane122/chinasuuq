@@ -66,7 +66,9 @@ export const QuoteArtwork = forwardRef<React.ComponentRef<typeof View>, Props>(f
       </LinearGradient>
       <View style={s.body}>
         <View style={s.line}>
-          <Text style={s.tag}>{pieces} {l(pieces === 1 ? "PIECE" : "PIECES", "XABBO")}</Text>
+          <Text style={s.tag}>{review.supplierUnits
+            ? lines.length + " " + l(lines.length === 1 ? "PRODUCT" : "PRODUCTS", "NOOC")
+            : pieces + " " + l(pieces === 1 ? "PIECE" : "PIECES", "XABBO")}</Text>
           <Text style={s.muted}>{method} · USD</Text>
         </View>
         {lines.map((item, index) => (

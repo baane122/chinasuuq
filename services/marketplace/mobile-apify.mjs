@@ -1,4 +1,5 @@
 // Free-only mobile gateway. All prices are maximum reservations in millionths of USD.
+import { orderFields } from './listing-fields.mjs';
 import { requestJson } from './http.mjs';
 import { parseProductLink } from './product-link.mjs';
 
@@ -180,7 +181,7 @@ function readRows(rows, m, k, q, n) {
       image: photo(m, r.image ?? r.imageUrl ?? r.images?.[0]),
       currency,
       indicativeFrom: price,
-      minimum: positive(r.minOrderQuantity ?? r.minimumOrderQuantity ?? r.moq),
+      ...orderFields(r),
       seller: str(r.shopName) || str(r.supplierName) || null,
     });
     if (out.size >= n) break;

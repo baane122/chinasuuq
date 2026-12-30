@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { isMarketProduct, marketSnapshot, listingOptions } from "@/lib/listingCart";
 import { getFxSync } from "@/lib/exchange";
 import { CART_STORAGE_KEY } from "@/lib/constants";
 import type { CartItem, Product } from "@/types";
@@ -85,6 +86,13 @@ export const useCartStore = create<CartStore>()(
     (set, get) => ({
       items: [],
       addItem: (product, quantity, options = {}, meta = {}) => {
+        const supplier = isMarketProduct(product);
+        if (supplier) {
+          // Never rely on the view alone. Recheck the increment and the total
+          // after merging an existing supplier line before committing any money.
+          options = listingOptions(product);
+          if (!Number.isSafeInteger(quantity) || quantity <= 0) return;
+        }
         const existing = get().items.find(
           (i) =>
             i.product.id === product.id &&
@@ -92,11 +100,16 @@ export const useCartStore = create<CartStore>()(
             Object.keys(i.selected_options ?? {}).length === Object.keys(options).length &&
             Object.entries(options).every(([key, value]) => i.selected_options?.[key] === value)
         );
-        const cny = product.price_cny_min || product.price_cny_max || 0;
         // Stamp the same CNY-per-USD rate we used for the math; the caller's
         // capture-time rate wins, otherwise read the live FX store.
         const fxRate =
           Number(meta.exchange_rate) > 0 ? Number(meta.exchange_rate) : getFxSync().cnyPerUsd;
+        if (supplier) {
+          const capture = marketSnapshot(product, (existing?.quantity ?? 0) + quantity, fxRate);
+          if (!capture) return;
+          product = capture;
+        }
+        const cny = product.price_cny_min || product.price_cny_max || 0;
         const usdFromCny = cny > 0 ? cny / fxRate : 0;
         // When there is a yuan cost, USD is DERIVED from it at the rate we
         // stamp — that is the only way `exchange_rate` is honestly "the rate
@@ -162,6 +175,18 @@ export const useCartStore = create<CartStore>()(
       removeItem: (id) =>
         set({ items: get().items.filter((i) => i.id !== id) }),
       updateQuantity: (id, quantity) => {
+        const line = get().items.find(i => i.id === id);
+        if (line && isMarketProduct(line.product)) {
+          // Deletion uses removeItem. Never turn a decrease below MOQ into a deletion.
+          const rate = getFxSync().cnyPerUsd;
+          const next = marketSnapshot(line.product, quantity, rate);
+          if (!next) return;
+          set({ items: get().items.map(i => i.id === id ? {
+            ...i, quantity, product: next, exchange_rate: rate,
+            price_cny_snapshot: next.price_cny_min, price_usd_estimated: next.price_usd_estimated,
+          } : i) });
+          return;
+        }
         if (quantity <= 0) {
           set({ items: get().items.filter((i) => i.id !== id) });
         } else {

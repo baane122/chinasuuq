@@ -14,8 +14,9 @@ interface CartItemProps {
   variant: string;
   quantity: number;
   price: string;
-  onIncrease: () => void;
-  onDecrease: () => void;
+  /** Omit a direction at a supplier or basket quantity limit. */
+  onIncrease?: () => void;
+  onDecrease?: () => void;
   onRemove: () => void;
   /**
    * Inline MOQ warning — never a modal: a customer mid-edit must see the rule
@@ -61,11 +62,15 @@ export default function CartItem({
           {!!variant && <Text style={styles.variant}>{variant}</Text>}
           <Text style={styles.price}>{price}</Text>
           <View style={styles.qtyRow}>
-            <TouchableOpacity style={styles.qtyBtn} accessibilityRole="button" accessibilityLabel={so ? "Yaree tirada" : "Decrease quantity"} hitSlop={5} onPress={onDecrease} activeOpacity={0.7}>
+            <TouchableOpacity style={[styles.qtyBtn, !onDecrease && styles.disabled]} accessibilityRole="button"
+              disabled={!onDecrease} accessibilityState={{ disabled: !onDecrease }}
+              accessibilityLabel={so ? "Yaree tirada" : "Decrease quantity"} hitSlop={5} onPress={onDecrease} activeOpacity={0.7}>
               <Minus size={16} color={COLORS.black} />
             </TouchableOpacity>
             <Text style={styles.qtyNum}>{quantity}</Text>
-            <TouchableOpacity style={styles.qtyBtn} accessibilityRole="button" accessibilityLabel={so ? "Kordhi tirada" : "Increase quantity"} hitSlop={5} onPress={onIncrease} activeOpacity={0.7}>
+            <TouchableOpacity style={[styles.qtyBtn, !onIncrease && styles.disabled]} accessibilityRole="button"
+              disabled={!onIncrease} accessibilityState={{ disabled: !onIncrease }}
+              accessibilityLabel={so ? "Kordhi tirada" : "Increase quantity"} hitSlop={5} onPress={onIncrease} activeOpacity={0.7}>
               <Plus size={16} color={COLORS.black} />
             </TouchableOpacity>
             <TouchableOpacity style={styles.removeBtn} accessibilityRole="button" accessibilityLabel={so ? "Ka saar" : "Remove item"} hitSlop={5} onPress={onRemove} activeOpacity={0.7}>
@@ -152,6 +157,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     backgroundColor: COLORS.warmWhite,
   },
+  disabled: { opacity: 0.34 },
   qtyNum: {
     fontSize: 14,
     fontFamily: FONTS.semibold,

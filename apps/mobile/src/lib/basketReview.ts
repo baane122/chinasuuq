@@ -107,10 +107,14 @@ export function reviewBasket(items: readonly CartItem[], rate: number, city: Des
   ];
   return {
     basket, city, mode, method, freight, lines, rows, quote, so, invalidQuantity,
+    // A mixed basket may contain cartons, pairs and kilograms. Count lines
+    // in the summary and retain the actual supplier unit beside each item.
+    supplierUnits: items.some(item => !!item.product.market_order),
     pieces: lines.reduce((sum, line) => sum + line.quantity, 0),
     subtotalWithFee: basket.kind === "ready" ? usd(basket.total) : "",
     payment: "",
-    title: quote ? l("Quote request","Codsi qiime") : l("Basket estimate","Qiyaasta dalabka"),
+    title: items.some(item => !!item.product.market_order) && basket.kind === "ready"
+      ? l("Order request", "Codsi dalab") : quote ? l("Quote request","Codsi qiime") : l("Basket estimate","Qiyaasta dalabka"),
     note: l("Unpaid draft. Please confirm stock, prices and freight.", "Dalab aan la bixin. Fadlan hubi kaydka, qiimaha iyo rarista."),
     notice: basketNotice(basket, so),
   };
@@ -152,7 +156,9 @@ export function basketLink(review: BasketReview, reference: string, template?: s
     const body = copy?.replace(/\{(items|total)\}/g, (_, name) => name === "items" ? items : total) || items;
     const text = [
       `*ChinaSuuq · ${title}*`, reference,
-      `${city} · ${method} · ${pieces} ${so ? "xabbo" : pieces === 1 ? "piece" : "pieces"}`,
+      review.supplierUnits
+        ? `${city} · ${method} · ${lines.length} ${so ? "nooc" : lines.length === 1 ? "product" : "products"}`
+        : `${city} · ${method} · ${pieces} ${so ? "xabbo" : pieces === 1 ? "piece" : "pieces"}`,
       "", body, "", rows[0].join("  "), rows[1].join("  "),
       `*${so ? "Ka hor rarista" : "Before freight"}  ${total}*`, rows[2].join("  "),
       ...(freight === null ? [] : [rows[3].join("  ")]), "", note,

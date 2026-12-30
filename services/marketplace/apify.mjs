@@ -1,3 +1,4 @@
+import { orderFields } from './listing-fields.mjs';
 import { requestJson } from './http.mjs';
 
 // Community providers. The caller must authorize the source and reserve the full
@@ -99,11 +100,10 @@ function normalize(row, market, kind, needle) {
   // The Chinagoods monitor doesn't document its raw price unit. Its image
   // search provider explicitly quotes CNY. Never infer a conversion factor.
   const unpriced = row.priceNegotiable || (market === 'chinagoods' && kind !== 'photo');
-  const minimum = row.minOrderQuantity ?? row.minimumOrderQuantity ?? row.moq;
   return {
     id, title, url, image: productImage(market, row.image ?? row.imageUrl),
     currency: 'CNY', indicativeFrom: unpriced ? null : positive(row.priceCNY ?? row.priceMin ?? row.price),
-    minimum: plain(row.moqText) ?? positive(minimum) ?? plain(minimum),
+    ...orderFields(row),
     seller: plain(row.shopName) ?? plain(row.supplierName) ?? plain(row.supplier?.companyName)
   };
 }
@@ -113,7 +113,8 @@ const fields = [
   'status', 'source', 'matchConfidence', 'isAd', 'sponsored', 'offerId', 'productId',
   'productName', 'title', 'titleEn', 'titleZh', 'detailUrl', 'urlEn', 'url', 'productUrl',
   'image', 'imageUrl', 'price', 'priceMin', 'priceCNY', 'currency', 'priceNegotiable',
-  'moqText', 'moq', 'minOrderQuantity', 'minimumOrderQuantity', 'shopName', 'supplierName', 'supplier'
+  'moqText', 'moq', 'minOrderQuantity', 'minimumOrderQuantity', 'minOrder', 'min_order', 'min_order_quantity',
+  'moqUnit', 'minOrderUnit', 'unit', 'orderIncrement', 'order_increment', 'shopName', 'supplierName', 'supplier'
 ].join(',');
 
 export async function lookupApify({ market, kind, needle, secret, fetcher, limit = 10 }) {

@@ -37,6 +37,7 @@ import { formatUSD, generateOrderRef, WHATSAPP_NUMBER } from "@/lib/utils";
 import { createOrder, getSavedPaymentMethods, readAddresses, type SavedAddress, type SavedPaymentMethod } from "@/db";
 import { validateCartRemote } from "@/lib/cartValidateRemote";
 import { resolveMoq } from "@/lib/moqIngest";
+import { isMarketProduct, marketCartIssue, marketQuantity } from "@/lib/listingCart";
 import { SmartRoute } from "@/components/orders/SmartRoute";
 import { useBasketFee } from "@/lib/useBasketFee";
 import { priceBasket } from "@/lib/basketPricing";
@@ -93,6 +94,22 @@ function CheckoutScreenContent() {
     so ? "Hubi Dalabyadayda ka hor intaadan mar kale isku dayin." : "Check My Orders before trying again. Your cart has been kept."
   );
   const cartItems = useCartStore((s) => s.items);
+  // A supplier listing can be absent from the server catalogue. An unchecked
+  // server response never overrides its captured minimum or pack multiple.
+  const marketCheck = useMemo(() => {
+    let hasMarketItems = false;
+    for (const line of cartItems) {
+      const { product } = line;
+      if (!isMarketProduct(product)) continue;
+      hasMarketItems = true;
+      const issue = marketCartIssue(line, locale);
+      if (issue) {
+        const name = (so && product.title_somali) || product.title_english || product.title_original;
+        return { hasMarketItems, issue: name + " · " + issue };
+      }
+    }
+    return { hasMarketItems, issue: null };
+  }, [cartItems, locale, so]);
   const { city: target, mode } = useLocalSearchParams<{city?: string; mode?: string}>();
   const initialCity = typeof target === "string" && CITIES.includes(target) ? target : "";
   const user = useAuthStore((s) => s.user);
@@ -248,7 +265,7 @@ function CheckoutScreenContent() {
     return <SafeAreaView style={styles.container}><ScreenHeader fallback="/cart">{t("checkout.title")}</ScreenHeader><EmptyCart /></SafeAreaView>;
   }
 
-  if (basket.kind === "unquoted" && !submitting) {
+  if (basket.kind === "unquoted" && !marketCheck.issue && !submitting) {
     return <SafeAreaView style={styles.container}>
       <ScreenHeader fallback="/cart">{t("checkout.title")}</ScreenHeader>
       <View style={styles.reviewContent}>
@@ -261,12 +278,12 @@ function CheckoutScreenContent() {
     </SafeAreaView>;
   }
 
-  if (basket.kind !== "ready" && !submitting) {
+  if ((marketCheck.issue || basket.kind !== "ready") && !submitting) {
     return (
       <SafeAreaView style={styles.container}>
         <ScreenHeader fallback="/cart">{reviewTitle}</ScreenHeader>
         <ScrollView contentContainerStyle={styles.reviewContent}>
-          <Text style={styles.reviewText}>{basketNotice(basket, so)}</Text>
+          <Text style={styles.reviewText}>{marketCheck.issue ?? basketNotice(basket, so)}</Text>
           <GlassPressable tone="primary" accessibilityRole="button" style={styles.nextBtn} onPress={() => router.replace("/cart")}>
             <Text style={styles.nextBtnText}>{so ? "Hubi dambiisha" : "Review basket"}</Text>
           </GlassPressable>
@@ -338,10 +355,16 @@ function CheckoutScreenContent() {
       );
       return;
     }
+    if (marketCheck.issue) {
+      Alert.alert(reviewTitle, marketCheck.issue);
+      return;
+    }
     if (basket.kind !== "ready") return;
     // One resolution per line: it is the number the customer was shown, the
     // number the offline gate below tests, and the number the order keeps.
-    const resolutions = cartItems.map((it) => resolveMoq(it.product));
+    const resolutions = cartItems.map((it) => isMarketProduct(it.product)
+      ? { displayMoq: marketQuantity(it.product).minimum, enforce: true }
+      : resolveMoq(it.product));
 
     // Server-authoritative MOQ/stock gate (best-effort: offline never blocks)
     // and the live-rate pull are independent network calls: run them
@@ -641,6 +664,10 @@ function CheckoutScreenContent() {
         <View style={styles.divider} />
         <View style={styles.summaryRow}><Text style={styles.totalLabel}>{so ? "Ka hor rarista" : "Before freight"}</Text><Text style={styles.totalValue}>{formatUSD(grandTotal)}</Text></View>
         <View style={styles.shippingNote}><Text style={styles.shippingNoteText}>{t("checkout.shipping")} · {shippingMethod === "air" ? t("checkout.airFreight") : t("checkout.seaFreight")} · {shippingQuoteText(estimatedShipping)} · {arrival}</Text></View>
+        {marketCheck.hasMarketItems && <Text style={styles.paymentHint}>
+          {so ? "ChinaSuuq ayaa hubinaysa qiimaha iyo kaydka. Lacag lagama jarayo marka aad dalbato."
+            : "Supplier prices and stock are pending confirmation. Placing the order takes no payment."}
+        </Text>}
       </View>
       <View style={styles.infoSummary}>
         <Text style={styles.infoLabel}>{t("checkout.contact")} · {fullName}</Text>

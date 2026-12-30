@@ -71,7 +71,7 @@ test('link mode queries the exact offer and parses each marketplace’s detail a
       price_range: tiers, shop: { company: 'Seller' } }, { image: first.image, minimum: 5, seller: 'Seller' }],
     ['alibaba', 'id', '456', { ...second, price_min: undefined, image: undefined, images: [second.image],
       price: { currency: 'USD', tiers }, min_order: { quantity: 20, unit: 'pieces' } },
-      { image: second.image, minimum: 20, seller: 'Sample supplier' }]
+      { image: second.image, minimum: 20, minimumUnit: 'pieces', seller: 'Sample supplier' }]
   ]) {
     const options = { market, kind: 'link', needle: id };
     const { lookup, calls } = fixture(payload, options);
@@ -79,7 +79,9 @@ test('link mode queries the exact offer and parses each marketplace’s detail a
     assert.equal(calls[0].url.pathname, '/' + market + '/v1/product');
     assert.deepEqual(Object.fromEntries(calls[0].url.searchParams), { [key]: id, fresh: '1', raw: '0' });
     assert.deepEqual(items, [{ id, title: payload.title, url: payload.url, currency: payload.currency,
-      indicativeFrom: 6, ...expected }]);
+      indicativeFrom: 6, indicativeTo: 9, priceTiers: [
+        { minQty: 20, maxQty: 99, price: 9 }, { minQty: 100, maxQty: null, price: 6 }
+      ], ...expected }]);
     await assert.rejects(fixture(payload, { ...options, needle: '789' }).lookup(), /Unexpected marketplace/);
   }
 });

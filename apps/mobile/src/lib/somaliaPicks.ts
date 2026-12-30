@@ -35,6 +35,7 @@ export function illustrationFor(title?: string | null) {
 }
 
 export type ListingMedia = {
+  attributes?: Record<string, string>;
   images?: readonly string[] | null;
   title_english?: string | null;
   title_somali?: string | null;
@@ -53,6 +54,7 @@ export function listingMedia(item: ListingMedia, extraUri?: string | null, extra
     if (bundled) pick ??= bundled;
     else if (!photos.includes(uri)) photos.push(uri);
   }
+  if (item.attributes?.chinasuuq_origin === "market-search") return { photos, pick: undefined };
   pick ??= byTitle(item.title_english) ?? byTitle(item.title_somali) ?? byTitle(item.title_original) ?? byTitle(extraTitle);
   return { photos, pick };
 }

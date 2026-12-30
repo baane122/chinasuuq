@@ -1,4 +1,4 @@
-import { httpsUrl, productUrl, photo, plain, positive } from './listing-fields.mjs';
+import { httpsUrl, productUrl, photo, plain, positive, orderFields, upperPrice, tierFields } from './listing-fields.mjs';
 import { requestJson } from './http.mjs';
 
 // https://api.sh/docs/1688-search, 1688-product, alibaba-search, alibaba-image-search, alibaba-product
@@ -6,15 +6,17 @@ import { requestJson } from './http.mjs';
 const numericId = /^[1-9]\d{0,31}$/;
 const problem = () => new Error('Unexpected marketplace response');
 
-function fromTiers(tiers) {
-  if (tiers == null) return null;
+function fromTiers(tiers, currency) {
+  if (tiers == null) return {};
   if (!Array.isArray(tiers)) throw problem();
-  let from = null;
+  let from = null, to = null;
   for (const tier of tiers) {
+    if (tier?.currency != null && tier.currency !== currency) throw problem();
     const amount = positive(tier?.price);
+    if (amount && (to === null || amount > to)) to = amount;
     if (amount && (from === null || amount < from)) from = amount;
   }
-  return from;
+  return { from, to };
 }
 
 function normalize(row, domestic, requestedId) {
@@ -27,23 +29,25 @@ function normalize(row, domestic, requestedId) {
   const currency = domestic ? 'CNY' : 'USD';
   const quotedCurrency = requestedId && !domestic ? row.price?.currency ?? row.currency : row.currency;
   if (quotedCurrency != null && quotedCurrency !== currency) throw problem();
-  const indicativeFrom = requestedId
-    ? fromTiers(domestic ? row.price_range : row.price?.tiers)
-    : positive(domestic ? row.price : row.price_min);
-  const minimum = domestic ? row.min_order_quantity ?? row.min_order : row.min_order?.quantity ?? row.min_order;
+  const tiers = requestedId ? (domestic ? row.price_range : row.price?.tiers) : row.quantity_prices;
+  const bounds = requestedId ? fromTiers(tiers, currency) : {};
+  const indicativeFrom = requestedId ? bounds.from ?? null : positive(domestic ? row.price : row.price_min);
+  const high = requestedId ? bounds.to : row.price_max;
+  const order = orderFields(row);
   const seller = domestic ? row.shop?.company ?? row.shop?.name : row.supplier?.name;
   return {
     id, title, image: photo(row.image) ?? photo(row.images?.[0]),
     url: productUrl(row.url, domestic, id), currency, indicativeFrom,
-    minimum: positive(minimum) ?? plain(minimum), seller: plain(seller)
+    ...upperPrice(indicativeFrom, high), ...tierFields(tiers, currency, indicativeFrom, high, order.minimumUnit),
+    ...order, seller: plain(seller)
   };
 }
 
-export async function lookupApish({ market, kind, needle, secret, fetcher, limit = 10, keyword = false }) {
+export async function lookupApish({ market, kind, needle, secret, fetcher, limit = 10, keyword = false, detail = false }) {
   const domestic = market === '1688';
   const maxItems = keyword && kind === 'text' ? (domestic ? 60 : 48) : 20;
   if ((!domestic && market !== 'alibaba') || !['text', 'photo', 'link'].includes(kind) ||
-      (keyword && kind !== 'text') ||
+      (keyword && kind !== 'text') || (detail && kind !== 'link') ||
       typeof fetcher !== 'function' || typeof secret !== 'string' || !secret.trim() ||
       !Number.isInteger(limit) || limit < 1 || limit > maxItems ||
       typeof needle !== 'string' || !needle.trim() ||
@@ -67,7 +71,7 @@ export async function lookupApish({ market, kind, needle, secret, fetcher, limit
   url.searchParams.set('raw', '0');
   const data = await requestJson(fetcher, url.href, {
     method: 'GET', headers: { 'x-api-key': secret }
-  }, keyword ? 12_000 : 90_000, 4_000_000);
+  }, keyword || detail ? 12_000 : 90_000, 4_000_000);
   if (data?.credits_used !== 1)
     throw Object.assign(new Error('Unexpected credit use'), { code: 'UNEXPECTED_CREDITS' });
   if (data.success === false || (data.cached != null && typeof data.cached !== 'boolean')) throw problem();
@@ -86,6 +90,7 @@ export async function lookupApish({ market, kind, needle, secret, fetcher, limit
       if (!keyword) throw err;
       continue;
     }
+    if (detail && !item?.url) throw problem();
     if (keyword && !item?.url) continue;
     if (item && !items.has(item.id)) items.set(item.id, item);
     if (items.size === limit) break;

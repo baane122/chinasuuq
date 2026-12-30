@@ -15,7 +15,7 @@ export function basketDocument(
   photos: readonly string[], logo = "",
 ) {
   const l = (en: string, so: string) => r.so ? so : en;
-  const pieces = r.pieces;
+  const pieces = r.supplierUnits ? r.lines.length : r.pieces;
   const rows = r.lines.map((line, i) => {
     const art = photo(photos[i], `<span class="fallback">#${i + 1}</span>`);
     const details = [line.source, line.variant].filter(Boolean).join(" · ");
@@ -34,7 +34,8 @@ export function basketDocument(
     ? amount([l("Goods + fee", "Alaabta + khidmadda"), r.subtotalWithFee], r.freight === null ? "key" : "subtotal")
     : "";
   const marked = photo(logo, '<b>China<span>Suuq</span></b>');
-  const units = pieces === 1 ? l("piece", "xabbo") : l("pieces", "xabbo");
+  const units = r.supplierUnits ? l(pieces === 1 ? "product" : "products", "nooc")
+    : pieces === 1 ? l("piece", "xabbo") : l("pieces", "xabbo");
   const routeIcon = r.mode === "sea"
     ? '<path d="M5 14V7h14v7M9 7V3h6v4m-10 11-2-5 9-3 9 3-2 5M2 20q3 2 5 0 2 2 5 0 3 2 5 0 2 2 5 0"/>'
     : '<path d="m3 16 3 1 9-8-11-4 2-2 13 2 2-2q3-1 2 2l-3 4 1 12-2 1-4-10-7 7 1 3-1 1-6-6z"/>';

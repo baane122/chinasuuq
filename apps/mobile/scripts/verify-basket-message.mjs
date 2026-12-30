@@ -38,6 +38,13 @@ for (const so of [false, true]) {
   assert.ok(many.shortened && many.url.length <= 1850);
   assert.match(decodeURIComponent(many.url), /PDF/);
 }
+const mixed = api.reviewBasket(items.map((item,i) => ({
+  ...item, selected_options: {ID:String(120000 + i), Unit:i ? "pairs" : "cartons"},
+  product: {...item.product, market_order: {unit:i ? "pairs" : "cartons"}},
+})), 6.6, "Hargeisa", "air", "en", {goods:27545,fee:2204});
+const supplierMessage = new URL(api.basketLink(mixed,ref).url).searchParams.get("text");
+for (const value of ["Order request", "3 products", "cartons", "pairs", "120000"]) assert.ok(supplierMessage.includes(value));
+assert.doesNotMatch(supplierMessage, /38 pieces/);
 for (const en of ["{address} {items}", "{total}", "{items}" + "a".repeat(600)]) {
   assert.equal(api.publishedBasketCopy({version: 1, basket: {en}}, false), undefined);
 }

@@ -27,8 +27,9 @@ import { destination, type Destination, type FreightMode } from "@/lib/basketPri
 import { useBasketFee } from "@/lib/useBasketFee";
 import { reviewBasket } from "@/lib/basketReview";
 import { BasketFigures, BasketReviewSheet, DeliveryPicker } from "@/components/cart/BasketReview";
-import type { Marketplace } from "@/types";
+import type { CartItem as CartLine, Locale, Marketplace } from "@/types";
 import { moqOrderRules, describeMoq } from "@/lib/moqIngest";
+import { isMarketProduct, marketCartIssue, marketLineIssue, marketQuantity, MAX_MARKET_QUANTITY } from "@/lib/listingCart";
 import { validateCartItem } from "@/lib/cartValidation";
 import { RouteErrorBoundary } from "@/components/ui/ErrorBoundary";
 
@@ -43,11 +44,37 @@ const MARKET_NAMES: Record<string, string> = {
 
 const MARKET_COLORS: Record<string, string> = {
   "1688": "#FF5000",
+  alibaba: "#FF6A00",
   taobao: "#FF7400",
   yiwugo: "#1A8CFF",
   chinagoods: "#E60012",
   chinasuuq: "#FF5A0A",
 };
+
+// A supplier may sell pairs, sets or cartons. Step through the supplier's
+// units and repair an older, unaligned quantity in a single tap.
+function marketControls(item: CartLine, locale: Locale) {
+  const { product, quantity } = item;
+  const { first, minimum, step, unit } = marketQuantity(product);
+  const issue = marketCartIssue(item, locale);
+  const notes: string[] = [];
+  if (minimum !== null) {
+    const floor = (locale === "so" ? "Dalabka ugu yar " : "Minimum order ") + minimum + " " + unit;
+    const multiple = (locale === "so" ? "ku dar " : "increments of ") + step + " " + unit;
+    notes.push(step > 1 ? floor + " · " + multiple : floor);
+  }
+  const usable = (n: number) => minimum !== null && Number.isSafeInteger(n) && n >= first &&
+    n <= MAX_MARKET_QUANTITY && !marketLineIssue(product, n, locale) ? n : null;
+  const offset = (quantity - first) / step;
+  const up = usable(first + Math.max(0, Math.floor(offset) + 1) * step);
+  const down = usable(first + (Math.ceil(offset) - 1) * step);
+  // Reapplying a valid quantity refreshes a stale tier without adding units.
+  const fixTo = issue ? usable(quantity) ?? up ?? down ?? usable(first) : null;
+  return {
+    check: { status: issue ? "needs_review" : "valid", problems: issue ? [issue] : [], fixTo },
+    notes, up, down,
+  };
+}
 
 /**
  * The cart is where the customer's money is assembled, so it gets its own
@@ -125,6 +152,9 @@ function CartScreenContent() {
   const lines = useMemo(
     () =>
       items.map((item, index) => {
+        if (isMarketProduct(item.product)) {
+          return { item, index, ...marketControls(item, locale) };
+        }
         const { rules, resolution, structure } = moqOrderRules(
           item.product,
           item.product.moq_raw_text
@@ -155,12 +185,14 @@ function CartScreenContent() {
               : `Add ${next.minQty - item.quantity} more → ¥${next.priceCny.toFixed(2)}/pc`
           );
         }
-        return { item, check, notes, index };
+        return { item, check, notes, index, up: item.quantity + 1, down: item.quantity - 1 };
       }),
     [items, locale]
   );
 
   const blockedLines = lines.filter((l) => l.check.status === "needs_review").length;
+  const hasMarketItems = items.some(item => isMarketProduct(item.product));
+  const marketBlocked = lines.some(l => isMarketProduct(l.item.product) && l.check.status === "needs_review");
 
   // Group items by marketplace
   const grouped = useMemo(() => {
@@ -224,24 +256,30 @@ function CartScreenContent() {
                   <Text style={styles.groupName}>{MARKET_NAMES[mkt] || mkt}</Text>
                   <Text style={styles.groupCount}>{groupLines.length}</Text>
                 </View>
-                {groupLines.map(({ item, check, notes, index }) => (
+                {groupLines.map(({ item, check, notes, index, up, down }) => (
                   <CartItem
                     key={item.id}
                     product={item.product}
                     title={(locale === "so" && item.product.title_somali) || item.product.title_english || item.product.title_somali || t("common.item")}
                     variant={describeCartOptions(item) || ""}
                     quantity={item.quantity}
-                    price={review.lines[index].each}
+                    price={isMarketProduct(item.product)
+                      ? check.problems.length || review.basket.kind === "invalid"
+                        ? so ? "Qiimaha waa la hubinayaa" : "Price pending review"
+                        : `${review.lines[index].each} × ${item.quantity} ≈ ${review.lines[index].amount}`
+                      : review.lines[index].each}
                     warning={check.problems[0] ?? null}
                     fixLabel={
-                      check.fixTo && check.fixTo !== item.quantity
+                      check.fixTo === item.quantity
+                        ? so ? "Dib u xisaabi" : "Recalculate"
+                        : check.fixTo
                         ? locale === "so"
                           ? `Ka dhig ${check.fixTo}`
                           : `Set ${check.fixTo}`
                         : null
                     }
                     onFix={
-                      check.fixTo && check.fixTo !== item.quantity
+                      check.fixTo
                         ? () => {
                             Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
                             updateQuantity(item.id, check.fixTo!);
@@ -249,13 +287,13 @@ function CartScreenContent() {
                         : undefined
                     }
                     notes={notes}
-                    onIncrease={() => {
+                    onIncrease={up === null ? undefined : () => {
                       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                      updateQuantity(item.id, item.quantity + 1);
+                      updateQuantity(item.id, up);
                     }}
-                    onDecrease={() => {
+                    onDecrease={down === null ? undefined : () => {
                       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                      updateQuantity(item.id, item.quantity - 1);
+                      updateQuantity(item.id, down);
                     }}
                     onRemove={() => {
                       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
@@ -273,8 +311,12 @@ function CartScreenContent() {
               </View>
             ))}
             <DeliveryPicker review={review} onCity={setCity} onMode={setMode} />
-            <BasketFigures review={review} />
-            {feeFailed && <Text style={styles.reviewStripText}>
+            {!marketBlocked && <BasketFigures review={review} />}
+            {hasMarketItems && <Text style={styles.reviewStripText}>
+              {so ? "Qiimuhu waa qiyaas. ChinaSuuq ayaa hubinaysa qiimaha iyo kaydka ka hor iibka."
+                : "Prices are estimates. ChinaSuuq checks supplier prices and stock before purchase."}
+            </Text>}
+            {!marketBlocked && feeFailed && <Text style={styles.reviewStripText}>
               {so ? "Khidmadda lama helin. Isku day mar kale ama codso qiime." : "Couldn’t load the fee. Retry or request a quote."}
             </Text>}
             <View style={styles.bottomSpacer} />
@@ -285,7 +327,10 @@ function CartScreenContent() {
             {blockedLines > 0 && (
               <View style={styles.reviewStrip}>
                 <Text style={styles.reviewStripText}>
-                  {locale === "en"
+                  {hasMarketItems
+                    ? so ? "Hubi shuruudaha alaabta la calaamadeeyay ka hor intaadan dalban."
+                      : "Check the highlighted supplier requirements before checkout."
+                    : locale === "en"
                     ? `${blockedLines} ${blockedLines === 1 ? "item needs" : "items need"} a quantity change. Check the highlighted items.`
                     : `Tirada ${blockedLines} shay ayaa u baahan in wax laga beddelo. Hubi kuwa la calaamadeeyay.`}
                 </Text>
@@ -293,7 +338,7 @@ function CartScreenContent() {
             )}
 
             <View style={[styles.actions, sideBySide && styles.actionsWide]}>
-              {(checkingFee || feeFailed) && <GlassPressable tone="primary" disabled={checkingFee}
+              {!marketBlocked && (checkingFee || feeFailed) && <GlassPressable tone="primary" disabled={checkingFee}
                 style={[styles.checkoutBtn, sideBySide && styles.wideButton]} onPress={retryFee}>
                 <Text style={styles.checkoutText}>{checkingFee ? (so ? "Waa la xisaabinayaa…" : "Calculating…")
                   : (so ? "Isku day mar kale" : "Retry fee")}</Text>
@@ -308,11 +353,13 @@ function CartScreenContent() {
               >
                 <Text style={styles.checkoutText}>{t("cart.checkout")}</Text>
               </GlassPressable>}
-              {checkingFee ? null : canReview ? (
+              {checkingFee && !marketBlocked ? null : canReview ? (
                 <GlassPressable style={[styles.whatsappBtn, sideBySide && styles.wideButton]} accessibilityRole="button"
                   onPress={() => setSharing(true)}>
                   <MessageCircle size={18} color="#167347" />
-                  <Text style={styles.whatsappText}>{review.quote
+                  <Text style={styles.whatsappText}>{hasMarketItems && canCheckout
+                    ? so ? "WhatsApp ka iibso" : "Buy on WhatsApp"
+                    : review.quote
                     ? so ? "Codso qiime" : "Review quote request"
                     : so ? "Hubi WhatsApp iyo PDF" : "Review WhatsApp & PDF"}</Text>
                 </GlassPressable>

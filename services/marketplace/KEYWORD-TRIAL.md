@@ -12,6 +12,18 @@ Run on Node 24 using the existing gateway setup. Start with a private instance a
 - All returns available cached pages together. On a cold search it chooses 1688 first, or Alibaba.com when 1688 is disabled. Only a specific selection requests the other source. One new page per action at most, five concurrent keyword calls and no retry or provider fallback. API.SH has a 12-second upstream timeout and DataGuru has an eight-second timeout. The mobile keyword screen gives the gateway 18 seconds including guest session setup. The catalogue and cancel button remain available. Explicit unsupported market selections stay off. The existing photo and link paths have separate controls.
 - With the mobile client on this branch, set `CS_KEYWORD_FULL_PAGE=true` to keep a full keyword page. The default remains at most 20 per source for older clients. API.SH can return up to 60 products from 1688 or 48 from Alibaba.com. DataGuru requests up to 20 from 1688 or 40 from Alibaba.com. Supplier availability, ads, invalid links, unsupported currencies and country filters can reduce that number. Prices are indicative and require a quote.
 
+## Search to basket
+
+Customers and staff use the same shopping controls. A card with a valid supplier link, minimum and estimated price can add its first valid quantity to the normal account basket. The details screen allows another quantity or an optional WhatsApp message. A guest selects one product, signs in and confirms the pending add. The app discards that selection on cancellation, account changes or expiry after five minutes.
+
+The adapters read explicit minimums, units, increments and price tiers. A minimum of 10 and a required multiple of 6 starts at 12. The app uses matching tier prices and otherwise estimates from the high end of a supplier range. A missing or conflicting minimum stays unknown. Opening search results and changing quantity require no extra provider requests.
+
+In gateway mode, an explicit detail check on 1688 or Alibaba.com can reserve one additional API.SH credit on a cache miss. Both keyword providers require a configured API.SH key and free allowance for this check. The trial declines the lookup if either is missing. These checks are outside the keyword cost estimate. The legacy staff-only preview continues to use its existing metered link lookup. A failed lookup leaves the cart untouched.
+
+The order remains pending for ChinaSuuq to confirm price, stock and shipping. Local minimum and pack checks apply in the product view, basket store and checkout. The order service checks the merchandise floor and recalculates currency and fees. It has no independent source of live stock or supplier minimums for newly discovered links. Keep supplier review in place before settlement.
+
+Run `npm run verify:states` and `npm run verify:basket-pricing` from `apps/mobile` to exercise real store mutations, account separation, supplier constraints, order thresholds and sharing.
+
 ## Live sample and offline checks
 
 On 30 December 2026 a private API.SH test queried `bags` once per market in parallel. Neither response came from the provider cache. The timing covers the upstream request and response parsing inside Supabase. Shopper network time and image downloads are excluded.

@@ -1,12 +1,12 @@
 // Self-contained types for the mobile app
 // (inlined from @chinasuuq/shared/types for monorepo independence)
 
-export type Marketplace = "1688" | "taobao" | "yiwugo" | "chinagoods" | "chinasuuq" | "dollarstore";
+export type Marketplace = "1688" | "alibaba" | "taobao" | "yiwugo" | "chinagoods" | "chinasuuq" | "dollarstore";
 export type Locale = "en" | "so";
 export type ShippingMethod = "air" | "sea" | "land";
 export type PaymentStatus = "pending" | "confirmed" | "failed" | "refunded";
 export type CustomerType = "individual" | "business";
-export type StockStatus = "in_stock" | "low_stock" | "out_of_stock";
+export type StockStatus = "unknown" | "in_stock" | "low_stock" | "out_of_stock";
 
 export interface ProductVariant {
   id: string;
@@ -75,6 +75,15 @@ export interface Product {
   curation?: ProductCuration | null;
   variants: ProductVariant[];
   moq: number;
+  /** Supplier facts captured with a live listing. Stored with the basket to reprice quantity edits. */
+  market_order?: {
+    minimum: number | null;
+    unit: string;
+    step: number;
+    currency: "CNY" | "USD";
+    base: number | null;
+    tiers: { minQty: number; maxQty: number | null; price: number }[];
+  };
   /** Provenance of `moq`: manual = a human typed/confirmed it, regex = the
    *  local parser (@/lib/moqIngest), ai = the product-enrich model pass.
    *  NOTE: `source_products.moq` defaults to 1, so `moq: 1` with no source is

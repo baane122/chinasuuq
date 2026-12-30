@@ -57,6 +57,14 @@ export function createMarketplaceSearch(
 
   function plan(market, kind) {
     if (!approved.has(market)) return empty(market, 'source-off');
+    // An explicit product link can fill a missing keyword MOQ. No background
+    // lookups, fallback actor, or shared guest cache for individual products.
+    // In both keyword modes API.SH details need their own key and credit grant.
+    if (keywordProvider && kind === 'link' && keywordMarkets.includes(market)) {
+      return apishKey?.trim()
+        ? { market, kind, provider: 'apish', secret: apishKey, ceiling: 1, detail: true }
+        : empty(market, 'source-off');
+    }
     if (keywordProvider && kind === 'text') {
       const secret = keywordProvider === 'dataguru' ? dataGuruKey : apishKey;
       if (!keywordMarkets.includes(market) || !secret?.trim()) return empty(market, 'source-off');
@@ -72,7 +80,7 @@ export function createMarketplaceSearch(
     return { market, kind, provider, secret, ceiling: actor?.ceiling ?? 1 };
   }
   async function retrieve(job, needle) {
-    if (job.keyword) {
+    if (job.keyword || job.detail) {
       if (keywordRunning >= 5) return empty(job.market, 'busy');
       keywordRunning++;
       try { return await call(job, needle); }
@@ -98,7 +106,7 @@ export function createMarketplaceSearch(
         const budget = budgetFor(db, provider);
         return budget?.expires_at > Date.now() + 120000 && budget.granted > budget.reserved;
       };
-      const lookup = job.keyword
+      const lookup = job.keyword || job.detail
         ? provider === 'dataguru' ? lookupDataGuru : lookupApish
         : apifyOnly ? lookupMobile : provider === 'apify' ? lookupApify : lookupApish;
       // The larger page is opt-in for compatible keyword clients only.
@@ -195,7 +203,7 @@ export function createMarketplaceSearch(
         return { kind, sources: [empty(market, 'manual-review')] };
       }
       if (!jobs.some((j) => !j.state)) return { kind, sources: jobs };
-      if (!(await ready()))
+      if (jobs.some(job => job.provider === 'apify') && !(await ready()))
         return { kind, sources: jobs.map((j) => (j.state ? j : empty(j.market, 'allowance-stop'))) };
     }
     const fingerprint = digest(bytes ?? needle);

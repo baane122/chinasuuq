@@ -22,6 +22,10 @@ export function marketplaceLabel(value: string): string {
 export type Listing = {
   market: MarketId; id: string; title: string; url: string | null; image: string | null;
   currency: "USD" | "CNY"; indicativeFrom: number | null; minimum: number | string | null; seller: string | null;
+  minimumUnit?: string;
+  orderIncrement?: number;
+  indicativeTo?: number;
+  priceTiers?: { minQty: number; maxQty: number | null; price: number }[];
 };
 export type SearchResult = {
   kind: "photo" | "link" | "text";
@@ -59,6 +63,10 @@ function parseResult(data: SearchResult, input: { market: Input["market"]; photo
       if (!item || item.market !== src.market || typeof item.id !== "string" || !/^\d{1,32}$/.test(item.id) ||
           typeof item.title !== "string" || !item.title.trim() || !["USD","CNY"].includes(item.currency) ||
           (item.indicativeFrom != null && !(Number.isFinite(item.indicativeFrom) && item.indicativeFrom > 0)) ||
+          (item.minimumUnit != null && (typeof item.minimumUnit !== "string" || item.minimumUnit.length > 40)) ||
+          (item.orderIncrement != null && (!Number.isSafeInteger(item.orderIncrement) || item.orderIncrement <= 0)) ||
+          (item.indicativeTo != null && (!Number.isFinite(item.indicativeTo) || item.indicativeTo <= 0)) ||
+          (item.priceTiers != null && (!Array.isArray(item.priceTiers) || item.priceTiers.length > 50)) ||
           (item.seller != null && typeof item.seller !== "string") ||
           (item.minimum != null && !["number","string"].includes(typeof item.minimum))) throw invalid;
       item.image = safeUrl(item.image, ["alicdn.com", "yiwugo.com", "yiwugou.com", "chinagoods.com"]);
