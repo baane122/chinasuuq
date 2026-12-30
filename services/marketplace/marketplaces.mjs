@@ -3,7 +3,8 @@ import { markets, parseMarketplaceInput } from './marketplace-input.mjs';
 import { lookupApish } from './apish.mjs';
 import { planApify, lookupApify } from './apify.mjs';
 import { mobilePlan, freeAccount, lookupMobile } from './mobile-apify.mjs';
-import { reserve, stopProvider } from './storage.mjs';
+import { lookupDataGuru, keywordCost } from './dataguru.mjs';
+import { budgetFor, reserve, stopProvider } from './storage.mjs';
 
 const empty = (market, state) => ({ market, state, items: [], cached: false, fetchedAt: null });
 const digest = (x) => createHash('sha256').update(x).digest('hex');
@@ -16,6 +17,10 @@ export function createMarketplaceSearch(
     approvedMarkets = [],
     approvedImages = [],
     photoMarkets = [],
+    keywordProvider = null,
+    fullKeywordPage = false,
+    dataGuruKey,
+    sharedKeywords = [],
     apishKey,
     apifyToken,
     apifyOnly = false,
@@ -28,7 +33,12 @@ export function createMarketplaceSearch(
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > 20) throw Error('Invalid result limit');
   const approved = new Set(approvedMarkets);
   if (apifyOnly && !yiwugoApproved) approved.delete('yiwugo');
-  // Never reuse a previous customer's result. Limit free-plan concurrency across sessions.
+  // Only explicitly curated public terms can share supplier results across guests.
+  const shared = new Set(sharedKeywords);
+  const keywordMarkets = ['1688', 'alibaba'].filter(id => approved.has(id));
+  let keywordRunning = 0;
+  if (keywordProvider && !['dataguru', 'apish'].includes(keywordProvider))
+    throw Error('Invalid keyword provider');
   let running = 0,
     checking = null;
   const ready = () => {
@@ -47,6 +57,12 @@ export function createMarketplaceSearch(
 
   function plan(market, kind) {
     if (!approved.has(market)) return empty(market, 'source-off');
+    if (keywordProvider && kind === 'text') {
+      const secret = keywordProvider === 'dataguru' ? dataGuruKey : apishKey;
+      if (!keywordMarkets.includes(market) || !secret?.trim()) return empty(market, 'source-off');
+      const ceiling = keywordProvider === 'dataguru' ? keywordCost[market] : 1;
+      return { market, kind, provider: keywordProvider, secret, ceiling, keyword: true };
+    }
     const actor = apifyOnly ? mobilePlan(market, kind) : planApify(market, kind, limit);
     if (apifyOnly && !actor) return empty(market, 'source-off');
     const provider = actor ? 'apify' : 'apish';
@@ -56,6 +72,12 @@ export function createMarketplaceSearch(
     return { market, kind, provider, secret, ceiling: actor?.ceiling ?? 1 };
   }
   async function retrieve(job, needle) {
+    if (job.keyword) {
+      if (keywordRunning >= 5) return empty(job.market, 'busy');
+      keywordRunning++;
+      try { return await call(job, needle); }
+      finally { keywordRunning--; }
+    }
     if (!apifyOnly) return call(job, needle);
     if (running >= 2) return empty(job.market, 'busy');
     running++;
@@ -73,11 +95,18 @@ export function createMarketplaceSearch(
     try {
       const canRetry = async () => {
         if (!(await ready())) return false;
-        const budget = db.prepare('SELECT * FROM budgets WHERE provider=?').get(provider);
+        const budget = budgetFor(db, provider);
         return budget?.expires_at > Date.now() + 120000 && budget.granted > budget.reserved;
       };
-      const lookup = apifyOnly ? lookupMobile : provider === 'apify' ? lookupApify : lookupApish;
-      const result = await lookup({ ...job, fetcher, limit, needle, canRetry });
+      const lookup = job.keyword
+        ? provider === 'dataguru' ? lookupDataGuru : lookupApish
+        : apifyOnly ? lookupMobile : provider === 'apify' ? lookupApify : lookupApish;
+      // The larger page is opt-in for compatible keyword clients only.
+      // Never expand a per-result actor's reservation, photo or detail lookup.
+      const pageLimit = job.keyword && fullKeywordPage
+        ? (provider === 'dataguru' ? (market === '1688' ? 20 : 40) : (market === '1688' ? 60 : 48))
+        : limit;
+      const result = await lookup({ ...job, fetcher, limit: pageLimit, needle, canRetry });
       const items = result.items.map((row) => ({
         ...row,
         market,
@@ -98,17 +127,27 @@ export function createMarketplaceSearch(
     return source;
   }
 
+  function cacheKey(job, needle, fingerprint, scope) {
+    return job.keyword && shared.has(needle.toLowerCase())
+      ? digest(JSON.stringify(['public-keyword', job.provider, job.market, needle.toLowerCase()]))
+      : digest(JSON.stringify([scope, job.market, job.kind, fingerprint]));
+  }
+
   async function fetchSource(job, needle, fingerprint, scope) {
     if (job.state) return job;
-    const key = digest(JSON.stringify([scope, job.market, job.kind, fingerprint]));
+    const isShared = job.keyword && shared.has(needle.toLowerCase());
+    const key = cacheKey(job, needle, fingerprint, scope);
     const cached = cache.get(key);
     if (cached?.until > Date.now()) return { ...cached.source, cached: true };
     if (flights.has(key)) return flights.get(key);
     if (flights.size >= 16) return empty(job.market, 'busy');
     const task = retrieve(job, needle)
       .then((source) => {
-        // Short, guest-scoped cache. Store neither a photograph nor its URL.
-        const ttl = source.state === 'results' ? 120000 : source.state === 'no-match' ? 15000 : 0;
+        // Shared entries contain only the sanitized public source. Links, private
+        // phrases and photos remain scoped to the requesting guest.
+        const ttl = source.state === 'results' ? (isShared ? 900000 : 120000)
+          : source.state === 'no-match' ? 15000 : 0;
+        if (!ttl) return source;
         if (cache.size >= 256) cache.delete(cache.keys().next().value);
         cache.set(key, { source, until: Date.now() + ttl });
         return source;
@@ -122,6 +161,26 @@ export function createMarketplaceSearch(
   async function search(input, scope, authorizedPhotos) {
     if (!scope || typeof scope !== 'string') throw new Error('Guest session required');
     const { kind, market, needle, bytes } = parseMarketplaceInput(input);
+    // The customer keyword path never buys a second page or a fallback.
+    if (keywordProvider && kind === 'text') {
+      const fingerprint = digest(needle);
+      if (market === 'auto') {
+        // Compare whatever this guest or the approved public catalogue already
+        // has. Never buy a second source when reopening the All tab.
+        const hits = [];
+        for (const id of keywordMarkets) {
+          const job = plan(id, kind);
+          if (job.state) continue;
+          const hit = cache.get(cacheKey(job, needle, fingerprint, scope));
+          if (hit?.until > Date.now() && hit.source.state === 'results')
+            hits.push({ ...hit.source, cached: true });
+        }
+        if (hits.length) return structuredClone({ kind, sources: hits });
+      }
+      const chosen = market === 'auto' ? (keywordMarkets[0] ?? '1688') : market;
+      const source = await fetchSource(plan(chosen, kind), needle, fingerprint, scope);
+      return structuredClone({ kind, sources: [source] });
+    }
     const jobs = (market === 'auto' ? markets : [market]).map((m) =>
       kind === 'photo' && authorizedPhotos && !authorizedPhotos.includes(m)
         ? empty(m, 'photo-off')
@@ -186,7 +245,7 @@ export function createMarketplaceSearch(
         ['text', 'link', 'photo'].map((kind) => {
           const p = plan(market, kind);
           if (p.state) return [kind, p.state];
-          const budget = db.prepare('SELECT * FROM budgets WHERE provider=?').get(p.provider);
+          const budget = budgetFor(db, p.provider);
           return [
             kind,
             budget?.expires_at > Date.now() + 120000 && budget.granted - budget.reserved >= p.ceiling

@@ -108,7 +108,10 @@ function Studio({
   const canSearch = apiConfigured || (preview && (isLink || !!staffMarket));
   const showLogin = !apiConfigured && !account && Constants.executionEnvironment === "storeClient";
 
-  const keyword = preview && !camera && !isLink;
+  // A configured guest gateway serves both staff and customers. Keep the
+  // catalogue and market tabs available while a keyword search is pending.
+  const keyword = (preview || apiConfigured) && !camera && !isLink;
+  const showSearch = keyword && canSearch && !!text;
   // Route params and catalogue filters can change independently of the input.
   const lastTerm = useRef(query);
   useEffect(() => {
@@ -233,14 +236,16 @@ function Studio({
         if (request.current !== controller) throw new Error("cancelled");
         return photo ? searchStaffPhoto(photo, credentials, controller.signal)
           : searchStaffMarket({ text, market, kind: isLink ? "link" : "text" }, credentials, controller.signal);
-      }, keyword && market === "1688" ? 85_000 : 105_000);
+      }, keyword && apiConfigured ? 18_000 : keyword && market === "1688" ? 85_000 : 105_000);
       if (request.current !== controller) return;
       if (data.sources.some(source => source.state === "manual-review")) {
         setMessage(l("This product needs a manual check. Add the link to a quote request.", "Alaabtan waa in la hubiyaa. Ku dar linkiga codsiga qiimaha."));
         return;
       }
-      if (keyword && staffMarket && data.kind === "text") {
-        if (data.sources[0]?.items.length) matches.current[staffMarket] = data.sources[0];
+      if (keyword && data.kind === "text") {
+        for (const source of data.sources) {
+          if (source.items.length) matches.current[source.market] = source;
+        }
       }
       setResult(data);
     } catch (error) {
@@ -290,16 +295,13 @@ function Studio({
   const submit = () => {
     Keyboard.dismiss();
     if (busy || !text) return;
-    if (keyword && market === "auto" && keywordResults(matches.current, market)) {
-      setResult(keywordResults(matches.current, market));
+    const existing = keyword ? keywordResults(matches.current, market) : null;
+    if (existing) {
+      setResult(existing);
       return;
     }
-    if (keyword && market === "auto") {
+    if (preview && keyword && market === "auto") {
       setMessage(l("Choose one market above to search suppliers.", "Dooro hal suuq si aad uga raadiso alaabta."));
-      return;
-    }
-    if (keyword && staffMarket && matches.current[staffMarket]) {
-      setResult(keywordResults(matches.current, staffMarket));
       return;
     }
     if (canSearch) void run();
@@ -340,17 +342,10 @@ function Studio({
             <X size={18} color={COLORS.gray600} />
           </TouchableOpacity>
         )}
-        {canSearch && !!text && !isLink && !keyword ? (
-          <GlassPressable accessibilityRole="button" accessibilityLabel={l("Search markets", "Ka raadi suuqyada")}
-            style={styles.icon} tone="primary" onPress={submit}>
-            <ArrowRight size={21} color={COLORS.black} />
-          </GlassPressable>
-        ) : (
-          <GlassPressable accessibilityRole="button" accessibilityLabel={l("Find by image", "Sawir ku raadi")}
-            tone="primary" style={styles.icon} onPress={() => { Keyboard.dismiss(); stop(); setMessage(""); setResult(null); setCamera(true); }}>
-            <Camera size={21} color={COLORS.black} />
-          </GlassPressable>
-        )}
+        <GlassPressable accessibilityRole="button" accessibilityLabel={l("Find by image", "Sawir ku raadi")}
+          tone="primary" style={styles.icon} onPress={() => { Keyboard.dismiss(); stop(); setMessage(""); setResult(null); setCamera(true); }}>
+          <Camera size={21} color={COLORS.black} />
+        </GlassPressable>
       </View>
     </View>
   );
@@ -358,18 +353,19 @@ function Studio({
   // field fixed, including on landscape phones with the keyboard open.
   const picker = <MarketChoice value={market} onChange={chooseMarket} />;
   const progress = <SearchProgress market={isLink ? "auto" : market} onCancel={stop} />;
-  const previous = keyword && staffMarket && !!matches.current[staffMarket];
+  const previous = keyword && !!keywordResults(matches.current, market);
   const controls = (
     <View style={styles.controls}>
       {picker}
       {warning}
       {login}
-      {busy ? progress : staffMarket && !!text ? (
+      {busy ? progress : showSearch ? (
         <View style={styles.actionLine}>
           <GlassPressable accessibilityRole="button" tone="primary" style={[styles.submit, { flex: 1 }]} onPress={submit}>
             <Search size={18} color={COLORS.black} />
             <Text style={styles.submitLabel}>{previous ? l("View results", "Eeg natiijooyinka")
-              : l("Search " + names[staffMarket], "Ka raadi " + names[staffMarket])}</Text>
+              : market === "auto" ? l("Search markets", "Ka raadi suuqyada")
+              : l("Search " + names[market], "Ka raadi " + names[market])}</Text>
           </GlassPressable>
           <GlassPressable accessibilityRole="button" accessibilityLabel={l("Draft a request","Qor codsi")}
             onPress={() => editDraft(text)} style={styles.square}>
@@ -378,10 +374,10 @@ function Studio({
           {savedButton}
         </View>
       ) : null}
-      {!busy && (!apiConfigured || !!text || !!saved) && (
+      {!busy && (!apiConfigured || (!showSearch && !!saved)) && (
         <View style={styles.actions}>
           <Text style={styles.offline}>
-            {apiConfigured ? (text ? l("Submit to search markets", "Riix fallaarta si aad suuqyada uga raadiso") : "")
+            {apiConfigured ? ""
               : market === "yiwugo" ? l("YiwuGo · Catalogue only", "YiwuGo · Liiska keliya")
               : !preview ? l("Browsing the ChinaSuuq catalogue", "Waxaad eegaysaa liiska ChinaSuuq")
               : !staffMarket ? l("Choose 1688, Alibaba.com or ChinaGoods for live results.", "Dooro 1688, Alibaba.com ama ChinaGoods si aad toos u raadiso.")
@@ -389,8 +385,8 @@ function Studio({
               : text ? l("Live search uses the shared allowance.", "Raadintu waxay isticmaashaa qoondada la wadaago.")
               : l("Enter a product name to search " + names[staffMarket], "Geli magaca alaabta si aad uga raadiso " + names[staffMarket])}
           </Text>
-          {!staffMarket && (!!text || !!message) && draftAction}
-          {(!staffMarket || !text) && savedButton}
+          {!showSearch && (!!text || !!message) && draftAction}
+          {!showSearch && savedButton}
         </View>
       )}
     </View>

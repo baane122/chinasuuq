@@ -55,7 +55,7 @@ export async function startMarketplaceServer({db,settings=config(),port=0,search
            !/^[0-9a-f]{64}$/.test(secret||'') || !/^[0-9a-f]{64}$/.test(supplied||'') ||
            !timingSafeEqual(Buffer.from(secret),Buffer.from(supplied))) return json(404,{error:'missing'});
         const args=await body(req);
-        if(args?.action==='stop' && ['apish','apify'].includes(args.provider)) stopProvider(db,args.provider);
+        if(args?.action==='stop' && ['apish','apify','dataguru'].includes(args.provider)) stopProvider(db,args.provider);
         else if(args?.action!=='read') return json(400,{error:'invalid_control'});
         return json(200,{budgets:usage(db).budgets,availability:service.availability()});
       }
@@ -104,7 +104,7 @@ export async function startMarketplaceServer({db,settings=config(),port=0,search
            (req.headers['sec-fetch-site'] && req.headers['sec-fetch-site']!=='same-origin'))
           return json(403,{error:'forbidden'});
         const args=await body(req);
-        if(args?.action==='stop' && ['apish','apify'].includes(args.provider)) stopProvider(db,args.provider);
+        if(args?.action==='stop' && ['apish','apify','dataguru'].includes(args.provider)) stopProvider(db,args.provider);
         else if(args?.action!=='read') return json(400,{error:'invalid_control'});
         return json(200,{...usage(db),availability:service.availability()});
       }

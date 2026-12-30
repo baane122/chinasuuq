@@ -49,9 +49,11 @@ function parseResult(data: SearchResult, input: { market: Input["market"]; photo
       !Array.isArray(data.sources) || !data.sources.length || data.sources.length > 4) throw invalid;
   const seen = new Set<string>();
   for (const src of data.sources) {
+    const maxItems = data.kind === "text" && src?.market === "1688" ? 60
+      : data.kind === "text" && src?.market === "alibaba" ? 48 : 20;
     if (!src || !isMarket(src.market) || seen.has(src.market) ||
         (input.market !== "auto" && src.market !== input.market) || typeof src.state !== "string" ||
-        !Array.isArray(src.items) || src.items.length > 20 || (src.state !== "results" && src.items.length)) throw invalid;
+        !Array.isArray(src.items) || src.items.length > maxItems || (src.state !== "results" && src.items.length)) throw invalid;
     seen.add(src.market);
     for (const item of src.items) {
       if (!item || item.market !== src.market || typeof item.id !== "string" || !/^\d{1,32}$/.test(item.id) ||

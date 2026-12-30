@@ -26,6 +26,13 @@ export function openLedger(filename = ':memory:') {
       reserved INTEGER NOT NULL CHECK(reserved >= 0 AND reserved <= granted),
       expires_at INTEGER NOT NULL
     ) STRICT;
+    -- Keep the existing two-provider ledger and its CHECK constraint intact.
+    CREATE TABLE IF NOT EXISTS dataguru_budget (
+      provider TEXT PRIMARY KEY CHECK(provider='dataguru'),
+      granted INTEGER NOT NULL CHECK(granted BETWEEN 0 AND 1000000),
+      reserved INTEGER NOT NULL CHECK(reserved BETWEEN 0 AND granted),
+      expires_at INTEGER NOT NULL
+    ) STRICT;
     CREATE TABLE IF NOT EXISTS meter (
       id INTEGER PRIMARY KEY, created_at INTEGER NOT NULL, provider TEXT NOT NULL, market TEXT NOT NULL,
       kind TEXT NOT NULL, ceiling INTEGER NOT NULL, outcome TEXT NOT NULL
@@ -47,29 +54,37 @@ export function transaction(db, operation) {
   }
 }
 
+// Table names only come from this fixed pair, never from a request.
+const budgetTable = provider => provider === 'dataguru' ? 'dataguru_budget' : 'budgets';
+
+export function budgetFor(db, provider) {
+  return db.prepare(`SELECT * FROM ${budgetTable(provider)} WHERE provider=?`).get(provider);
+}
+
 // Call from a trusted operator task after confirming the account is on a free-only plan.
 // Only the first grant in a billing interval succeeds, including across process restarts.
 export function grantFreeAllowance(db, { provider, units, expiresAt, freeOnlyConfirmed }) {
-  const max = provider === 'apify' ? 5_000_000 : provider === 'apish' ? 1_000 : 0;
+  const max = provider === 'apify' ? 5_000_000 : provider === 'apish' ? 1_000 :
+    provider === 'dataguru' ? 1_000_000 : 0;
   const now = Date.now();
   if (freeOnlyConfirmed !== true || !Number.isSafeInteger(units) || units < 1 || units > max ||
     !Number.isSafeInteger(expiresAt) || expiresAt <= now || expiresAt - now > 32 * 86_400_000)
     throw new Error('Free allowance unconfirmed or out of range');
-  const result = db.prepare(`INSERT INTO budgets VALUES (?, ?, 0, ?)
+  const result = db.prepare(`INSERT INTO ${budgetTable(provider)} VALUES (?, ?, 0, ?)
     ON CONFLICT(provider) DO UPDATE SET granted=excluded.granted, reserved=0, expires_at=excluded.expires_at
-    WHERE budgets.expires_at<=?`).run(provider, units, expiresAt, now);
+    WHERE expires_at<=?`).run(provider, units, expiresAt, now);
   if (!result.changes) throw new Error('Current allowance still active');
 }
 
 export function stopProvider(db, provider) {
-  db.prepare('UPDATE budgets SET granted=reserved WHERE provider=?').run(provider);
+  db.prepare(`UPDATE ${budgetTable(provider)} SET granted=reserved WHERE provider=?`).run(provider);
 }
 
 export function reserve(db, { provider, market, kind, ceiling }) {
   if (!Number.isSafeInteger(ceiling) || ceiling < 1) throw new Error('Invalid reservation');
   return transaction(db, () => {
     const now = Date.now();
-    const result = db.prepare(`UPDATE budgets SET reserved=reserved+?
+    const result = db.prepare(`UPDATE ${budgetTable(provider)} SET reserved=reserved+?
       WHERE provider=? AND granted-reserved>=? AND expires_at>?`).run(ceiling, provider, ceiling, now + 120_000);
     if (!result.changes) return null;
     return db.prepare(`INSERT INTO meter(created_at,provider,market,kind,ceiling,outcome)
@@ -78,7 +93,8 @@ export function reserve(db, { provider, market, kind, ceiling }) {
 }
 
 export function usage(db) {
-  const budgets = db.prepare('SELECT provider,granted,reserved,granted-reserved AS remaining,expires_at AS expiresAt FROM budgets').all();
+  const budgets = db.prepare(`SELECT provider,granted,reserved,granted-reserved AS remaining,expires_at AS expiresAt
+    FROM (SELECT * FROM budgets UNION ALL SELECT * FROM dataguru_budget)`).all();
   const counts = db.prepare('SELECT provider,market,kind,outcome,count(*) AS calls FROM meter GROUP BY provider,market,kind,outcome').all();
   return { budgets, lifetimeCalls: counts };
 }

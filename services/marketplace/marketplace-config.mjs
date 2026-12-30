@@ -20,6 +20,11 @@ function allowList(value) {
   return list;
 }
 export function config(env = process.env) {
+  const keywordProvider = env.CS_KEYWORD_PROVIDER || null;
+  if (keywordProvider && !['dataguru', 'apish'].includes(keywordProvider))
+    throw Error('Unrecognized keyword provider');
+  if (keywordProvider && env.CS_APIFY_ONLY === 'true')
+    throw Error('Disable Apify-only mode before selecting a keyword provider');
   const apifyOnly =
     env.CS_APIFY_ONLY === 'true' || (!!env.CS_PUBLIC_ORIGIN && env.CS_APIFY_ONLY === undefined);
   const photoMarkets = allowList(env.CS_PHOTO_MARKETS);
@@ -29,6 +34,10 @@ export function config(env = process.env) {
   const photos = photoMarkets.length ? photoVault(origin) : null;
   return {
     apifyOnly,
+    keywordProvider,
+    fullKeywordPage: env.CS_KEYWORD_FULL_PAGE === 'true',
+    dataGuruKey: env.DATAGURU_API_KEY,
+    sharedKeywords: (env.CS_SHARED_KEYWORDS ?? '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean),
     yiwugoApproved: env.CS_YIWUGO_WRITTEN_PERMISSION === 'confirmed',
     origin,
     photos,
@@ -40,7 +49,7 @@ export function config(env = process.env) {
     approvedImages: allowList(env.CS_IMAGE_MARKETS),
     apishKey: env.APISH_KEY,
     apifyToken: env.APIFY_TOKEN,
-    limit: Number(env.CS_MAX_RESULTS ?? 5),
+    limit: Number(env.CS_MAX_RESULTS ?? (keywordProvider ? 20 : 5)),
   };
 }
 
@@ -58,7 +67,7 @@ if (import.meta.main) {
         expiresAt: Date.parse(date),
         freeOnlyConfirmed: flag === '--confirmed-free-only',
       });
-    } else if (action === 'stop' && ['apify', 'apish'].includes(provider)) stopProvider(db, provider);
+    } else if (action === 'stop' && ['apify', 'apish', 'dataguru'].includes(provider)) stopProvider(db, provider);
     else if (action !== 'status') throw new Error('Usage: status, grant or stop');
     console.table(createMarketplaceSearch(db, config()).availability());
     console.table(usage(db).budgets);
