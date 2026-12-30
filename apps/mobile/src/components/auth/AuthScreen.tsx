@@ -2,7 +2,6 @@ import { GlassPressable, GlassFace } from "@/components/ui/Glass";
 import { type ReactNode } from "react";
 import {
   ActivityIndicator,
-  KeyboardAvoidingView,
   Platform,
   ScrollView,
   StyleSheet,
@@ -34,7 +33,7 @@ interface AuthScreenProps {
   footer?: ReactNode;
 }
 
-/** Android uses adjustResize. Only iOS needs keyboard padding here. */
+/** Native scroll insets keep the centered card stable as iOS changes the AutoFill bar. */
 export function AuthScreen({
   children,
   tagline,
@@ -56,63 +55,60 @@ export function AuthScreen({
         style={styles.outer}
       >
         <SafeAreaView style={styles.safeArea}>
-          <KeyboardAvoidingView
-            behavior={Platform.OS === "ios" ? "padding" : undefined}
-            style={styles.keyboardView}
+          <ScrollView
+            style={styles.scroll}
+            contentContainerStyle={[styles.scrollContent, compact && styles.compactContent]}
+            automaticallyAdjustKeyboardInsets={Platform.OS === "ios"}
+            keyboardShouldPersistTaps="handled"
+            alwaysBounceVertical={false}
+            showsVerticalScrollIndicator={false}
           >
-            <ScrollView
-              style={styles.scroll}
-              contentContainerStyle={[styles.scrollContent, compact && styles.compactContent]}
-              keyboardShouldPersistTaps="handled"
-              showsVerticalScrollIndicator={false}
-            >
-              {headerLeft ? (
-                <View style={[styles.headerRow, wide && styles.wide]}>{headerLeft}</View>
-              ) : null}
-              <View style={[styles.layout, wide && styles.wide]}>
-                {showBrand ? (
-                  <View style={[
-                    styles.brandSection,
-                    stackBrand && styles.brandStack,
-                    wide && styles.brandWide,
-                  ]}>
-                    <SpringIn fromY={10} style={stackBrand ? styles.centerCopy : styles.brandCopy}>
-                      <View style={[styles.badge, stackBrand && { alignSelf: "center" }]}><BrandSignature compact={compact && !wide} /></View>
-                      {tagline ? (
-                        <Text style={[
-                          styles.brandTagline,
-                          stackBrand && styles.centerTagline,
-                          wide && styles.wideTagline,
-                        ]}>{tagline}</Text>
-                      ) : null}
-                    </SpringIn>
-                    <SpringPop delay={40}>
-                      <Image
-                        source={SHOPPING_ART}
-                        accessible={false}
-                        contentFit="contain"
-                        style={{ width: artSize, height: artSize }}
-                      />
-                    </SpringPop>
-                  </View>
-                ) : null}
-
-                <View style={[styles.formColumn, wide && styles.formWide]}>
-                  <SpringIn delay={showBrand ? 65 : 0} fromY={14} style={styles.cardWrap}>
-                    <View style={[styles.card, compact && styles.compactCard]}>
-                      <GlassFace radius={compact ? RADIUS.xxl : 28} />
-                      {children}
-                    </View>
+            {headerLeft ? (
+              <View style={[styles.headerRow, wide && styles.wide]}>{headerLeft}</View>
+            ) : null}
+            <View style={[styles.layout, wide && styles.wide]}>
+              {showBrand ? (
+                <View style={[
+                  styles.brandSection,
+                  stackBrand && styles.brandStack,
+                  wide && styles.brandWide,
+                ]}>
+                  <SpringIn fromY={10} style={stackBrand ? styles.centerCopy : styles.brandCopy}>
+                    <View style={[styles.badge, stackBrand && { alignSelf: "center" }]}><BrandSignature compact={compact && !wide} /></View>
+                    {tagline ? (
+                      <Text style={[
+                        styles.brandTagline,
+                        stackBrand && styles.centerTagline,
+                        wide && styles.wideTagline,
+                      ]}>{tagline}</Text>
+                    ) : null}
                   </SpringIn>
-                  {footer ? (
-                    <SpringIn delay={130} fromY={8} style={styles.footerWrap}>
-                      {footer}
-                    </SpringIn>
-                  ) : null}
+                  <SpringPop delay={40}>
+                    <Image
+                      source={SHOPPING_ART}
+                      accessible={false}
+                      contentFit="contain"
+                      style={{ width: artSize, height: artSize }}
+                    />
+                  </SpringPop>
                 </View>
+              ) : null}
+
+              <View style={[styles.formColumn, wide && styles.formWide]}>
+                <SpringIn delay={showBrand ? 65 : 0} fromY={14} style={styles.cardWrap}>
+                  <View style={[styles.card, compact && styles.compactCard]}>
+                    <GlassFace radius={compact ? RADIUS.xxl : 28} />
+                    {children}
+                  </View>
+                </SpringIn>
+                {footer ? (
+                  <SpringIn delay={130} fromY={8} style={styles.footerWrap}>
+                    {footer}
+                  </SpringIn>
+                ) : null}
               </View>
-            </ScrollView>
-          </KeyboardAvoidingView>
+            </View>
+          </ScrollView>
         </SafeAreaView>
       </LinearGradient>
     </ErrorBoundary>
@@ -213,9 +209,6 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.warmWhite,
   },
   safeArea: {
-    flex: 1,
-  },
-  keyboardView: {
     flex: 1,
   },
   scroll: {

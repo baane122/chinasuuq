@@ -281,22 +281,22 @@ export default function SignupScreen() {
         inputRef={passwordRef}
         onBlur={() => touch("password")}
         onSubmitEditing={() => confirmRef.current?.focus()}
-        style={password.length > 0 ? { marginBottom: 0 } : undefined}
+        feedback={
+          password.length > 0 ? (
+            <View style={styles.strengthTrack} accessibilityLabel={t("Password strength", "Xoogga furaha sirta ah")}>
+              {[0, 1, 2, 3].map((i) => (
+                <View
+                  key={i}
+                  style={[
+                    styles.strengthSegment,
+                    i < strength.segments && { backgroundColor: strength.color },
+                  ]}
+                />
+              ))}
+            </View>
+          ) : null
+        }
       />
-
-      {password.length > 0 ? (
-        <View style={styles.strengthTrack} accessibilityLabel={t("Password strength", "Xoogga furaha sirta ah")}>
-          {[0, 1, 2, 3].map((i) => (
-            <View
-              key={i}
-              style={[
-                styles.strengthSegment,
-                i < strength.segments && { backgroundColor: strength.color },
-              ]}
-            />
-          ))}
-        </View>
-      ) : null}
 
       <AuthField
         label={t("Confirm password", "Xaqiiji furaha sirta ah")}
@@ -379,8 +379,6 @@ const styles = StyleSheet.create({
   strengthTrack: {
     flexDirection: "row",
     gap: SPACING.xs,
-    marginTop: SPACING.sm,
-    marginBottom: SPACING.lg,
   },
   strengthSegment: {
     flex: 1,

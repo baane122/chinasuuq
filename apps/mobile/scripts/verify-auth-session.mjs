@@ -52,6 +52,30 @@ const claimMod = await import(pathToFileURL(CLAIM_MODULE).href);
 
 console.log("auth-session: sign-out scope, device rule, boundaries");
 
+check("Next moves focus without dismissing the keyboard", () => {
+  const field = read("src/components/auth/AuthField.tsx");
+  assert(/submitBehavior=\{returnKeyType === "next" && onSubmitEditing \? "submit" : undefined\}/.test(field),
+    "Next must submit without blurring, leaving Go and Done with their default behavior");
+  for (const source of [LOGIN, read("app/(auth)/signup.tsx"), read("app/set-password.tsx")]) {
+    for (const input of source.split("<AuthField").slice(1)) {
+      const props = input.split("<AuthSubmitButton")[0];
+      if (/returnKeyType="next"/.test(props)) {
+        assert(/onSubmitEditing=\{\(\) => \w+\.current\?\.focus\(\)\}/.test(props), "Missing Next focus target");
+      }
+    }
+  }
+});
+
+check("iOS auth scrolls the focused field without resizing the form", () => {
+  const screen = read("src/components/auth/AuthScreen.tsx");
+  assert(/automaticallyAdjustKeyboardInsets=\{Platform.OS === "ios"\}/.test(screen),
+    "Use the native iOS keyboard inset");
+  assert(!screen.includes("<KeyboardAvoidingView"), "Do not apply keyboard height twice");
+  assert(screen.includes('keyboardShouldPersistTaps="handled"'), "Password controls must keep focus");
+  assert(LOGIN.includes('textContentType="username"') && LOGIN.includes('textContentType="password"'),
+    "iOS AutoFill needs a username and password pair");
+});
+
 check("every local sign-out names scope:'local' (never global)", () => {
   // Only real calls: `await supabase.auth.signOut(...)`. Mentions inside
   // comments are documentation, not behaviour.

@@ -171,8 +171,8 @@ export default function LoginScreen() {
         error={emailError}
         autoCapitalize="none"
         autoCorrect={false}
-        autoComplete="email"
-        textContentType="emailAddress"
+        autoComplete="username"
+        textContentType="username"
         keyboardType="email-address"
         returnKeyType="next"
         editable={!loading}
@@ -210,7 +210,7 @@ export default function LoginScreen() {
             </TouchableOpacity>
           </Link>
         }
-        autoComplete="password"
+        autoComplete="current-password"
         textContentType="password"
         returnKeyType="go"
         editable={!loading}

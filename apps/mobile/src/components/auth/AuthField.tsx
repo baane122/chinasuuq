@@ -30,6 +30,8 @@ export interface AuthFieldProps {
   /** Field-level inline error. Rendered under the input. */
   error?: string | null;
   helper?: string;
+  /** Non-text feedback, such as the password strength meter. */
+  feedback?: ReactNode;
   /** Password-style field: renders the working reveal toggle. */
   secure?: boolean;
   /** Localized a11y labels for the reveal toggle (required when secure). */
@@ -67,6 +69,7 @@ export function AuthField({
   labelTrailing,
   error,
   helper,
+  feedback,
   secure,
   showLabel,
   hideLabel,
@@ -97,7 +100,7 @@ export function AuthField({
       : "#E6DED6";
 
   return (
-    <View style={[styles.group, style]}>
+    <View style={style}>
       <View style={styles.labelRow}>
         <Text style={styles.label}>{label}</Text>
         {labelTrailing}
@@ -133,12 +136,15 @@ export function AuthField({
           secureTextEntry={!!secure && !revealed}
           editable={editable}
           autoFocus={autoFocus}
-          autoCapitalize={autoCapitalize}
-          autoCorrect={autoCorrect}
+          autoCapitalize={secure ? "none" : autoCapitalize}
+          autoCorrect={secure ? false : autoCorrect}
+          spellCheck={secure ? false : undefined}
           autoComplete={autoComplete}
           textContentType={textContentType}
           keyboardType={keyboardType}
           returnKeyType={returnKeyType}
+          // Next transfers focus directly. A blur here dismisses the keyboard first.
+          submitBehavior={returnKeyType === "next" && onSubmitEditing ? "submit" : undefined}
           maxLength={maxLength}
           multiline={multiline}
           numberOfLines={numberOfLines}
@@ -171,21 +177,27 @@ export function AuthField({
         ) : null}
       </View>
 
-      {error ? (
-        <View style={styles.errorRow} accessibilityRole="alert" accessibilityLiveRegion="polite">
-          <AlertCircle size={12} color={COLORS.error} />
-          <Text style={styles.errorText}>{error}</Text>
-        </View>
-      ) : helper ? (
-        <Text style={styles.helperText}>{helper}</Text>
-      ) : null}
+      <View style={styles.feedback}>
+        {error ? (
+          <View style={styles.errorRow} accessibilityRole="alert" accessibilityLiveRegion="polite">
+            <AlertCircle size={12} color={COLORS.error} />
+            <Text style={styles.errorText}>{error}</Text>
+          </View>
+        ) : helper ? (
+          <Text style={styles.helperText}>{helper}</Text>
+        ) : feedback}
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  group: {
-    marginBottom: SPACING.lg,
+  // Reserve a line so clearing an error cannot move the next input under a tap.
+  // Wrapped translations and larger accessibility fonts can still expand.
+  feedback: {
+    minHeight: 24,
+    paddingVertical: SPACING.xs,
+    justifyContent: "center",
   },
   labelRow: {
     flexDirection: "row",
@@ -258,7 +270,6 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: SPACING.xs,
-    marginTop: SPACING.sm,
   },
   errorText: {
     fontSize: 12,
@@ -271,7 +282,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontFamily: FONTS.regular,
     color: COLORS.textSecondary,
-    marginTop: SPACING.sm,
     lineHeight: 16,
   },
 });
