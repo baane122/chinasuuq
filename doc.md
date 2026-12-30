@@ -4,7 +4,7 @@
 
 **Version:** Unified Market 1.0.0
 **Purpose:** One source of truth for the product, commerce policy, design system, architecture, Mission Control, and release procedure.
-**Release baseline:** audited source `8ca20430dbc50268ca35233814f7c446da28d2e8`, 23 December 2026. Update the release snapshot below when the next build ships.
+The 30 December 2026 mobile release is based on `17b5c05`. The earlier engineering audit covered `8ca20430dbc50268ca35233814f7c446da28d2e8` on 23 December 2026.
 
 | Entry point | Location |
 | --- | --- |
@@ -12,6 +12,7 @@
 | Staff operations | [Mission Control](https://chinasuuq.com/admin/) |
 | Revenue desk | [Revenue & Profit](https://chinasuuq.com/admin/revenue/) |
 | Android download | [Current signed APK](https://chinasuuq.com/app/chinasuuq.apk) |
+| iPhone test | [Open Market 06 in Expo Go](https://chinasuuq.com/app/ios/market-06/) |
 | Source & docs | [README.md](README.md), [documentation index](docs/README.md) |
 | Supabase | Project `athkmrvsaijwgsyvwrbp`; Postgres, Auth, RLS, Edge Functions |
 
@@ -266,13 +267,15 @@ The web `verify` suite also checks APK freshness, joins, AI client, tracking and
 
 ### Android / iOS release
 
-Native bundle identity: `com.chinasuuq.app`; EAS project configured in `apps/mobile/app.json`. Follow `apps/mobile/eas.json` for the intended channel/profile. Current Android download is the signed **build 6**, app version 1.0.0, source commit `2141d0ac3cd484c5425632ff7eb986ad9736814d`, size 62,564,541 bytes; exact EAS ID, checksum, source digest and ZIP entry count live in `apps/mobile/apk-manifest.json`. Do not include credentials or signing files in repo.
+The signed Android release is **1.0.0 build 9**, package `com.chinasuuq.app`, source `17b5c051f2022a6416cd630d65472c9f24193455`, size 63,416,481 bytes. The EAS project and build profiles are in `apps/mobile/app.json` and `apps/mobile/eas.json`. The exact build ID, checksum, source digest and ZIP entry count are in `apps/mobile/apk-manifest.json`.
+
+Git stores the signed APK in three parts of a single gzip archive under `apps/web/release/`. The web build and `npm run verify:apk` restore the file to `apps/web/public/app/chinasuuq.apk` and verify its size and SHA-256 offline. The website serves one uncompressed APK. If an existing local APK differs, set it aside before restoring a checked-in version. Keep all private signing material out of the repository.
 
 Next required release:
 - Finish exact tier checkout contract, same-owner transactional idempotency, version compatibility and quote/manual payment behavior; keep old clients’ charges unchanged until the new contract is verified.
 - Run real device checks for Home, published banners, search local/disconnected state, camera/photo permission and consent, basket $150 floor, checkout and offline recovery. Verify new rates at all boundary amounts and on both English/Somali screens. Check signed-in customer vs admin authorization.
 - Build via authorized EAS account; verify platform/version, artifact checksum, source commit, installability and runtime/channel compatibility. Existing Expo credential approval/build issues must be resolved through the authorized account, not hidden by marking newer source as built.
-- Only after a verified signed artifact is matched to the exact bundled source, replace `apps/web/public/app/chinasuuq.apk` and stamp its provenance using `npm run apk:stamp` with the actual build details. Run `npm run verify:apk`; deploy and verify the served bytes/download. Do not claim TestFlight or iOS store publication until confirmed.
+- Only after a verified signed artifact is matched to the exact bundled source, replace `apps/web/public/app/chinasuuq.apk` and stamp its provenance using `npm run apk:stamp` with the actual build details. Commit the three archive parts that the stamp command writes along with the manifest. Run `npm run verify:apk` and confirm the deployed download matches the signed artifact. Do not claim TestFlight or iOS store publication until confirmed.
 - OTA delivery alone cannot prove all already-installed clients have updated. Introduce backwards-compatible rollout gates before billing changes.
 
 ## 11. Release snapshot and outstanding priorities
@@ -281,14 +284,14 @@ Next required release:
 | --- | --- |
 | Unified public website, operational Mission Control | Live; broad operational refresh verified, revenue route confirmed at `4095176` |
 | Finance-only revenue ledger, $150 server floor | Live; legacy charges preserved |
-| Mobile curated browsing, source-linked search and app UI | Latest unified source committed; signed APK build 6 remains the published artifact |
+| Mobile curated browsing, source-linked search and app UI | Build 9 includes guest search, cart minimums, optional WhatsApp and sign-in keyboard fixes |
 | Mobile banner/WhatsApp controls and minimum/review client updates | Source implemented/tested; verify actual signed next build before promising installed behavior |
 | Exact 8/6/5 customer charges | Target reporting live; **checkout switch not yet deployed** |
 | API.SH, Apify credential storage and settings | Protected editor deployed; storage is not activation |
-| Marketplace live provider results | Disconnected; gateway/credentials/configuration, source permissions and verified free/paid allowances still require commissioning |
+| Marketplace live provider results | Guest keyword and consent-based photo search on 1688, Alibaba.com and ChinaGoods use the shared free allowance. YiwuGo remains catalogue only. |
 | Sifalo automated wallet/payment | Sandbox/prototype only; no live settlement claimed |
 | QA | Cleanup: 208 web unit tests and two isolated storefront browser regressions passed; full mobile verification, the four-source consistency check, and 24 Edge TypeScript source parses passed. Earlier finance CRUD fixture passed. Actual signed-in live CRUD and native installed behavior require separate release tests. |
-| Next signed build / iOS | Not confirmed; do not fabricate release numbers or store status. |
+| iOS testing | Open Market 06 runs in Expo Go. No TestFlight or App Store release is claimed. |
 
 Do not create a second marketplace platform. Remove stale user-facing routes, assets and duplicated code only after proving they have no current or compatibility callers; preserve old IDs/records/migrations and safe historical reads. Keep this handbook and the targeted [docs index](docs/README.md) synchronized with each approved business and technical change. If a status conflicts with a dated audit or prototype, use the current source and verified release evidence rather than advertising readiness.
 

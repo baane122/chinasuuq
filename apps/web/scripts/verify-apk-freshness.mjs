@@ -2,8 +2,8 @@
  * verify-apk-freshness.mjs — the checked-in APK must be the binary the app
  * source says it is.
  *
- * WHY THIS EXISTS: `apps/web/public/app/chinasuuq.apk` is a checked-in binary
- * and nothing rebuilds it. On 2026-10-30 it was found sitting at v1.0.2 from
+ * WHY THIS EXISTS: the repository stores a gzip copy of the signed APK.
+ * On 2026-10-30 the published APK was found sitting at v1.0.2 from
  * 2 October while the app had moved to 1.0.6 — customers had been downloading a
  * five-week-old build through five weeks of fixes, and every gate was green,
  * because "the file exists and is a valid zip" says nothing about *which* build
@@ -28,6 +28,7 @@
  * No network. Non-zero exit on any mismatch.
  */
 
+import "./restore-apk.mjs";
 import { readFileSync, statSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";

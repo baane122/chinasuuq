@@ -8,12 +8,14 @@ import { fileURLToPath } from "node:url";
 import { setTimeout as sleep } from "node:timers/promises";
 import assert from "node:assert/strict";
 import { syncRelease } from "./release-branch.mjs";
+import { apkParts } from "../apps/web/scripts/apk-archive.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const mobile = join(root, "apps/mobile");
 const web = join(root, "apps/web");
 const apk = "apps/web/public/app/chinasuuq.apk";
 const manifest = "apps/mobile/apk-manifest.json";
+const releaseFiles = [...apkParts.map(path => "apps/web/" + path), manifest];
 const repo = "baane122/chinasuuq";
 const ssh = "git@github.com:" + repo + ".git";
 const https = "https://github.com/" + repo + ".git";
@@ -134,7 +136,8 @@ async function publishApk(id, source, oldCode) {
   assert.equal(verifyFile(file), code);
   clean();
   assert.equal(git("rev-parse", "HEAD"), source);
-  const previous = [apk, manifest].map(path => readFileSync(join(root, path)));
+  const files = [apk, ...releaseFiles];
+  const previous = files.map(path => readFileSync(join(root, path)));
   try {
     writeFileSync(join(root, apk), readFileSync(file));
     run("node", ["scripts/stamp-apk.mjs", "--build", id], web, true);
@@ -143,11 +146,11 @@ async function publishApk(id, source, oldCode) {
     assert.equal(Number(data.androidVersionCode), code);
     run("node", ["scripts/verify-apk-freshness.mjs"], web, true);
   } catch (error) {
-    [apk, manifest].forEach((path, i) => writeFileSync(join(root, path), previous[i]));
+    files.forEach((path, i) => writeFileSync(join(root, path), previous[i]));
     throw error;
   }
-  git("add", "--", apk, manifest);
-  git("commit", "-m", "Publish ChinaSuuq " + version + " signed APK build " + code, "--", apk, manifest);
+  git("add", "--", ...releaseFiles);
+  git("commit", "-m", "Publish ChinaSuuq " + version + " signed APK build " + code, "--", ...releaseFiles);
   console.log("Verified Android APK", file);
 }
 
@@ -161,6 +164,7 @@ async function main() {
   assert.equal(json("apps/mobile/package.json").version, version);
   assert.equal(json("apps/mobile/package-lock.json").packages[""].version, version);
   const current = json(manifest);
+  run("node", ["scripts/restore-apk.mjs"], web, true);
   const oldCode = verifyFile(join(root, apk), current.appVersion);
   assert.equal(oldCode, Number(current.androidVersionCode));
   console.log("ChinaSuuq", version, "published APK code", oldCode, "signature verified");

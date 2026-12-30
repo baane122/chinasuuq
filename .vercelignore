@@ -2,6 +2,7 @@
 # The download buttons read the signed APK version and size. Exclude the rest of the mobile project.
 apps/mobile/*
 !apps/mobile/apk-manifest.json
+apps/web/public/app/chinasuuq.apk
 packages/*/node_modules
 **/node_modules
 **/.next

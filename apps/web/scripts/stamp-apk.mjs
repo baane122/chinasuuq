@@ -16,6 +16,7 @@
  * cannot claim provenance it does not have.
  */
 import { readFileSync, writeFileSync, statSync } from "node:fs";
+import { packApk } from "./apk-archive.mjs";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { join, dirname } from "node:path";
@@ -153,6 +154,7 @@ const manifest = {
   }
 }
 
+packApk(bytes);
 writeFileSync(OUT, JSON.stringify(manifest, null, 2) + "\n");
 console.log(`stamp-apk: ${manifest.appVersion} build ${manifest.easBuildId ?? "(unrecorded)"}, ` +
   `${manifest.bytes} bytes, ${manifest.entries} entries, sha ${sha256.slice(0, 16)}…`);

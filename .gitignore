@@ -14,6 +14,8 @@ node_modules/
 # ── Next.js build output ──────────────────────────────────
 apps/web/.next/
 apps/web/out/
+# Restored from the signed archive in apps/web/release/
+/apps/web/public/app/chinasuuq.apk
 .next/
 out/
 .build/
