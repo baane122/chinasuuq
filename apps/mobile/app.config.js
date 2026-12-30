@@ -14,7 +14,7 @@ module.exports = ({ config }) => {
     // Only opt in for an isolated Expo Go preview. Standalone apps retain
     // the native runtime and name from app.json.
     ...(process.env.CS_EXPO_GO_PREVIEW === "1" && {
-      name: "ChinaSuuq · Smart Cart 05",
+      name: "ChinaSuuq · Open Market 06",
       runtimeVersion: { policy: "sdkVersion" },
     }),
     extra: {

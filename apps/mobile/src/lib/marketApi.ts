@@ -149,52 +149,48 @@ export const apiConfigured = api.configured;
 export const searchMarkets = api.search;
 export const availablePhotoMarkets = api.photoMarkets;
 
-
-// Native staff preview only. The existing Edge Function independently checks
-// the session, active role, permissions and remaining free allowance. Never
-// forward a Supabase session to the public marketplace gateway or an actor.
-type StaffCredentials = { url: string; anonKey: string; accessToken: string };
-const staffMarkets = ["1688", "alibaba", "chinagoods"] as const;
-type StaffMarket = typeof staffMarkets[number];
-type StaffPayload =
-  | { action: "search"; kind: "text" | "link"; market: StaffMarket; query: string }
+// Guests and signed-in shoppers share this limited endpoint. Use only the
+// public project key, never a personal access token or a supplier credential.
+type CustomerEndpoint = { url: string; anonKey: string };
+const customerMarkets = ["1688", "alibaba", "chinagoods"] as const;
+type CustomerMarket = typeof customerMarkets[number];
+type CustomerPayload =
+  | { action: "search"; kind: "text" | "link"; market: CustomerMarket; query: string }
   | { action: "photo-markets" }
-  | { action: "search-photo"; market: StaffMarket; photo: string; consent: true };
+  | { action: "search-photo"; market: CustomerMarket; photo: string; consent: true };
+type CustomerReply = { items?: Listing[]; markets?: string[]; cached?: boolean; fetchedAt?: string | null };
 
-async function postStaff(payload: StaffPayload, credentials: StaffCredentials, signal: AbortSignal | undefined,
-  request: typeof fetch): Promise<{ items?: Listing[]; markets?: string[] }> {
+async function postCustomer(payload: CustomerPayload, { url, anonKey }: CustomerEndpoint,
+  signal: AbortSignal | undefined, request: typeof fetch): Promise<CustomerReply> {
   if (signal?.aborted) throw new Error("cancelled");
-  const origin = originOf(credentials.url);
-  if (origin !== "https://athkmrvsaijwgsyvwrbp.supabase.co" || !credentials.anonKey || !credentials.accessToken)
-    throw new Error("staff_session");
+  const origin = originOf(url);
+  if (origin !== "https://athkmrvsaijwgsyvwrbp.supabase.co" || !anonKey)
+    throw new Error("service_unavailable");
   const controller = new AbortController();
   const cancel = () => controller.abort();
   const timeout = setTimeout(cancel, payload.action === "photo-markets" ? 12000 : 110000);
   signal?.addEventListener("abort", cancel);
   try {
-    const res = await request(origin + "/functions/v1/marketplace-pilot", {
+    const res = await request(origin + "/functions/v1/marketplace-search", {
       method: "POST", credentials: "omit", redirect: "error", signal: controller.signal,
-      headers: { apikey: credentials.anonKey, Authorization: "Bearer " + credentials.accessToken,
-        "Content-Type": "application/json" },
+      headers: { apikey: anonKey, Authorization: "Bearer " + anonKey, "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     });
-    if (res.status === 401) throw new Error("staff_session");
-    if (res.status === 403) throw new Error("permission_denied");
+    if (res.status === 401 || res.status === 403 || res.status === 503) throw new Error("service_unavailable");
     if (res.status === 429) throw new Error("wait");
     if (res.status === 413) throw new Error("invalid_photo");
-    if (res.status === 503 && payload.action !== "search") throw new Error("service_unavailable");
-    if (!res.ok) throw new Error("offline");
+    if (!res.ok && res.status !== 400) throw new Error("offline");
     const data = await res.json();
     if (data?.error === "invalid_link") throw new Error("invalid_search");
+    if (data?.error === "invalid_keyword") throw new Error("invalid_keyword");
     if (data?.error === "busy") throw new Error("busy");
-    if (["allowance-stop", "provider_limit", "stopped", "exhausted", "expired"].includes(data?.error))
+    if (["allowance-stop", "provider_limit", "stopped", "exhausted", "expired", "rate_limited"].includes(data?.error))
       throw new Error("wait");
     if (data?.error === "unverified_result") throw new Error("unverified_result");
-    if (data?.error === "permission_denied") throw new Error("permission_denied");
-    if (data?.error === "service_unavailable" || (payload.action !== "search" && data?.error === "provider_unavailable"))
+    if (["service_unavailable", "provider_unavailable", "permission_denied"].includes(data?.error))
       throw new Error("service_unavailable");
     if (data?.error === "invalid_photo" || data?.error === "photo_too_large") throw new Error("invalid_photo");
-    if (data?.error || data?.ok !== true) throw new Error("invalid_response");
+    if (!res.ok || data?.error || data?.ok !== true) throw new Error("invalid_response");
     return data;
   } finally {
     clearTimeout(timeout);
@@ -202,17 +198,20 @@ async function postStaff(payload: StaffPayload, credentials: StaffCredentials, s
   }
 }
 
-function staffResult(items: Listing[] | undefined, kind: SearchResult["kind"], market: StaffMarket): SearchResult {
-  if (!Array.isArray(items) || items.length > (kind === "photo" ? 5 : kind === "link" ? 1 : 3))
+function customerResult(data: CustomerReply, kind: SearchResult["kind"], market: CustomerMarket): SearchResult {
+  const { items, cached = false, fetchedAt } = data;
+  if (!Array.isArray(items) || items.length > (kind === "photo" ? 5 : kind === "link" ? 1 : 3) ||
+      typeof cached !== "boolean" || (fetchedAt != null &&
+        (typeof fetchedAt !== "string" || !Number.isFinite(Date.parse(fetchedAt)))))
     throw new Error("invalid_response");
-  return parseResult({ kind, sources: [{ market, items, cached: false,
-    state: items.length ? "results" : "no-match", fetchedAt: new Date().toISOString() }] },
+  return parseResult({ kind, sources: [{ market, items, cached,
+    state: items.length ? "results" : "no-match", fetchedAt: fetchedAt ?? (cached ? null : new Date().toISOString()) }] },
     { market, photo: kind === "photo" });
 }
 
-export async function searchStaffMarket(
+export async function searchCustomerMarket(
   input: { text: string; market: MarketId | "auto"; kind: "text" | "link" },
-  credentials: StaffCredentials,
+  endpoint: CustomerEndpoint,
   signal?: AbortSignal,
   request: typeof fetch = fetch,
 ): Promise<SearchResult> {
@@ -233,22 +232,22 @@ export async function searchStaffMarket(
   if (market !== "1688" && market !== "alibaba" && market !== "chinagoods")
     throw new Error("choose_market");
 
-  const data = await postStaff({ action: "search", kind, market, query }, credentials, signal, request);
-  return staffResult(data.items, kind, market);
+  const data = await postCustomer({ action: "search", kind, market, query }, endpoint, signal, request);
+  return customerResult(data, kind, market);
 }
 
 // This preflight has no photo, local URI, search terms or provider credentials.
-export async function availableStaffPhotoMarkets(
-  credentials: StaffCredentials, signal?: AbortSignal, request: typeof fetch = fetch,
+export async function availableCustomerPhotoMarkets(
+  endpoint: CustomerEndpoint, signal?: AbortSignal, request: typeof fetch = fetch,
 ): Promise<MarketId[]> {
-  const { markets } = await postStaff({ action: "photo-markets" }, credentials, signal, request);
+  const { markets } = await postCustomer({ action: "photo-markets" }, endpoint, signal, request);
   if (!Array.isArray(markets) || !markets.every(m => typeof m === "string")) throw new Error("invalid_response");
-  return staffMarkets.filter(m => markets.includes(m));
+  return customerMarkets.filter(m => markets.includes(m));
 }
 
-export async function searchStaffPhoto(
+export async function searchCustomerPhoto(
   input: { photo: string; market: MarketId | "auto"; consent: true },
-  credentials: StaffCredentials, signal?: AbortSignal, request: typeof fetch = fetch,
+  endpoint: CustomerEndpoint, signal?: AbortSignal, request: typeof fetch = fetch,
 ): Promise<SearchResult> {
   const { photo, market, consent } = input;
   if (market !== "1688" && market !== "alibaba" && market !== "chinagoods") throw new Error("choose_market");
@@ -258,6 +257,6 @@ export async function searchStaffPhoto(
   const bytes = encoded.length * 3 / 4 - (encoded.endsWith("==") ? 2 : encoded.endsWith("=") ? 1 : 0);
   if (bytes < 32 || bytes > 1048576 || encoded.length % 4 || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded))
     throw new Error("invalid_photo");
-  const data = await postStaff({ action: "search-photo", market, photo, consent }, credentials, signal, request);
-  return staffResult(data.items, "photo", market);
+  const data = await postCustomer({ action: "search-photo", market, photo, consent }, endpoint, signal, request);
+  return customerResult(data, "photo", market);
 }

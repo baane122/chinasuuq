@@ -7,10 +7,10 @@ import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import { ArrowUpRight, Camera, Images, LockKeyhole, MapPin, ScanLine } from "lucide-react-native";
 import { COLORS, FONTS } from "@/lib/theme";
 import { useI18n } from "@/lib/i18n";
-import { apiConfigured, availablePhotoMarkets, MARKET_NAMES, type MarketId } from "@/lib/marketApi";
+import { MARKET_NAMES, type MarketId } from "@/lib/marketApi";
 import { usePrefersReduceMotion } from "@/lib/useReduceMotion";
 import { GlassFace, GlassPressable } from "@/components/ui/Glass";
-import { MarketChoice, MarketLogo, type Selection } from "./SearchMarkets";
+import { MarketLogo, type Selection } from "./SearchMarkets";
 
 type Example = { image: number; name: [string, string] };
 const demo = require("../../../assets/hargeisa/lens-demo.webp");
@@ -68,9 +68,7 @@ export type PhotoRequest = { photo: string; market: Selection; consent: true };
 
 export function photoSearchError(status: string, l: (en: string, so: string) => string) {
   switch (status) {
-    case "staff_session": return l("Sign in to ChinaSuuq again to search by photo.", "Mar kale gal ChinaSuuq si aad sawir ugu raadiso.");
-    case "permission_denied": return l("Photo search requires Manage Roles permission.", "Raadinta sawirku waxay u baahan tahay oggolaanshaha Manage Roles.");
-    case "wait": return l("The free search limit has been reached. Try again later.", "Xadkii raadinta bilaashka ah waa la gaaray. Mar kale isku day.");
+    case "wait": return l("Photo search has reached its limit. Try again later.", "Xadkii raadinta sawirka waa la gaaray. Mar kale isku day.");
     case "busy": return l("Wait 8 seconds before trying again.", "Sug 8 ilbiriqsi ka hor intaadan mar kale isku dayin.");
     case "invalid_photo": return l("Choose a smaller or clearer product photo.", "Dooro sawir badeecad oo ka yar ama ka cad.");
     case "unverified_result": return l("We couldn’t verify the matches. Try a clearer product photo.", "Ma xaqiijin karno natiijooyinka. Isku day sawir ka cad.");
@@ -83,39 +81,43 @@ type Props = {
   city: string;
   market: Selection;
   setMarket: (id: Selection) => void;
-  staffMarkets?: (signal: AbortSignal) => Promise<MarketId[]>;
-  login?: ReactNode;
+  checkMarkets: (signal: AbortSignal) => Promise<MarketId[]>;
+  progress: ReactNode;
   onSearch: (request: PhotoRequest) => void;
   onKeyword: (keyword: string) => void;
   onDraft: (item: string) => void;
 };
 
-export function SearchCamera({ city, market, setMarket, staffMarkets, login, onSearch, onKeyword, onDraft }: Props) {
+export function SearchCamera({ city, market, setMarket, checkMarkets, progress, onSearch, onKeyword, onDraft }: Props) {
   const { locale } = useI18n();
   const l = (en: string, so: string) => locale === "so" ? so : en;
-  const [review, setReview] = useState<{ jpeg?: string; example?: Example } | null>(null);
+  const [review, setReview] = useState<{ jpeg: string; example?: Example } | null>(null);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [live, setLive] = useState<MarketId[] | null>(null);
   const [checkError, setCheckError] = useState("");
   const [retry, setRetry] = useState(0);
-  const canCheck = apiConfigured || !!staffMarkets;
   useEffect(() => {
-    if (!review?.jpeg || !canCheck) return;
+    if (!review) return;
     const controller = new AbortController();
     const { signal } = controller;
     // The availability request accepts no photo or URI. Only the marked share
     // button below can pass the reviewed pixels to a search.
-    const check = staffMarkets ? staffMarkets(signal) : availablePhotoMarkets();
-    void check.then(markets => {
-      if (!signal.aborted) setLive(markets);
+    void checkMarkets(signal).then(markets => {
+      if (!signal.aborted) setLive(markets.filter(id => id !== "yiwugo"));
     }).catch(error => {
       if (signal.aborted) return;
       setCheckError(error instanceof Error ? error.message : "offline");
       setLive([]);
     });
     return () => controller.abort();
-  }, [review, retry, staffMarkets, canCheck]);
+  }, [review, retry, checkMarkets]);
+
+  // Pick a visible default only when entering from All. Never substitute a
+  // different recipient for an explicit choice or share an image on selection.
+  useEffect(() => {
+    if (market === "auto" && live?.length) setMarket(live[0]);
+  }, [live, market, setMarket]);
   const pending = useRef(0);
   const picking = useRef(false);
   useEffect(() => () => { pending.current++; }, []);
@@ -127,10 +129,6 @@ export function SearchCamera({ city, market, setMarket, staffMarkets, login, onS
     setMessage("");
     try {
       if (typeof source !== "string") {
-        if (!canCheck) {
-          setReview({ example: source });
-          return;
-        }
         setBusy(true);
         const asset = await Asset.fromModule(source.image).downloadAsync();
         const data = await jpeg(asset.localUri || asset.uri);
@@ -169,65 +167,55 @@ export function SearchCamera({ city, market, setMarket, staffMarkets, login, onS
   if (review) {
     const data = review.jpeg;
     const example = review.example;
-    const allowed = !!live?.length && (market === "auto" ? !staffMarkets : live.includes(market));
-    const recipients = market === "auto" ? live?.map(id => MARKET_NAMES[id]).join(", ") : MARKET_NAMES[market];
+    const allowed = market !== "auto" && live?.includes(market);
+    const recipient = market === "auto" ? "" : MARKET_NAMES[market];
     return (
       <View style={styles.review}>
-        <Image source={data ? { uri: data } : example?.image} style={styles.preview} contentFit="contain" cachePolicy="none" />
+        <Image source={{ uri: data }} style={styles.preview} contentFit="contain" cachePolicy="none" />
         <Text style={styles.reviewTitle}>
           {example ? l("Example", "Tusaale") + " · " + l(...example.name) : l("Review your photo", "Hubi sawirkaaga")}
         </Text>
-        {canCheck && data && live === null ? (
+        {progress ? progress : live === null ? (
           <View style={styles.note}>
-            <ActivityIndicator />
-            <Text style={styles.info}>{l("Checking markets. Your photo is still on this device.", "Suuqyada ayaa la hubinayaa. Sawirkaagu weli qalabkan ayuu ku jiraa.")}</Text>
+            <ActivityIndicator color={COLORS.primary} />
+            <Text style={[styles.info, styles.flex]}>{l("Checking markets. Your photo is still on this device.", "Suuqyada ayaa la hubinayaa. Sawirkaagu weli qalabkan ayuu ku jiraa.")}</Text>
           </View>
-        ) : canCheck && data && live && live.length > 0 ? (
+        ) : live.length > 0 ? (
           <>
-            {staffMarkets ? (
-              <>
-                <Text style={styles.info}>{l("Choose one market · Uses free credits", "Dooro hal suuq · Dhibcaha bilaashka ah")}</Text>
-                <View style={styles.photoMarkets}>
-                  {live.map(id => (
-                    <GlassPressable key={id} accessibilityRole="radio" accessibilityLabel={MARKET_NAMES[id]} accessibilityState={{ checked: market === id }}
-                      tone={market === id ? "peach" : "clear"} style={[styles.photoMarket, market === id && styles.selectedMarket]}
-                      onPress={() => setMarket(id)}>
-                      <MarketLogo market={id} size={21} />
-                      <Text style={styles.small}>{MARKET_NAMES[id]}</Text>
-                    </GlassPressable>
-                  ))}
-                </View>
-              </>
-            ) : <MarketChoice value={market} onChange={setMarket} available={live} />}
+            <Text style={styles.info}>{l("Choose a market", "Dooro suuq")}</Text>
+            <View style={styles.photoMarkets}>
+              {live.map(id => (
+                <GlassPressable key={id} accessibilityRole="radio" accessibilityLabel={MARKET_NAMES[id]} accessibilityState={{ checked: market === id }}
+                  tone={market === id ? "peach" : "clear"} style={[styles.photoMarket, market === id && styles.selectedMarket]}
+                  onPress={() => setMarket(id)}>
+                  <MarketLogo market={id} size={21} />
+                  <Text style={styles.small}>{MARKET_NAMES[id]}</Text>
+                </GlassPressable>
+              ))}
+            </View>
             <Text style={styles.info}>
               {allowed ? l(
-                "Share a temporary photo link with Apify and search providers for " + recipients + ". They may retain copies. Avoid faces and private details.",
-                "Apify iyo adeegyada raadinta ee " + recipients + " waxay heli doonaan xiriir sawir oo ku meel gaar ah. Nuqul ayay kaydin karaan. Ka saar wejiyada iyo xogta gaarka ah."
-              ) : staffMarkets ? l("Your photo stays on this device until you tap Share.", "Sawirku qalabkan ayuu ku ekaanayaa ilaa aad doorato in aad wadaagto.")
-                : l("This market is unavailable. Select another market above.", "Suuqan hadda lama heli karo. Dooro suuq kale.")}
+                "Share a temporary photo link with Apify and search providers for " + recipient + ". They may retain copies. Avoid faces and private details.",
+                "Apify iyo adeegyada raadinta ee " + recipient + " waxay heli doonaan xiriir sawir oo ku meel gaar ah. Nuqul ayay kaydin karaan. Ka saar wejiyada iyo xogta gaarka ah."
+              ) : l("This market is unavailable. Select another market above.", "Suuqan hadda lama heli karo. Dooro suuq kale.")}
             </Text>
-            <GlassPressable tone="primary" style={styles.action} disabled={!allowed}
+            <GlassPressable accessibilityRole="button" tone="primary" style={styles.action} disabled={!allowed}
               onPress={() => { if (allowed) onSearch({ photo: data, market, consent: true }); }}>
               <ScanLine size={19} color={COLORS.black} />
-              <Text style={styles.dark}>{staffMarkets && allowed
-                ? l("Share photo & search ", "La wadaag oo ka raadi ") + recipients
+              <Text style={styles.dark}>{allowed
+                ? l("Share photo & search ", "La wadaag oo ka raadi ") + recipient
                 : l("Share photo & search", "La wadaag oo raadi")}</Text>
             </GlassPressable>
           </>
         ) : (
           <>
-            <Text style={styles.info}>
-              {staffMarkets ? photoSearchError(checkError || "service_unavailable", l)
-                : !apiConfigured ? l("Live photo search requires staff access. Your photo stays on this device.",
-                  "Raadinta sawirka waxaa isticmaali kara shaqaalaha. Sawirku qalabkan ayuu ku ekaanayaa.")
-                : example
-                ? l("Demo only. Look for this example by name in the ChinaSuuq catalogue.", "Tijaabo keliya. Magaca tusaalahan ka raadi liiska ChinaSuuq.")
-                : l("Photo search is offline. Your photo stays on this device.", "Sawir ku raadintu way xiran tahay. Sawirku qalabkan ayuu ku ekaanayaa.")}
+            <Text accessibilityLiveRegion="polite" style={styles.info}>
+              {photoSearchError(checkError || "service_unavailable", l)}{" "}
+              {l("Your photo stays on this device.", "Sawirku qalabkan ayuu ku ekaanayaa.")}
             </Text>
-            {login}
-            {canCheck && !!data && <GlassPressable style={styles.action} onPress={() => { setLive(null); setCheckError(""); setRetry(v => v + 1); }}>
+            <GlassPressable style={styles.action} onPress={() => { setLive(null); setCheckError(""); setRetry(v => v + 1); }}>
               <Text style={styles.dark}>{l("Check markets again", "Mar kale hubi suuqyada")}</Text>
-            </GlassPressable>}
+            </GlassPressable>
             <GlassPressable tone="primary" style={styles.action} onPress={() => onKeyword(example?.name[0] ?? "")}>
               <Text style={styles.dark}>{l("Search the catalogue", "Ka raadi liiska")}</Text>
             </GlassPressable>
@@ -236,17 +224,16 @@ export function SearchCamera({ city, market, setMarket, staffMarkets, login, onS
             </GlassPressable>
           </>
         )}
-        <GlassPressable tone="peach" onPress={() => { setLive(null); setCheckError(""); setReview(null); }} style={styles.change}>
+        {!progress && <GlassPressable tone="peach" onPress={() => { setLive(null); setCheckError(""); setReview(null); }} style={styles.change}>
           <Images size={18} color={COLORS.primaryDark} />
           <Text style={styles.dark}>{l("Change photo", "Beddel sawirka")}</Text>
-        </GlassPressable>
+        </GlassPressable>}
       </View>
     );
   }
 
   return (
     <View>
-      {login}
       <TouchableOpacity
         style={styles.stage} accessibilityRole="button" activeOpacity={0.87}
         disabled={busy} onPress={() => choose(handbag)}
@@ -296,15 +283,11 @@ export function SearchCamera({ city, market, setMarket, staffMarkets, login, onS
         <GlassFace radius={18} />
         <View style={styles.note}>
           <LockKeyhole size={14} color="#E96107" />
-          <Text style={styles.small}>{canCheck
-            ? l("Review before sharing any photo.", "Hubi sawirka ka hor intaadan wadaagin.")
-            : l("Photos stay on this device.", "Sawirradu qalabkan ayay ku ekaanayaan.")}</Text>
+          <Text style={styles.small}>{l("Review before sharing any photo.", "Hubi sawirka ka hor intaadan wadaagin.")}</Text>
         </View>
         <View style={styles.note}>
           <MapPin size={14} color="#E96107" />
-          <Text style={styles.small}>{city} · {canCheck
-            ? l("Confirm prices with ChinaSuuq", "Qiimaha ka hubi ChinaSuuq")
-            : l("Photo demo · No live prices", "Sawir tijaabo ah · Qiime toos ah ma jiro")}</Text>
+          <Text style={styles.small}>{city} · {l("Confirm prices with ChinaSuuq", "Qiimaha ka hubi ChinaSuuq")}</Text>
         </View>
       </View>
     </View>

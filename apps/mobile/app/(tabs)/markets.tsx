@@ -14,7 +14,7 @@ import { SHOP_WIDTH, TabWash } from "@/components/home/TabCanvas";
 import { useDockInset } from "@/components/ui/dockMetrics";
 import { FadeIn } from "@/components/animations/FadeIn";
 import { MarketLogo, markets, names } from "@/components/home/SearchMarkets";
-import { apiConfigured, type MarketId } from "@/lib/marketApi";
+import type { MarketId } from "@/lib/marketApi";
 import { useCartStore } from "@/store/cart";
 import { useAuthStore } from "@/store/auth";
 
@@ -34,7 +34,6 @@ export default function MarketsTab() {
   const wide = width >= 700 && fontScale <= 1.3;
   const compact = width < 360;
   const cartCount = useCartStore((s) => s.items.length);
-  const staff = useAuthStore(s => s.isStaff);
   const city = useAuthStore((s) => s.user?.city);
 
   const openMarket = (id: MarketId) => {
@@ -143,13 +142,9 @@ export default function MarketsTab() {
               </Pressable>
             ))}
           </FadeIn>
-          {!apiConfigured && (
-            <Text style={styles.offline}>
-              {staff ? l("Search one live market at a time. YiwuGo is catalogue only.", "Hal suuq mar ka raadi. YiwuGo waxa laga heli karaa liiska oo keliya.")
-                : l("Browse products in the ChinaSuuq catalogue.",
-                "Ka eeg alaabta liiska ChinaSuuq.")}
-            </Text>
-          )}
+          <Text style={styles.offline}>
+            {l("Search one live market at a time. YiwuGo is catalogue only.", "Hal suuq mar ka raadi. YiwuGo waxa laga heli karaa liiska oo keliya.")}
+          </Text>
 
           <View style={styles.note}>
             <Truck size={19} color="#B14A0A" />

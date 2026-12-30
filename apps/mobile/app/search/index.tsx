@@ -212,7 +212,6 @@ function ListingLoginReview() {
 }
 
 function SearchScreenContent({ useRouteDefaults }: { useRouteDefaults: boolean }) {
-  const staff = useAuthStore(state => state.isStaff);
   const route = useLocalSearchParams<{ marketplace?: string; q?: string; photo?: string; mode?: string; category?: string; tab?: string }>();
   const params = useRouteDefaults ? route : {};
   const { locale } = useI18n();
@@ -352,17 +351,17 @@ function SearchScreenContent({ useRouteDefaults }: { useRouteDefaults: boolean }
     const matches = browse.picks.filter(p => ids.has(p.id) && (!selectedCat || browse.groups.get(p.slug) === selectedCat.id));
     if (!queryTokens.length) return matches;
     const score = (p: (typeof matches)[number]) => titleScore(normalize(p.title + " " + p.titleSo), queryTokens);
-    // For the staff fallback, keep direct title hits ahead of broad category
+    // For local suggestions, keep direct title hits ahead of broad category
     // matches (e.g. shoes sharing a category with bags).
-    if (staff && !allSelected) {
+    if (!allSelected) {
       const direct = matches.filter(p => score(p) > 0);
       if (direct.length) return direct;
     }
     return matches.sort((a, b) => score(b) - score(a));
-  }, [browse, debouncedQuery, queryTokens, selectedCat, staff, allSelected]);
-  // Staff may be waiting on a live supplier. Keep local suggestions available
+  }, [browse, debouncedQuery, queryTokens, selectedCat, allSelected]);
+  // While a live supplier search is pending, keep local suggestions available
   // and distinguish them from that supplier's listings.
-  const liveSelection = staff && !apiConfigured && !allSelected && marketplaceFilter !== "yiwugo" && !!query.trim();
+  const liveSelection = !allSelected && marketplaceFilter !== "yiwugo" && !!query.trim();
   const ideaFallback = liveSelection && !filteredProducts.length && !!matchingPicks.length;
   const catalogPicks = useMemo(() => allSelected || ideaFallback ? matchingPicks : [], [allSelected, matchingPicks, ideaFallback]);
   const resultCount = filteredProducts.length + catalogPicks.length;
@@ -576,7 +575,10 @@ function SearchScreenContent({ useRouteDefaults }: { useRouteDefaults: boolean }
             ListEmptyComponent={
               loading ? <LoadingSpinner fullScreen /> : liveSelection && !loadFailed ? (
                 <View style={styles.emptyState}>
-                  <Text style={styles.emptySubtitle}>{l("No local suggestions for this search.", "Raadintan wax tusaale ah looma hayo.")}</Text>
+                  <Text style={styles.emptySubtitle}>{l(
+                    `Search ${names[marketplaceFilter]} above for live supplier listings.`,
+                    `Riix “Ka raadi ${names[marketplaceFilter]}” si aad u aragto alaabta iibiyeyaasha.`
+                  )}</Text>
                   <GlassPressable tone="peach" style={styles.retry} onPress={clearFilters}>
                     <Text style={styles.retryText}>{l("Browse all markets", "Eeg suuqyada oo dhan")}</Text>
                   </GlassPressable>
