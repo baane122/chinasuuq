@@ -82,6 +82,8 @@ function job(m: string, kind: string, q: string): ActorJob {
           ...x,
           maxItems: 5,
           maxImages: 1,
+          sortBy: "relevance",
+          minSimilarity: 0.2,
           includeDetails: false,
           excludeAds: true,
           onePerSupplier: true,

@@ -1,6 +1,8 @@
 # Customer keyword search trial
 
-This opt-in path uses the existing guest gateway. The staff pilot and build 8 are unchanged. The public gateway must be hosted on a persistent server and a future app build must set `EXPO_PUBLIC_MARKETPLACE_ORIGIN` to its HTTPS origin. The static website alone cannot run the gateway.
+Android build 9 and the Open Market 06 iPhone preview use the Supabase `marketplace-search` function by default. Guests, customers and staff can search 1688, Alibaba.com and ChinaGoods. This route uses the shared free Apify allowance and returns up to three keyword matches or five photo matches. A shopper must confirm before sharing a photo. YiwuGo is catalogue only.
+
+The API.SH and DataGuru trial below is separate. It uses the existing guest gateway on a persistent server. To test that gateway, set `EXPO_PUBLIC_MARKETPLACE_ORIGIN` to its HTTPS origin in a separate build. The static website alone cannot run the gateway.
 
 ## Trial settings
 

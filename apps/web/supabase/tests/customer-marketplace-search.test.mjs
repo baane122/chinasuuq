@@ -169,6 +169,8 @@ test("one named source receives one short-lived link to a cleaned JPEG, always d
     if (!opts.noSignature) {
       const [{ u, input }] = f.runs;
       assert.match(u.pathname, /1688-image-search/);
+      assert.equal(input.sortBy, "relevance");
+      assert.equal(input.minSimilarity, 0.2);
       assert.deepEqual(input.imageUrls, [origin + "/storage/v1/object/sign/" + bucket + "/" + path + "?token=fixture-token"]);
       assert.equal(Number(u.searchParams.get("maxTotalChargeUsd")), 0.002);
     }
