@@ -1,3 +1,5 @@
+import { productImages } from './product-images.mjs';
+
 export function httpsUrl(value) {
   if (typeof value !== 'string' || value.length > 4096 || !/^https:\/\//i.test(value) ||
       /[\s\\<>"'\x00-\x1f\x7f]/.test(value)) return null;
@@ -19,9 +21,13 @@ export function productUrl(value, domestic, id) {
   return match && match[1] === id ? url.origin + url.pathname : null;
 }
 
-export function photo(value) {
-  const url = httpsUrl(value);
-  return url?.hostname.endsWith('.alicdn.com') ? url.href : null;
+// The legacy cover remains usable by older clients. Only advertise a gallery
+// if the supplier actually returned multiple distinct product photos.
+export function listingImages(market, row, productId) {
+  // A few suppliers identify the listing by a plain id or its verified URL.
+  // Pass that ID along so nested detail images from another item are ignored.
+  const images = productImages(market, productId == null ? row : { ...row, productId });
+  return images.length > 1 ? { image: images[0], images } : { image: images[0] ?? null };
 }
 
 export const plain = value => typeof value === 'string'

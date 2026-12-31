@@ -1,5 +1,6 @@
 import React, { type ComponentRef, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  ActivityIndicator,
   Alert,
   FlatList,
   Linking,
@@ -21,6 +22,7 @@ import GalleryZoomModal from "./GalleryZoomModal";
 
 type Props = {
   images: string[];
+  title?: string;
   illustration?: number;
   pickId?: string;
   videoUrl?: string | null;
@@ -44,6 +46,7 @@ const imageSource = (source: string | number) => (typeof source === "string" ? {
 // the buyer's selected variant, outgoing order records or supplier confirmations.
 export default function ImageCarousel({
   images,
+  title,
   videoUrl,
   illustration,
   pickId,
@@ -54,7 +57,8 @@ export default function ImageCarousel({
   const reduced = usePrefersReduceMotion();
   const { width, height } = useWindowDimensions();
   const [span, setSpan] = useState(Math.min(width, 650) - 32);
-  const [current, setCurrent] = useState(0);
+  const [current, setCurrent] = useState<Slide["source"] | null>(null);
+  const [loaded, setLoaded] = useState<Set<Slide["source"]>>(new Set());
   const [zoom, setZoom] = useState<number | null>(null);
   const [failed, setFailed] = useState<Set<string>>(new Set());
   const pager = useRef<ComponentRef<typeof ScrollView>>(null);
@@ -72,19 +76,24 @@ export default function ImageCarousel({
     width: span,
     height: Math.min(span, Math.max(194, height * (slides.length > 1 ? 0.369 : 0.415))),
   };
-  const active = Math.min(current, Math.max(0, slides.length - 1));
+  // A supplier may return the cover first, then insert more photos. Keep
+  // the current photo in view if a neighbour disappears or the list changes.
+  const active = Math.max(0, slides.findIndex(slide => slide.source === current));
   const changePage = useCallback(
     (page: number, animate = true) => {
-      setCurrent(page);
+      setCurrent(slides[page]?.source ?? null);
       pager.current?.scrollTo({ x: page * span, animated: animate && !reduced });
     },
-    [span, reduced],
+    [span, reduced, slides],
   );
-  const lastSpan = useRef(span);
+  const previous = useRef({ span, slides });
   useEffect(() => {
-    if (lastSpan.current !== span || current !== active) changePage(active, false);
-    lastSpan.current = span;
-  }, [span, active, current, changePage]);
+    const last = previous.current;
+    const changed = last.span !== span || last.slides.length !== slides.length ||
+      slides.some((slide, i) => slide.source !== last.slides[i]?.source);
+    if (changed) changePage(active, false);
+    previous.current = { span, slides };
+  }, [slides, span, active, changePage]);
   useEffect(() => {
     if (!selectedPhoto) return;
     const next = slides.findIndex((s) => s.source === selectedPhoto);
@@ -131,12 +140,13 @@ export default function ImageCarousel({
             nestedScrollEnabled
             scrollEnabled={slides.length > 1}
             pagingEnabled
+            bounces={slides.length > 1}
             showsHorizontalScrollIndicator={false}
             scrollEventThrottle={32}
             decelerationRate="fast"
             onScroll={({ nativeEvent: e }) => {
               const index = Math.round(e.contentOffset.x / (e.layoutMeasurement.width || span));
-              if (index >= 0 && index < slides.length && index !== active) setCurrent(index);
+              if (slides[index] && index !== active) setCurrent(slides[index].source);
             }}
           >
             {slides.map(({ source, label }, i) => (
@@ -144,7 +154,7 @@ export default function ImageCarousel({
                 key={typeof source === "string" ? source : "local-" + i}
                 style={frame}
                 accessibilityRole="button"
-                accessibilityLabel={[label, so ? "Weynee sawirka" : "Enlarge photo", i + 1]
+                accessibilityLabel={[label, so ? "Weynee sawirka" : "Enlarge photo", (i + 1) + "/" + slides.length, title]
                   .filter(Boolean)
                   .join(" ")}
                 onPress={() => {
@@ -152,13 +162,21 @@ export default function ImageCarousel({
                   setZoom(i);
                 }}
               >
+                {i === active && !loaded.has(source) && (
+                  <View pointerEvents="none" style={[StyleSheet.absoluteFill, s.empty]}>
+                    <ActivityIndicator color={COLORS.primaryDark} accessibilityLabel={so ? "Sawirka waa la soo dejinayaa" : "Loading photo"} />
+                  </View>
+                )}
                 {Math.abs(i - active) <= 1 && (
                   <Image
                     source={imageSource(source)}
                     contentFit={label && i>0 && span < frame.height * 1.3 ? "cover" : "contain"}
                     cachePolicy="memory-disk"
-                    transition={reduced ? 0 : 160}
-                    recyclingKey={String(i)}
+                    priority={i === active ? "high" : "normal"}
+                    allowDownscaling
+                    transition={reduced ? 0 : { duration: 130, skipOnCacheHit: "all" }}
+                    recyclingKey={String(source)}
+                    onLoad={() => setLoaded(prev => prev.has(source) ? prev : new Set(prev).add(source))}
                     style={StyleSheet.absoluteFill}
                     onError={() => failedPhoto(source)}
                   />
@@ -167,9 +185,14 @@ export default function ImageCarousel({
             ))}
           </ScrollView>
         ) : (
-          <View style={[frame, s.empty]}>
-            <Image source={noPhoto} style={{ width: 82, height: 82 }} contentFit="contain" />
+          <View style={[frame, s.empty, !!title && { height: 156 }]}>
+            <Image source={noPhoto} style={{ width: 70, height: 70 }} contentFit="contain" />
             <Text style={s.emptyText}>{so ? "Sawir ma jiro" : "Photo unavailable"}</Text>
+            {failed.size > 0 && (
+              <Pressable accessibilityRole="button" onPress={() => setFailed(new Set())} style={s.retry}>
+                <Text style={s.retryText}>{so ? "Isku day mar kale" : "Retry photos"}</Text>
+              </Pressable>
+            )}
           </View>
         )}
         {!!picture?.label && (
@@ -207,6 +230,7 @@ export default function ImageCarousel({
       {slides.length > 1 && (
         <FlatList
           horizontal
+          extraData={active}
           ref={thumbs}
           data={slides}
           style={s.thumbRail}
@@ -224,7 +248,7 @@ export default function ImageCarousel({
               accessibilityLabel={[item.label, so ? "Sawir" : "Photo", i + 1].filter(Boolean).join(" ")}
               onPress={() => {
                 Haptics.selectionAsync();
-                changePage(i);
+                changePage(i, Math.abs(i - active) === 1);
               }}
               style={[s.thumb, active === i && s.highlight]}
             >
@@ -233,8 +257,12 @@ export default function ImageCarousel({
                 style={s.thumbImage}
                 contentFit="cover"
                 cachePolicy="memory-disk"
-                recyclingKey={String(i)}
+                recyclingKey={String(item.source)}
+                priority="low"
+                allowDownscaling
+                enforceEarlyResizing
                 transition={reduced ? 0 : 120}
+                onError={() => failedPhoto(item.source)}
               />
             </Pressable>
           )}
@@ -305,6 +333,8 @@ const s = StyleSheet.create({
     borderRadius: 25,
   },
   empty: { alignItems: "center", justifyContent: "center", gap: 9 },
+  retry: { minHeight: 44, paddingHorizontal: 18, justifyContent: "center" },
+  retryText: { fontFamily: FONTS.semibold, color: COLORS.primaryDark, fontSize: 14 },
   emptyText: { fontFamily: FONTS.medium, fontSize: 13, color: COLORS.textSecondary },
   thumbRail: { marginTop: 10, maxHeight: thumbSize },
   thumbRow: { alignItems: "center", justifyContent: "center", gap: step - thumbSize, flexGrow: 1 },

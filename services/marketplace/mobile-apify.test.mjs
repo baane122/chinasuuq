@@ -8,6 +8,8 @@ import { startMarketplaceServer } from './marketplace-server.mjs';
 import { createMarketClient } from '../../apps/mobile/src/lib/marketApi.ts';
 import { markets } from './marketplace-input.mjs';
 const ids = ['973748479679', '1601669822669', '985744440', '2049020114919456770'];
+const galleries = ['s.alicdn.com', 's.alicdn.com', 'ywgimg.yiwugo.com', 'cdnimg.chinagoods.com']
+  .map((host, i) => ['front', 'back', 'detail'].map(angle => 'https://' + host + '/' + ids[i] + '/' + angle + '.jpg'));
 const links = [
   'https://detail.1688.com/offer/973748479679.html',
   'https://www.alibaba.com/product-detail/p_1601669822669.html',
@@ -83,7 +85,8 @@ function fixtures(t, opts = {}) {
               ? { productId: id, productName: title, urlEn: url }
               : { productId: id, url, title };
       return Response.json([
-        { ...row, supplierPhone: 'never-share', imageUrl: 'https://unapproved.invalid/photo.jpg' },
+        { ...row, supplierPhone: 'never-share', imageUrl: 'https://unapproved.invalid/photo.jpg',
+          images: [...galleries[i], galleries[i][0] + '?tracking=private', ...(body.imageUrls ?? [])] },
       ]);
     },
   };
@@ -149,7 +152,11 @@ test('Native session, photo checks, consent, deleted URLs, permissioned routes a
       result.sources.map((s) => s.items[0]?.id),
       ids,
     );
-    assert.ok(!JSON.stringify(result).includes('gateway.invalid'));
+    for (const [index, source] of result.sources.entries()) {
+      assert.equal(source.items[0].image, galleries[index][0]);
+      assert.deepEqual(source.items[0].images, galleries[index]);
+    }
+    assert.doesNotMatch(JSON.stringify(result), /gateway.invalid|unapproved.invalid|tracking=private/);
   }
   assert.equal(paths.length, 4);
   assert.equal(new Set(paths).size, 1);
@@ -157,6 +164,7 @@ test('Native session, photo checks, consent, deleted URLs, permissioned routes a
   for (const [i, text] of links.entries()) {
     const res = await mobile.search({ market: 'auto', text });
     assert.equal(res.sources[0].items[0]?.id, ids[i]);
+    assert.deepEqual(res.sources[0].items[0].images, galleries[i]);
     assert.equal(res.sources[0].cached, i === 3);
   }
   const other = await client().search({ market: 'auto', text: links[3] });

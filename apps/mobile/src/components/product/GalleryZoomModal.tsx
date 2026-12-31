@@ -6,6 +6,7 @@ import {
   Text,
   StyleSheet,
   PanResponder,
+  Platform,
   Animated,
   TouchableOpacity,
   useWindowDimensions,
@@ -42,7 +43,7 @@ function clampOffset(offset: number, scale: number, span: number): number {
 /**
  * Tap-to-zoom full-screen viewer built on RN core `Modal` + `Animated` +
  * `PanResponder` (no gesture/image-picker dependency added). Pinch scales, a
- * zoomed image can be dragged, double-tap toggles 1x/2.5x, and at 1x a horizontal
+ * zoomed image can be dragged, a tap toggles 1x/2.5x, and at 1x a horizontal
  * drag pages between photos. Every frame the same `expo-image` settings as the
  * grid use (transition, memory-disk cache, onError fallback), so a photo that
  * loaded in the strip still loads here and a broken URL shows a message, never a
@@ -303,7 +304,7 @@ export default function GalleryZoomModal({
               </Text>
             </View>
           )}
-          {/* Double-tap layer keeps gestures on the image itself. */}
+          {/* The touch target covers the image without covering the navigation controls. */}
           <TouchableOpacity
             style={StyleSheet.absoluteFill}
             activeOpacity={1}
@@ -358,7 +359,11 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     backgroundColor: "rgba(255,255,255,0.14)",
   },
-  stage: { flex: 1, alignItems: "center", justifyContent: "center" },
+  stage: {
+    flex: 1, alignItems: "center", justifyContent: "center",
+    // Only the fullscreen image owns pinches. Keep browser zoom elsewhere.
+    ...(Platform.OS === "web" ? { touchAction: "none" } : {}),
+  },
   image: { width: "100%", height: "100%" },
   imageFallback: { alignItems: "center", justifyContent: "center", padding: SPACING.xxl },
   imageFallbackText: { color: COLORS.gray300, fontFamily: FONTS.medium, fontSize: 14 },

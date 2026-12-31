@@ -1,4 +1,5 @@
-import { orderFields } from './listing-fields.mjs';
+import { productImageFields } from './product-images.mjs';
+import { listingImages, orderFields } from './listing-fields.mjs';
 import { requestJson } from './http.mjs';
 
 // Community providers. The caller must authorize the source and reserve the full
@@ -55,18 +56,6 @@ function httpsUrl(raw) {
   } catch { return null; }
 }
 
-const imageHosts = {
-  '1688': ['.alicdn.com'],
-  yiwugo: ['.yiwugo.com', '.yiwugou.com'],
-  chinagoods: ['.chinagoods.com']
-};
-
-function productImage(market, raw) {
-  const url = httpsUrl(raw);
-  if (!url || !imageHosts[market].some(host => url.hostname.endsWith(host))) return null;
-  return url.origin + url.pathname;
-}
-
 // Only exact listing paths are accepted. Discard affiliate and redirect parameters.
 const listingPatterns = {
   '1688': /^https:\/\/detail\.1688\.com\/offer\/(\d+)\.html$/,
@@ -101,7 +90,7 @@ function normalize(row, market, kind, needle) {
   // search provider explicitly quotes CNY. Never infer a conversion factor.
   const unpriced = row.priceNegotiable || (market === 'chinagoods' && kind !== 'photo');
   return {
-    id, title, url, image: productImage(market, row.image ?? row.imageUrl),
+    id, title, url, ...listingImages(market, row, id),
     currency: 'CNY', indicativeFrom: unpriced ? null : positive(row.priceCNY ?? row.priceMin ?? row.price),
     ...orderFields(row),
     seller: plain(row.shopName) ?? plain(row.supplierName) ?? plain(row.supplier?.companyName)
@@ -112,7 +101,7 @@ function normalize(row, market, kind, needle) {
 const fields = [
   'status', 'source', 'matchConfidence', 'isAd', 'sponsored', 'offerId', 'productId',
   'productName', 'title', 'titleEn', 'titleZh', 'detailUrl', 'urlEn', 'url', 'productUrl',
-  'image', 'imageUrl', 'price', 'priceMin', 'priceCNY', 'currency', 'priceNegotiable',
+  ...productImageFields, 'price', 'priceMin', 'priceCNY', 'currency', 'priceNegotiable',
   'moqText', 'moq', 'minOrderQuantity', 'minimumOrderQuantity', 'minOrder', 'min_order', 'min_order_quantity',
   'moqUnit', 'minOrderUnit', 'unit', 'orderIncrement', 'order_increment', 'shopName', 'supplierName', 'supplier'
 ].join(',');

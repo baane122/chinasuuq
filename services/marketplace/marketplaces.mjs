@@ -115,10 +115,12 @@ export function createMarketplaceSearch(
         ? (provider === 'dataguru' ? (market === '1688' ? 20 : 40) : (market === '1688' ? 60 : 48))
         : limit;
       const result = await lookup({ ...job, fetcher, limit: pageLimit, needle, canRetry });
-      const items = result.items.map((row) => ({
+      // Apply the display-rights gate before either private or public caching.
+      const items = result.items.map(({ image, images, ...row }) => ({
         ...row,
         market,
-        image: showImages.has(market) ? row.image : null,
+        image: showImages.has(market) ? image : null,
+        ...(showImages.has(market) && images ? { images } : {}),
       }));
       source = {
         market,

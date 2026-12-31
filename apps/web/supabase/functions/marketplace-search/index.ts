@@ -1,4 +1,5 @@
 import { createClient } from "jsr:@supabase/supabase-js@2";
+import { productImages } from "./product-images.mjs";
 import { englishListings } from "./english-title.mjs";
 import { cleanJpeg } from "./clean-jpeg.mjs";
 import { photoStore, withPrivatePhoto } from "./private-photos.mjs";
@@ -320,35 +321,6 @@ function cleanTitle(value: unknown) {
     .trim()
     .slice(0, 160);
 }
-function thumbnail(market: string, row: any): string | null {
-  const domain =
-    market === "chinagoods"
-      ? ".chinagoods.com"
-      : market === "1688" || market === "alibaba"
-        ? ".alicdn.com"
-        : null;
-  if (!domain) return null;
-  for (const value of [row.imageUrl, row.image, row.images?.[0]]) {
-    // Check the raw authority too, since URL normalizes explicit port 443 away.
-    if (
-      typeof value !== "string" ||
-      value.length > 2048 ||
-      !/^https:\/\/(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]+\//i.test(
-        value,
-      ) ||
-      /[\s\\\x00-\x1f\x7f]/.test(value)
-    )
-      continue;
-    try {
-      const u = new URL(value);
-      if (u.hostname.endsWith(domain) && u.pathname.length > 1)
-        return u.origin + u.pathname;
-    } catch {
-      /* Try the next provider field. */
-    }
-  }
-  return null;
-}
 function minimumOrder(value: unknown): string | number | null {
   if (typeof value === "number")
     return Number.isSafeInteger(value) && value > 0 && value <= 999999
@@ -440,13 +412,15 @@ function normalize(
         ? ["USD", "$", "US$"].includes(r.currency)
         : r.currency === "CNY";
     seen.add(id);
+    const images = productImages(market, { ...r, productId: id });
     result.push({
       market,
       id,
       title,
       ...(rawTitle && rawTitle !== title ? { originalTitle: rawTitle } : {}),
       url,
-      image: thumbnail(market, r),
+      image: images[0] ?? null,
+      images,
       minimum: minimumOrder(
         r.minOrderQuantity ??
           r.minimumOrderQuantity ??

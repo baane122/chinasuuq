@@ -1,4 +1,4 @@
-import { httpsUrl, productUrl, photo, plain, positive, orderFields, upperPrice, tierFields } from './listing-fields.mjs';
+import { httpsUrl, productUrl, listingImages, plain, positive, orderFields, upperPrice, tierFields } from './listing-fields.mjs';
 import { requestJson } from './http.mjs';
 
 // https://api.sh/docs/1688-search, 1688-product, alibaba-search, alibaba-image-search, alibaba-product
@@ -19,7 +19,8 @@ function fromTiers(tiers, currency) {
   return { from, to };
 }
 
-function normalize(row, domestic, requestedId) {
+function normalize(row, market, requestedId) {
+  const domestic = market === '1688';
   if (!row || typeof row !== 'object' || Array.isArray(row)) throw problem();
   if (!requestedId && (row.sponsored || (!domestic && row.supplier?.country && row.supplier.country !== 'CN'))) return null;
   const rawId = domestic ? row.offer_id : row.id;
@@ -36,7 +37,7 @@ function normalize(row, domestic, requestedId) {
   const order = orderFields(row);
   const seller = domestic ? row.shop?.company ?? row.shop?.name : row.supplier?.name;
   return {
-    id, title, image: photo(row.image) ?? photo(row.images?.[0]),
+    id, title, ...listingImages(market, row, id),
     url: productUrl(row.url, domestic, id), currency, indicativeFrom,
     ...upperPrice(indicativeFrom, high), ...tierFields(tiers, currency, indicativeFrom, high, order.minimumUnit),
     ...order, seller: plain(seller)
@@ -85,7 +86,7 @@ export async function lookupApish({ market, kind, needle, secret, fetcher, limit
   for (const row of rows) {
     let item;
     try {
-      item = normalize(row, domestic, requestedId);
+      item = normalize(row, market, requestedId);
     } catch (err) {
       if (!keyword) throw err;
       continue;

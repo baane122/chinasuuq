@@ -1,13 +1,15 @@
-import { memo, useCallback, useMemo, useState } from "react";
-import { FlatList, ScrollView, StyleSheet, Text, TouchableOpacity, View, useWindowDimensions } from "react-native";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ActivityIndicator, FlatList, ScrollView, StyleSheet, Text, TouchableOpacity, View, useWindowDimensions } from "react-native";
 import { Image } from "expo-image";
-import { ArrowLeft, ImageOff } from "lucide-react-native";
+import { ArrowLeft, ImageOff, Images, X } from "lucide-react-native";
 import type { Listing, SearchResult } from "@/lib/marketApi";
 import { useFullSupplierTitle } from "@/lib/useEnglishListings";
 import { useI18n } from "@/lib/i18n";
 import { COLORS, FONTS } from "@/lib/theme";
 import { GlassPressable } from "@/components/ui/Glass";
 import { usePrefersReduceMotion } from "@/lib/useReduceMotion";
+import { listingLink } from "@/lib/listingCart";
+import { ListingGallery } from "./ListingGallery";
 import { ListingPurchase, ResultsCart } from "./ListingPurchase";
 import { MarketChoice, MarketLogo, names, type Selection } from "./SearchMarkets";
 
@@ -24,32 +26,36 @@ const stateLabels: Record<string, [string, string]> = {
 
 const imageFade = { duration: 100, skipOnCacheHit: "all" } as const;
 
-const ListingImage = memo(function ListingImage({ item, large, priority }: {
-  item: Listing; large?: boolean; priority?: boolean;
+const ListingImage = memo(function ListingImage({ item, priority }: {
+  item: Listing; priority?: boolean;
 }) {
   const [failed, setFailed] = useState<string | null>(null);
   const reduced = usePrefersReduceMotion();
   const { locale } = useI18n();
   const available = item.image?.startsWith("https://") && failed !== item.image;
   return (
-    <View style={[styles.art, large && styles.largeArt, large && !available && styles.unavailableArt]}>
+    <View style={styles.art}>
       {available && item.image ? (
         <Image
           source={item.image} style={StyleSheet.absoluteFill} contentFit="contain"
-          cachePolicy="memory-disk" priority={large || priority ? "high" : "normal"}
-          allowDownscaling enforceEarlyResizing={!large}
+          cachePolicy="memory-disk" priority={priority ? "high" : "normal"}
+          allowDownscaling enforceEarlyResizing
           transition={reduced ? 0 : imageFade} recyclingKey={item.image} onError={() => setFailed(item.image)}
         />
       ) : (
-        <>
-          <ImageOff color="#987765" size={26} />
-          {large && <Text style={styles.small}>{locale === "so" ? "Sawir ma jiro" : "Photo unavailable"}</Text>}
-        </>
+        <ImageOff color="#987765" size={26} />
       )}
-      {!large && <View style={styles.badge}>
+      <View style={styles.badge}>
         <MarketLogo market={item.market} size={14} />
         <Text style={styles.badgeName}>{names[item.market]}</Text>
-      </View>}
+      </View>
+      {!!item.images && item.images.length > 1 && (
+        <View style={styles.photoCount} accessible
+          accessibilityLabel={item.images.length + (locale === "so" ? " sawir" : " photos")}>
+          <Images color="#FFFFFF" size={13} />
+          <Text style={styles.countLabel}>{item.images.length}</Text>
+        </View>
+      )}
     </View>
   );
 });
@@ -59,9 +65,61 @@ type Props = {
   result: SearchResult;
   selected: Listing | null;
   setSelected: (item: Listing | null) => void;
-  onCheck: (item: Listing, signal: AbortSignal) => Promise<void>;
+  onCheck: (item: Listing, signal: AbortSignal, purpose?: "purchase" | "photos") => Promise<void>;
   onBack: () => void;
 };
+
+function ProductPhotos({ item, direct, check }: {
+  item: Listing; direct: boolean; check: Props["onCheck"];
+}) {
+  const { locale } = useI18n();
+  const l = (en: string, so: string) => locale === "so" ? so : en;
+  const images = useMemo(() => item.images?.length ? item.images : item.image ? [item.image] : [],
+    [item.image, item.images]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const current = useRef<AbortController | null>(null);
+  useEffect(() => () => { current.current?.abort(); current.current = null; }, []);
+  const canFetch = !direct && !item.galleryChecked && !!listingLink(item)
+    && (item.market === "alibaba" || item.market === "1688");
+
+  async function lookup() {
+    if (current.current || !canFetch) return;
+    const controller = new AbortController();
+    current.current = controller;
+    setLoading(true);
+    setError("");
+    try {
+      await check(item, controller.signal, "photos");
+    } catch (e) {
+      if (controller.signal.aborted) return;
+      const reason = e instanceof Error ? e.message : "";
+      setError(reason === "busy" ? l("Please wait a few seconds, then try again.", "Sug dhowr ilbiriqsi oo mar kale isku day.")
+        : reason === "wait" ? l("Photo lookup limit reached. Try again later.", "Xadkii raadinta sawirrada waa la gaaray. Mar dambe isku day.")
+        : l("Couldn’t load more photos. You can still shop this item.", "Sawirro kale lama helin. Weli waad iibsan kartaa alaabtan."));
+    } finally {
+      if (current.current === controller) { current.current = null; setLoading(false); }
+    }
+  }
+
+  return <View style={{ gap: 8 }}>
+    <ListingGallery title={item.title} images={images} />
+    {images.length < 2 && (canFetch ? (
+      <GlassPressable tone="peach" accessibilityRole="button" style={styles.checkPhotos}
+        onPress={loading ? () => current.current?.abort() : lookup}>
+        {loading ? <ActivityIndicator size="small" color={COLORS.primaryDark} /> : <Images size={17} color={COLORS.primaryDark} />}
+        <Text style={styles.checkLabel}>{loading ? l("Checking photos…  Cancel", "Hubinta sawirrada…  Jooji")
+          : images.length ? l("Check for more photos", "Raadi sawirro kale") : l("Check for photos", "Raadi sawirro")}</Text>
+        {loading && <X size={15} color={COLORS.primaryDark} />}
+      </GlassPressable>
+    ) : images.length === 1 ? (
+      <Text style={[styles.small, { textAlign: "center" }]} accessibilityLiveRegion="polite">
+        {l("One supplier photo available", "Hal sawir oo keliya ayaa la heli karaa")}
+      </Text>
+    ) : null)}
+    {!!error && <Text style={styles.note} accessibilityLiveRegion="polite">{error}</Text>}
+  </View>;
+}
 
 type ResultRow = { listing: Listing; fetchedAt?: string | null };
 const keyForRow = ({ listing }: ResultRow) => listing.market + ":" + listing.id;
@@ -156,7 +214,7 @@ export function SearchResults({ unified, result, selected, setSelected, onCheck,
           <MarketLogo market={selected.market} size={24} />
           <Text style={styles.title}>{names[selected.market]}</Text>
         </View>
-        <ListingImage item={selected} large />
+        <ProductPhotos key={selected.market + ":" + selected.id} item={selected} direct={result.kind === "link"} check={onCheck} />
         <SupplierName key={selected.market + selected.id} item={selected} />
         <SourcePrice item={selected} somali={locale === "so"} />
         <ListingPurchase key={selected.market + selected.id + String(selected.minimum)}
@@ -248,8 +306,12 @@ const styles = StyleSheet.create({
   fullCard: { width: "100%", marginBottom: 12 },
   body: { gap: 6 },
   art: { width: "100%", aspectRatio: 1, alignItems: "center", justifyContent: "center", borderRadius: 14, overflow: "hidden", backgroundColor: "#FAF5F0" },
-  largeArt: { aspectRatio: 1.2, backgroundColor: COLORS.white, borderRadius: 23 },
-  unavailableArt: { aspectRatio: 2.8, minHeight: 100, gap: 8, borderWidth: 1, borderColor: COLORS.border },
+  photoCount: { position: "absolute", bottom: 6, right: 6, flexDirection: "row", alignItems: "center",
+    gap: 4, backgroundColor: "#211A14B3", paddingHorizontal: 8, paddingVertical: 4, borderRadius: 14 },
+  countLabel: { fontFamily: FONTS.semibold, color: COLORS.white, fontSize: 12 },
+  checkPhotos: { minHeight: 44, paddingHorizontal: 15, paddingVertical: 6, alignSelf: "center",
+    flexDirection: "row", alignItems: "center", justifyContent: "center", borderRadius: 22, gap: 7 },
+  checkLabel: { flexShrink: 1, fontSize: 14, fontFamily: FONTS.semibold, color: COLORS.primaryDark },
   badge: { position: "absolute", top: 6, left: 6, flexDirection: "row", alignItems: "center", gap: 4,
     paddingHorizontal: 6, paddingVertical: 4, borderRadius: 9, backgroundColor: "#FFFFFFEF" },
   badgeName: { fontSize: 11, fontFamily: FONTS.semibold, color: "#433229" },

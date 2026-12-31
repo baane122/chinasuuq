@@ -306,3 +306,34 @@ for (let i=0; i<24; i++) save("item "+i);
 assert.equal(memory.read("running shoes","auto"),null);
 assert.ok(memory.read("item 0","auto"));
 console.log("Verified account-local keyword cache, distinct sources, expiry, detail updates, eviction, and no photo or link reuse.");
+
+// A supplier gallery belongs to one product. A media lookup must leave the
+// price, quantity, seller and title untouched, even for an incomplete detail.
+const { mergeListingDetail, listingProduct } = await import("../src/lib/listingCart.ts");
+const [cover, backView, side] = ["front", "back", "side"].map(name => "https://s.alicdn.com/@sc04/" + name + ".jpg");
+const product = { ...source.items[0], title: "Children's clothing", image: cover, minimum: 50, indicativeFrom: 0.99 };
+const galleryReply = (images, image = cover) => async () => Response.json({
+  ok: true, items: [{ ...product, image, images, galleryChecked: true }],
+});
+const first = (await customerSearch(bag, galleryReply([cover, backView, side + "?session=private", cover,
+  "http://s.alicdn.com/insecure.jpg", "https://s.alicdn.com.attacker.invalid/b.jpg", "file:///local.jpg",
+  "https://s.alicdn.com/avatar.jpg", "https://cdn.chinagoods.com/unrelated.jpg", null, { url: backView }]))).sources[0].items[0];
+assert.deepEqual(first.images, [cover, backView, side]);
+assert.equal(first.galleryChecked, undefined);
+assert.deepEqual(listingProduct(first).images, first.images);
+const missingCover = (await customerSearch(bag, galleryReply([backView, side], null))).sources[0].items[0];
+assert.equal(missingCover.image, backView);
+assert.deepEqual(missingCover.images, [backView, side]);
+const lookup = { ...product, title: "Different title", image: backView, images: [side, cover], minimum: 1, indicativeFrom: 1.99 };
+const enriched = mergeListingDetail(product, lookup, true);
+assert.deepEqual(enriched, { ...product, galleryChecked: true, images: [cover, backView, side] });
+assert.equal(enriched.minimum * enriched.indicativeFrom, 49.50);
+assert.equal(mergeListingDetail(product, lookup).minimum, 1);
+assert.deepEqual(mergeListingDetail(first, { ...product, image: null }).images, first.images);
+assert.deepEqual(mergeListingDetail(product, product, true).images, [cover]);
+for (const patch of [{id:"8123456"},{market:"1688"},{currency:"CNY"},{url:"https://www.alibaba.com/product-detail/Other_5678123.html"}]) {
+  assert.throws(() => mergeListingDetail(product,{ ...lookup, ...patch },true),/unverified_result/);
+}
+const many = Array.from({length:20},(_,i)=> "https://s.alicdn.com/view-" + i + ".jpg");
+assert.equal((await customerSearch(bag, galleryReply(many))).sources[0].items[0].images.length,12);
+console.log("Verified product gallery parsing, pricing isolation, single-image fallback, cart and product identity.");

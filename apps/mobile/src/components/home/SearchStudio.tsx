@@ -19,7 +19,7 @@ import { useAuthStore } from "@/store/auth";
 import { GlassFace, GlassPressable } from "@/components/ui/Glass";
 import { SearchCamera, photoSearchError, type PhotoRequest } from "./SearchCamera";
 import { SearchResults } from "./SearchResults";
-import { listingLink, listingProduct, marketLineIssue, marketQuantity } from "@/lib/listingCart";
+import { mergeListingDetail, listingLink, listingProduct, marketLineIssue, marketQuantity } from "@/lib/listingCart";
 import { englishSelection, useEnglishListings } from "@/lib/useEnglishListings";
 import { createSearchMemory, runWithSearchDeadline } from "@/lib/unifiedSearch";
 import { MarketChoice, MarketLogo, names, type Selection } from "./SearchMarkets";
@@ -104,10 +104,14 @@ function Studio({
   const [saved, setSaved] = useState("");
   const [notice, setNotice] = useState("");
   const request = useRef<AbortController | null>(null);
+  const detailRequest = useRef<AbortController | null>(null);
+  const lastDetail = useRef<{ row: Listing; checked: number } | null>(null);
   const draftVersion = useRef(0);
   const memory = sessionMemory;
   const english = useEnglishListings(result);
   const stop = useCallback(() => {
+    detailRequest.current?.abort();
+    detailRequest.current = null;
     const pending = request.current;
     request.current = null;
     pending?.abort();
@@ -164,6 +168,7 @@ function Studio({
     }).catch(() => {});
     return () => {
       draftVersion.current++;
+      detailRequest.current?.abort();
       request.current?.abort();
       request.current = null;
     };
@@ -195,7 +200,7 @@ function Studio({
     Keyboard.dismiss();
     setMessage("");
     if (draft !== null) setDraft(null);
-    else if (selected) setSelected(null);
+    else if (selected) { detailRequest.current?.abort(); setSelected(null); }
     else if (busy) {
       request.current?.abort();
       request.current = null;
@@ -269,25 +274,42 @@ function Studio({
 
   // The buyer explicitly requested this product. Resolve exactly one item
   // and discard the response if they left it or changed accounts.
-  async function checkListing(item: Listing, signal: AbortSignal) {
+  async function checkListing(item: Listing, signal: AbortSignal, purpose: "purchase" | "photos" = "purchase") {
     const url = listingLink(item);
-    if (!url || !result || !selected || signal.aborted) throw new Error("unverified_result");
+    if (!url || !result || !selected || signal.aborted ||
+        selected.id !== item.id || selected.market !== item.market) throw new Error("unverified_result");
+    if (detailRequest.current) throw new Error("busy");
     const controller = new AbortController();
+    detailRequest.current = controller;
     const cancel = () => controller.abort();
     signal.addEventListener("abort", cancel);
     try {
-      const detail = await runWithSearchDeadline(controller, async () =>
-        apiConfigured ? searchMarkets({ text: url, market: item.market }, controller.signal)
-          : searchCustomerMarket({ text: url, market: item.market, kind: "link" }, customerEndpoint, controller.signal),
-        apiConfigured ? 18_000 : 24_000);
-      const row = detail.sources[0]?.items[0];
-      if (signal.aborted || controller.signal.aborted || useAuthStore.getState().user?.id !== account ||
-          detail.kind !== "link" || detail.sources.length !== 1 || detail.sources[0].items.length !== 1 ||
-          !row || row.id !== item.id || row.market !== item.market || row.currency !== item.currency ||
-          !listingLink(row)) throw new Error("unverified_result");
-      const updated = { ...row, image: row.image ?? item.image, seller: row.seller ?? item.seller };
-      const product = listingProduct(updated);
-      if (marketLineIssue(product, marketQuantity(product).first, locale)) throw new Error("incomplete");
+      // A single requested lookup can supply photos and order terms. Reuse
+      // the verified response if the buyer checks the other immediately.
+      const recent = lastDetail.current;
+      let row: Listing;
+      if (recent && recent.row.id === item.id && recent.row.market === item.market &&
+          Date.now() - recent.checked < 60_000 && purpose === "purchase") {
+        row = recent.row;
+        lastDetail.current = null;
+      } else {
+        const detail = await runWithSearchDeadline(controller, async () =>
+          apiConfigured ? searchMarkets({ text: url, market: item.market }, controller.signal)
+            : searchCustomerMarket({ text: url, market: item.market, kind: "link" }, customerEndpoint, controller.signal),
+          apiConfigured ? 18_000 : 24_000);
+        if (detail.kind !== "link" || detail.sources.length !== 1 || detail.sources[0].items.length !== 1 ||
+            detail.sources[0].market !== item.market) throw new Error("unverified_result");
+        row = detail.sources[0].items[0];
+      }
+      if (signal.aborted || controller.signal.aborted || detailRequest.current !== controller ||
+          useAuthStore.getState().user?.id !== account) throw new Error("cancelled");
+      const updated = mergeListingDetail(item, row, purpose === "photos");
+      if (purpose === "photos") {
+        lastDetail.current = { row, checked: Date.now() };
+      } else {
+        const product = listingProduct(updated);
+        if (marketLineIssue(product, marketQuantity(product).first, locale)) throw new Error("incomplete");
+      }
       const sources = result.sources.map(source => source.market !== row.market ? source : {
         ...source, items: source.items.map(old => old.id === row.id ? updated : old),
       });
@@ -295,6 +317,7 @@ function Studio({
       setResult({ ...result, sources });
       setSelected(updated);
     } finally {
+      if (detailRequest.current === controller) detailRequest.current = null;
       signal.removeEventListener("abort", cancel);
     }
   }

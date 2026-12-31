@@ -1,5 +1,6 @@
 // The supplier's dedicated minimum field is the only input here. A number
 // in a title, a price break or a sales count is never an order minimum.
+import { productImages } from "./product-images.mjs";
 import type { Listing, MarketId } from "./marketApi";
 import type { CartItem, Locale, Product } from "@/types";
 
@@ -70,6 +71,20 @@ export function listingLink(item: Pick<Listing, "market" | "url" | "id">) {
     ? /^https:\/\/m\.alibaba\.com\/product\/(\d+)(?:\/[\w%.-]+)?\/?$/i.exec(bare)?.[1] : null);
   return id === item.id ? bare : null;
 }
+// A photo request cannot reprice an order. Keep the visible cover, merge
+// genuine new angles and reject any other listing, even on the same market.
+export function mergeListingDetail(item: Listing, row: Listing, photosOnly = false): Listing {
+  if (!listingLink(item) || !listingLink(row) || item.market !== row.market ||
+      item.id !== row.id || item.currency !== row.currency) throw new Error("unverified_result");
+  const images = productImages(item.market, {
+    image: item.image, images: [...(item.images ?? []), row.image, ...(row.images ?? [])],
+  });
+  return {
+    ...(photosOnly ? item : { ...row, seller: row.seller ?? item.seller }),
+    image: images[0] ?? null, images, galleryChecked: true,
+  };
+}
+
 const titleOf = (s: string) => s.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, " ").trim().slice(0, 180);
 const priceTiers = (rows: Listing["priceTiers"]) => {
   if (!Array.isArray(rows) || rows.length > 50) return [];
@@ -172,11 +187,11 @@ export function listingProduct(item: Listing, fetchedAt?: string | null): Produc
   const prices = [item.indicativeFrom, item.indicativeTo, ...tiers.map(t => t.price)].filter(money);
   const base = prices.length ? Math.max(...prices) : null;
   const title = titleOf(item.title);
-  const image = item.image && /^https:\/\/[a-z0-9.-]+\.(?:alicdn|yiwugo|yiwugou|chinagoods)\.com\//i.test(item.image) ? item.image : null;
+  const images = productImages(item.market, { image: item.image, images: item.images });
   return {
     id: "market:" + item.market + ":" + item.id, marketplace: item.market, source_product_id: item.id,
     source_url: listingLink(item) ?? "", title_original: titleOf(item.originalTitle || item.title), title_english: title, title_somali: "",
-    images: image ? [image] : [], category: "", variants: [], stock_status: "unknown",
+    images, category: "", variants: [], stock_status: "unknown",
     attributes: { chinasuuq_origin: "market-search", ...(item.seller ? { supplier: titleOf(item.seller) } : {}) },
     moq: minimum ?? 1, moq_source: minimum ? "regex" : null, moq_confidence: minimum ? 1 : 0,
     moq_raw_text: item.minimum == null ? null : String(item.minimum).slice(0, 80),

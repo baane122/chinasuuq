@@ -1,6 +1,8 @@
 // The public Expo setting is an origin only. Provider keys and credit checks live on the server.
 // Public customer marketplace vocabulary. Keep staff browsing / historical
 // provenance in a separate catalog; these four are the only search providers.
+import { productImages } from "./product-images.mjs";
+
 export const MARKET_IDS = ["1688", "alibaba", "yiwugo", "chinagoods"] as const;
 export type MarketId = typeof MARKET_IDS[number];
 export const MARKET_NAMES: Record<MarketId,string> = {
@@ -22,6 +24,8 @@ export function marketplaceLabel(value: string): string {
 export type Listing = {
   market: MarketId; id: string; title: string; url: string | null; image: string | null;
   originalTitle?: string;
+  images?: string[];
+  galleryChecked?: boolean;
   currency: "USD" | "CNY"; indicativeFrom: number | null; minimum: number | string | null; seller: string | null;
   minimumUnit?: string;
   orderIncrement?: number;
@@ -74,7 +78,15 @@ function parseResult(data: SearchResult, input: { market: Input["market"]; photo
           (item.priceTiers != null && (!Array.isArray(item.priceTiers) || item.priceTiers.length > 50)) ||
           (item.seller != null && typeof item.seller !== "string") ||
           (item.minimum != null && !["number","string"].includes(typeof item.minimum))) throw invalid;
-      item.image = safeUrl(item.image, ["alicdn.com", "yiwugo.com", "yiwugou.com", "chinagoods.com"]);
+      // Legacy responses have just a cover. Never pass arbitrary provider
+      // fields to the gallery, even if a gateway returns additional metadata.
+      const images = productImages(item.market, {
+        image: item.image, images: Array.isArray(item.images) ? item.images.slice(0, 12).filter(x => typeof x === "string") : [],
+      });
+      item.image = images[0] ?? null;
+      if (images.length > 1) item.images = images;
+      else delete item.images;
+      delete item.galleryChecked;
       item.url = safeUrl(item.url, hosts[src.market]);
     }
   }

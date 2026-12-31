@@ -1,5 +1,5 @@
 // Free-only mobile gateway. All prices are maximum reservations in millionths of USD.
-import { orderFields } from './listing-fields.mjs';
+import { listingImages, orderFields } from './listing-fields.mjs';
 import { requestJson } from './http.mjs';
 import { parseProductLink } from './product-link.mjs';
 
@@ -116,23 +116,6 @@ const str = (x) =>
         .slice(0, 160)
     : '';
 const positive = (x) => (Number.isFinite(x) && x > 0 ? x : null);
-function photo(m, s) {
-  try {
-    const u = new URL(s);
-    const domains = { yiwugo: ['yiwugo.com', 'yiwugou.com'], chinagoods: ['chinagoods.com'] }[m] ?? [
-      'alicdn.com',
-    ];
-    if (
-      u.protocol === 'https:' &&
-      !u.port &&
-      !u.username &&
-      !u.password &&
-      domains.some((d) => u.hostname.endsWith('.' + d))
-    )
-      return u.origin + u.pathname;
-  } catch {}
-  return null;
-}
 function readRows(rows, m, k, q, n) {
   const out = new Map();
   for (const r of rows) {
@@ -178,7 +161,7 @@ function readRows(rows, m, k, q, n) {
       id,
       title,
       url,
-      image: photo(m, r.image ?? r.imageUrl ?? r.images?.[0]),
+      ...listingImages(m, r, id),
       currency,
       indicativeFrom: price,
       ...orderFields(r),

@@ -397,3 +397,96 @@ test("mobile photo, keyword and product-link flows round-trip through the guest 
   }
   assert.equal(f.runs.length, 3);
 });
+
+test("Alibaba keyword, link and photo listings keep the same gallery without additional provider calls", async () => {
+  const query = "https://www.alibaba.com/product-detail/Kids-clothing_1600123456789.html";
+  const cover = "https://sc04.alicdn.com/kf/outfit.jpg";
+  const back = "https://s.alicdn.com/@sc04/kf/back.png";
+  const size = "https://sc04.alicdn.com/kf/size.jpg";
+  const row = {
+    title: "Kids clothes", url: query, productId: "1600123456789",
+    currency: "USD", priceMin: 0.99, minOrderQuantity: 50,
+    imageUrl: "https://s.alicdn.com/@sc04/kf/outfit.jpg_300x300.jpg?tracking=private-tag",
+    images: [cover, back + "?tracking=private-tag", { url: size + "#private-tag" }, cover],
+    supplier: { images: ["https://sc04.alicdn.com/kf/private-tag.jpg"] },
+    thumbnail: "https://sc04.alicdn.com/kf/cover-small.jpg",
+  };
+  for (const body of [keyword, { ...link, query }, image]) {
+    const f = fixture({ rows: [row] });
+    const { data } = await f.post({ ...body, market: "alibaba" });
+    assert.equal(data.ok, true);
+    assert.equal(data.items[0].image, cover);
+    assert.deepEqual(data.items[0].images, [cover, back, size]);
+    assert.equal(data.items[0].indicativeFrom, 0.99);
+    assert.equal(data.items[0].minimum, 50);
+    assert.equal(data.items[0].currency, "USD");
+    assert.equal(f.runs.length, 1);
+    assert.equal(f.rpc.filter(r => r.p_action === "reserve").length, 1);
+    if (body.kind !== undefined) assert.equal(f.runs[0].input.includeDetails, body.kind === "link");
+    const stored = f.rpc.find(r => r.name === "marketplace_customer_store");
+    if (body.kind === "text") {
+      assert.deepEqual(stored.p_items[0].images, [cover, back, size]);
+      const cached = fixture({ hit: { items: stored.p_items, fetchedAt: data.fetchedAt } });
+      const response = await cached.post({ ...body, market: "alibaba" });
+      assert.deepEqual(response.data.items, data.items);
+      assert.deepEqual(cached.calls, []);
+    } else assert.equal(stored, undefined);
+  }
+});
+
+test("1688 product details and ChinaGoods search read their own photo arrays only", async () => {
+  const first = "https://images.alicdn.com/bag.jpg";
+  const other = "https://cbu01.alicdn.com/img/ibank/other.jpg";
+  const extra = "https://cbu01.alicdn.com/img/ibank/extra.png";
+  const f = fixture({ rows: [{
+    ...listing, mainImages: [other + "_100x100.jpg", other + "_640x640.jpg"],
+    details: { offerId: listing.offerId, imageList: [{ originalUrl: other, url: "https://images.alicdn.com/private-tag.jpg" }, { imageUrl: extra }] },
+    productInfo: { offerId: "987654321", images: ["https://cbu01.alicdn.com/private-tag.jpg"] },
+  }] });
+  const { data } = await f.post(link);
+  assert.deepEqual(data.items[0].images, [first, other, extra]);
+  assert.equal(f.runs.length, 1);
+  assert.equal(f.runs[0].input.mode, "details");
+
+  const cgPhotos = ["https://cdnimg.chinagoods.com/set.jpg", "https://img.chinagoods.com/set2.webp"];
+  const cg = fixture({ rows: [{
+    ...listing, url: "https://en.chinagoods.com/product/123456789",
+    productImages: [{ src: "//cdnimg.chinagoods.com/set.jpg" }, { url: cgPhotos[1] }],
+    gallery: [first, "https://cdnimg.chinagoods.com.invalid/forged.jpg"],
+  }] });
+  const cgResult = await cg.post({ ...keyword, market: "chinagoods" });
+  assert.deepEqual(cgResult.data.items[0].images, cgPhotos);
+  assert.equal(cgResult.data.items[0].image, cgPhotos[0]);
+  assert.equal(cg.runs.length, 1);
+});
+
+test("unsafe or unrelated media never become product gallery slides, even when the cover is missing", async () => {
+  const cdn = "https://cbu01.alicdn.com/";
+  const unrelated = cdn + "private-tag.jpg";
+  const row = {
+    ...listing, imageUrl: "http://cbu01.alicdn.com/a.jpg", avatar: unrelated, inputImage: unrelated,
+    details: { supplier: { image: unrelated }, recommendedProducts: [{ image: unrelated }] },
+    images: [
+      "https://cbu01.alicdn.com.invalid/a.jpg", "https://user:password@cbu01.alicdn.com/a.jpg",
+      "https://cbu01.alicdn.com:443/test.png", "https://invalid.com\\@cbu01.alicdn.com/a.jpg",
+      "https://cbu01.alicdn.com/logo.jpg", "https://cbu01.alicdn.com/avatars/avatar.png",
+      "data:image/jpeg;base64,123", "https://cdnimg.chinagoods.com/test.jpg",
+      cdn + "image.svg", cdn + "demo.mp4", cdn + "upload%3Fprivate-tag.jpg",
+      { type: "video", url: unrelated }, { role: "supplier", src: unrelated },
+      { offerId: "123456799", imageUrl: unrelated }, { product_id: "123456799", src: unrelated },
+      { offer_id: { toString: false }, imageUrl: unrelated }, {}, null,
+    ],
+  };
+  const f = fixture({ rows: [row] });
+  const blank = (await f.post(keyword)).data.items[0];
+  assert.equal(blank.image, null);
+  assert.deepEqual(blank.images, []);
+  row.images.push(cdn + "single.jpg#private-tag", cdn + "single.jpg?tracking=private-tag");
+  const single = (await f.post(keyword)).data.items[0];
+  assert.deepEqual(single.images, [cdn + "single.jpg"]);
+  assert.equal(single.image, single.images[0]);
+  row.images.push(...Array.from({ length: 20 }, (_, i) => cdn + "extra-" + i + ".jpg"));
+  const full = (await f.post(keyword)).data.items[0];
+  assert.equal(full.images.length, 12);
+  assert.equal(full.images[11], cdn + "extra-10.jpg");
+});

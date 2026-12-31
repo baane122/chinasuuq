@@ -2,7 +2,7 @@
 // https://dataguru.cc/documentation/1688-product-search/
 // https://dataguru.cc/documentation/alibaba-product-search/
 import { requestJson } from './http.mjs';
-import { productUrl, photo, plain, positive, orderFields, upperPrice } from './listing-fields.mjs';
+import { productUrl, listingImages, plain, positive, orderFields, upperPrice } from './listing-fields.mjs';
 
 export const keywordCost = Object.freeze({ '1688': 700, alibaba: 600 }); // micro-USD for one page
 
@@ -36,7 +36,7 @@ export async function lookupDataGuru({ market, kind, needle, secret, fetcher, li
     if (!title || !url || !/^[1-9]\d{4,31}$/.test(id) || items.has(id) ||
         currency !== (domestic ? 'CNY' : 'USD')) continue;
     items.set(id, {
-      id, title, url, currency, image: photo(row.image) ?? photo(row.images?.[0]),
+      id, title, url, currency, ...listingImages(market, row, id),
       indicativeFrom: positive(domestic ? row.price : row.price.min_price),
       ...upperPrice(row.price?.min_price, row.price?.max_price),
       ...orderFields(row),
