@@ -38,6 +38,7 @@ import { createOrder, getSavedPaymentMethods, readAddresses, type SavedAddress, 
 import { validateCartRemote } from "@/lib/cartValidateRemote";
 import { resolveMoq } from "@/lib/moqIngest";
 import { isMarketProduct, marketCartIssue, marketQuantity } from "@/lib/listingCart";
+import { useEnglishCartItems } from "@/lib/useEnglishListings";
 import { SmartRoute } from "@/components/orders/SmartRoute";
 import { useBasketFee } from "@/lib/useBasketFee";
 import { priceBasket } from "@/lib/basketPricing";
@@ -94,11 +95,12 @@ function CheckoutScreenContent() {
     so ? "Hubi Dalabyadayda ka hor intaadan mar kale isku dayin." : "Check My Orders before trying again. Your cart has been kept."
   );
   const cartItems = useCartStore((s) => s.items);
+  const namedItems = useEnglishCartItems(cartItems);
   // A supplier listing can be absent from the server catalogue. An unchecked
   // server response never overrides its captured minimum or pack multiple.
   const marketCheck = useMemo(() => {
     let hasMarketItems = false;
-    for (const line of cartItems) {
+    for (const line of namedItems) {
       const { product } = line;
       if (!isMarketProduct(product)) continue;
       hasMarketItems = true;
@@ -109,7 +111,7 @@ function CheckoutScreenContent() {
       }
     }
     return { hasMarketItems, issue: null };
-  }, [cartItems, locale, so]);
+  }, [namedItems, locale, so]);
   const { city: target, mode } = useLocalSearchParams<{city?: string; mode?: string}>();
   const initialCity = typeof target === "string" && CITIES.includes(target) ? target : "";
   const user = useAuthStore((s) => s.user);
@@ -390,7 +392,7 @@ function CheckoutScreenContent() {
     // it also means no JWT to send. A supplier minimum is a fact about the
     // listing, not about the network, so the local resolution holds here.
     if (!validation.ran) {
-      const under = cartItems
+      const under = namedItems
         .map((it, i) => ({ it, moq: resolutions[i] }))
         .filter(({ it, moq }) => moq?.enforce && it.quantity < (moq?.displayMoq ?? 1));
       if (under.length > 0) {
@@ -439,7 +441,7 @@ function CheckoutScreenContent() {
       items: cartItems.map((it, i) => ({
         id: it.id,
         product_id: it.product_id ?? it.product?.id,
-        product_name: it.product.title_english || it.product.title_original,
+        product_name: namedItems[i].product.title_english || it.product.title_original,
         quantity: it.quantity,
         price_usd: current.unitUSD[i],
         line_total_usd: current.amounts[i] / 100,
@@ -636,7 +638,7 @@ function CheckoutScreenContent() {
     <View style={styles.stepContent}>
       <Text accessibilityRole="header" style={styles.stepTitle}>{t("checkout.orderSummary")}</Text>
       <View style={styles.summaryCard}>
-        {cartItems.map((item, index) => (
+        {namedItems.map((item, index) => (
           <View key={item.id} style={styles.summaryRow}>
             <View style={{ flex: 1 }}>
               <Text style={styles.summaryItemName}>{item.quantity} × {(so && item.product.title_somali) || item.product.title_english || item.product.title_original}</Text>

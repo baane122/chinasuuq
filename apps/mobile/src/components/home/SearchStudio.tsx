@@ -7,7 +7,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect, useRouter } from "expo-router";
 import { LinearGradient } from "expo-linear-gradient";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { ArrowLeft, ArrowRight, Camera, FileText, Link2, Search, X } from "lucide-react-native";
+import { ArrowLeft, ArrowRight, Camera, FileText, Link2, RefreshCw, Search, X } from "lucide-react-native";
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from "@/lib/supabase";
 import {
   apiConfigured, availablePhotoMarkets, availableCustomerPhotoMarkets, searchMarkets, searchCustomerMarket, searchCustomerPhoto,
@@ -20,7 +20,8 @@ import { GlassFace, GlassPressable } from "@/components/ui/Glass";
 import { SearchCamera, photoSearchError, type PhotoRequest } from "./SearchCamera";
 import { SearchResults } from "./SearchResults";
 import { listingLink, listingProduct, marketLineIssue, marketQuantity } from "@/lib/listingCart";
-import { keywordResults, runWithSearchDeadline, type KeywordMatches } from "@/lib/unifiedSearch";
+import { englishSelection, useEnglishListings } from "@/lib/useEnglishListings";
+import { createSearchMemory, runWithSearchDeadline } from "@/lib/unifiedSearch";
 import { MarketChoice, MarketLogo, names, type Selection } from "./SearchMarkets";
 
 type Mode = "image" | "link" | "keyword";
@@ -32,7 +33,7 @@ type Props = {
   setQuery: (next: string) => void;
   onExample: (next: string) => void;
   focusOnOpen: boolean;
-  children: (controls: ReactNode) => ReactNode;
+  children: (controls: ReactNode, busy: boolean) => ReactNode;
 };
 
 export const looksLikeLink = (s: string) =>
@@ -40,11 +41,10 @@ export const looksLikeLink = (s: string) =>
 
 function SearchProgress({ market, onCancel }: { market: Selection; onCancel: () => void }) {
   const so = useI18n().locale === "so";
-  const [seconds, setSeconds] = useState(0);
+  const [slow, setSlow] = useState(false);
   useEffect(() => {
-    const start = Date.now();
-    const timer = setInterval(() => setSeconds(Math.floor((Date.now() - start) / 1000)), 1000);
-    return () => clearInterval(timer);
+    const timer = setTimeout(() => setSlow(true), 5000);
+    return () => clearTimeout(timer);
   }, []);
   const name = market === "auto" ? (so ? "Suuqyada" : "Markets") : names[market];
   return (
@@ -53,11 +53,11 @@ function SearchProgress({ market, onCancel }: { market: Selection; onCancel: () 
       <View style={{ flex: 1, gap: 4 }}>
         <View style={styles.progressTitle}>
           <ActivityIndicator size="small" color={COLORS.primaryDark} />
-          <Text style={styles.sourceName}>{name} · {seconds}s</Text>
+          <Text style={styles.sourceName} accessibilityLiveRegion="polite">{name}</Text>
         </View>
-        <Text style={styles.caption}>{seconds < 12
-          ? (so ? "Alaabta ayaa la raadinayaa…" : "Looking for supplier listings…")
-          : (so ? "Weli jawaab ayaan sugeynaa." : "Still waiting for the supplier.")}</Text>
+        <Text style={styles.caption}>{!slow
+          ? (so ? "Alaabta ayaa la raadinayaa…" : "Finding products…")
+          : (so ? "Jawaabta suuqa ayaa yara daahday." : "The supplier is taking a little longer.")}</Text>
       </View>
       <GlassPressable accessibilityRole="button" onPress={onCancel} style={styles.stop}>
         <Text style={styles.textActionLabel}>{so ? "Jooji" : "Cancel"}</Text>
@@ -72,6 +72,13 @@ const customerEndpoint = { url: SUPABASE_URL, anonKey: SUPABASE_ANON_KEY };
 const checkPhotoMarkets = (signal: AbortSignal) => apiConfigured
   ? availablePhotoMarkets()
   : availableCustomerPhotoMarkets(customerEndpoint, signal);
+
+// A new session gets a fresh cache, including after sign-out. An old, late
+// callback keeps its old reference and cannot populate the new session.
+let sessionMemory = createSearchMemory();
+useAuthStore.subscribe((state, prev) => {
+  if (state.user?.id !== prev.user?.id) sessionMemory = createSearchMemory();
+});
 
 export function SearchStudio(props: Props) {
   const user = useAuthStore((state) => state.user);
@@ -98,7 +105,8 @@ function Studio({
   const [notice, setNotice] = useState("");
   const request = useRef<AbortController | null>(null);
   const draftVersion = useRef(0);
-  const matches = useRef<KeywordMatches>({});
+  const memory = sessionMemory;
+  const english = useEnglishListings(result);
   const stop = useCallback(() => {
     const pending = request.current;
     request.current = null;
@@ -121,7 +129,6 @@ function Studio({
     stop();
     if (lastTerm.current !== query) {
       lastTerm.current = query;
-      matches.current = {};
       setSelected(null);
       setResult(null);
     }
@@ -132,12 +139,11 @@ function Studio({
     stop();
     setMessage("");
     setSelected(null);
-    setResult(keyword ? keywordResults(matches.current, id) : null);
+    setResult(keyword ? memory.read(text, id) : null);
     setMarket(id);
   };
   const editQuery = (next: string) => {
     stop();
-    matches.current = {};
     setMessage("");
     setResult(null);
     setSelected(null);
@@ -190,12 +196,12 @@ function Studio({
     setMessage("");
     if (draft !== null) setDraft(null);
     else if (selected) setSelected(null);
-    else if (result) setResult(null);
     else if (busy) {
       request.current?.abort();
       request.current = null;
       setBusy(false);
-    } else if (camera && initialMode !== "image") setCamera(false);
+    } else if (result) setResult(null);
+    else if (camera && initialMode !== "image") setCamera(false);
     else if (router.canGoBack()) router.back();
     else router.replace("/(tabs)/home");
   }, [busy, camera, draft, initialMode, selected, result, router]);
@@ -229,15 +235,18 @@ function Studio({
         if (apiConfigured) return searchMarkets(photo ?? { text, market: isLink ? "auto" : target }, controller.signal);
         return photo ? searchCustomerPhoto(photo, customerEndpoint, controller.signal)
           : searchCustomerMarket({ text, market: target, kind: isLink ? "link" : "text" }, customerEndpoint, controller.signal);
-      }, keyword && apiConfigured ? 18_000 : keyword && target === "1688" ? 85_000 : 105_000);
+      }, photo ? 36_000 : apiConfigured ? 18_000 : keyword ? 21_000 : 24_000);
       if (request.current !== controller) return;
       if (data.sources.some(source => source.state === "manual-review")) {
         setMessage(l("This product needs a manual check. Add the link to a quote request.", "Alaabtan waa in la hubiyaa. Ku dar linkiga codsiga qiimaha."));
         return;
       }
       if (keyword && data.kind === "text") {
-        for (const source of data.sources) {
-          if (source.items.length) matches.current[source.market] = source;
+        memory.save(text, data);
+        // Keep already searched markets in All when refreshing the default.
+        if (market === "auto" && !apiConfigured && data.sources[0]?.items.length) {
+          const others = memory.read(text, "auto")?.sources.filter(s => s.market !== target) ?? [];
+          if (others.length) return setResult({ ...data, sources: [...data.sources, ...others] });
         }
       }
       setResult(data);
@@ -270,7 +279,7 @@ function Studio({
       const detail = await runWithSearchDeadline(controller, async () =>
         apiConfigured ? searchMarkets({ text: url, market: item.market }, controller.signal)
           : searchCustomerMarket({ text: url, market: item.market, kind: "link" }, customerEndpoint, controller.signal),
-        apiConfigured ? 18_000 : 105_000);
+        apiConfigured ? 18_000 : 24_000);
       const row = detail.sources[0]?.items[0];
       if (signal.aborted || controller.signal.aborted || useAuthStore.getState().user?.id !== account ||
           detail.kind !== "link" || detail.sources.length !== 1 || detail.sources[0].items.length !== 1 ||
@@ -282,13 +291,18 @@ function Studio({
       const sources = result.sources.map(source => source.market !== row.market ? source : {
         ...source, items: source.items.map(old => old.id === row.id ? updated : old),
       });
-      if (keyword) matches.current[row.market] = sources.find(s => s.market === row.market);
+      if (keyword) memory.update(text, sources.find(s => s.market === row.market)!);
       setResult({ ...result, sources });
       setSelected(updated);
     } finally {
       signal.removeEventListener("abort", cancel);
     }
   }
+
+  const openSelection = useCallback((item: Listing | null) => {
+    stop();
+    setSelected(item);
+  }, [stop]);
 
   const nested = draft !== null || !!selected || camera || (!keyword && (!!result || busy));
   const heading = draft !== null ? l("Quote draft", "Codsi qiime")
@@ -319,8 +333,9 @@ function Studio({
   const submit = () => {
     Keyboard.dismiss();
     if (busy || !text) return;
-    const existing = keyword ? keywordResults(matches.current, market) : null;
+    const existing = keyword ? memory.read(text, market) : null;
     if (existing) {
+      setMessage("");
       setResult(existing);
       return;
     }
@@ -367,7 +382,7 @@ function Studio({
   // field fixed, including on landscape phones with the keyboard open.
   const picker = <MarketChoice value={market} onChange={chooseMarket} />;
   const progress = <SearchProgress market={isLink && !camera ? "auto" : target} onCancel={stop} />;
-  const previous = keyword && !!keywordResults(matches.current, market);
+  const previous = keyword && !!memory.read(text, market);
   const controls = (
     <View style={styles.controls}>
       {picker}
@@ -436,15 +451,21 @@ function Studio({
           {keyword && !selected && <View style={styles.controls}>
             {picker}
             <View style={styles.actionLine}>
-              <Text style={styles.sourceName}>{l("Supplier results", "Alaabta suuqa")}</Text>
-              <GlassPressable style={styles.stop} onPress={back} accessibilityRole="button">
+              <Text style={styles.sourceName} accessibilityLiveRegion="polite">{busy ? l("Refreshing…", "Cusboonaysiin…") : l("Supplier results", "Alaabta suuqa")}</Text>
+              {canSearch && <GlassPressable style={styles.icon} accessibilityRole="button"
+                accessibilityLabel={busy ? l("Cancel search", "Jooji raadinta")
+                  : l("Refresh " + (target === "auto" ? "markets" : names[target]), "Cusboonaysii raadinta")}
+                onPress={busy ? stop : () => void run()}>
+                {busy ? <X color={COLORS.primaryDark} size={19} /> : <RefreshCw color={COLORS.primaryDark} size={18} />}
+              </GlassPressable>}
+              <GlassPressable style={styles.stop} onPress={() => { stop(); setMessage(""); setResult(null); }} accessibilityRole="button">
                 <Text style={styles.textActionLabel}>{l("Catalogue", "Liiska")}</Text>
               </GlassPressable>
             </View>
             {warning}
           </View>}
           <SearchResults key={market} unified={keyword}
-            result={result} selected={selected} setSelected={setSelected} onBack={back}
+            result={english ?? result} selected={englishSelection(english, selected)} setSelected={openSelection} onBack={back}
             onCheck={checkListing}
           />
           </>
@@ -456,7 +477,7 @@ function Studio({
               checkMarkets={checkPhotoMarkets}
               progress={busy ? progress : null}
               onSearch={run}
-              onKeyword={(v) => { matches.current = {}; onExample(v); setMessage(""); setCamera(false); }}
+              onKeyword={(v) => { onExample(v); setMessage(""); setCamera(false); }}
               onDraft={editDraft}
             />
           </ScrollView>
@@ -473,7 +494,7 @@ function Studio({
             {draftAction}
             {!!saved && <View style={styles.saved}>{savedButton}</View>}
           </ScrollView>
-        ) : children(controls)}
+        ) : children(controls, busy)}
       </KeyboardAvoidingView>
     </SafeAreaView>
   );

@@ -21,6 +21,7 @@ export function marketplaceLabel(value: string): string {
 }
 export type Listing = {
   market: MarketId; id: string; title: string; url: string | null; image: string | null;
+  originalTitle?: string;
   currency: "USD" | "CNY"; indicativeFrom: number | null; minimum: number | string | null; seller: string | null;
   minimumUnit?: string;
   orderIncrement?: number;
@@ -32,6 +33,9 @@ export type SearchResult = {
   sources: Array<{ market: MarketId; state: string; items: Listing[]; cached: boolean; fetchedAt?: string | null }>;
 };
 type Input = { text?: string; market: MarketId | "auto"; photo?: string; consent?: boolean };
+const LOOKUP_TIMEOUT = 24_000;
+const PHOTO_TIMEOUT = 36_000;
+const AVAILABILITY_TIMEOUT = 12_000;
 
 function originOf(value?: string) {
   if (!value || !/^https:\/\/[a-z0-9.-]+(?::\d+)?\/?$/i.test(value)) return "";
@@ -62,6 +66,7 @@ function parseResult(data: SearchResult, input: { market: Input["market"]; photo
     for (const item of src.items) {
       if (!item || item.market !== src.market || typeof item.id !== "string" || !/^\d{1,32}$/.test(item.id) ||
           typeof item.title !== "string" || !item.title.trim() || !["USD","CNY"].includes(item.currency) ||
+          (item.originalTitle != null && (typeof item.originalTitle !== "string" || !item.originalTitle.trim() || item.originalTitle.length > 512)) ||
           (item.indicativeFrom != null && !(Number.isFinite(item.indicativeFrom) && item.indicativeFrom > 0)) ||
           (item.minimumUnit != null && (typeof item.minimumUnit !== "string" || item.minimumUnit.length > 40)) ||
           (item.orderIncrement != null && (!Number.isSafeInteger(item.orderIncrement) || item.orderIncrement <= 0)) ||
@@ -82,7 +87,7 @@ export function createMarketClient(value?: string, request: typeof fetch = fetch
   async function photoMarkets(): Promise<MarketId[]> {
     if (!origin) return [];
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 10000);
+    const timeout = setTimeout(() => controller.abort(), AVAILABILITY_TIMEOUT);
     try {
       const options = { credentials: "omit", redirect: "error", signal: controller.signal } as const;
       const client = { "X-ChinaSuuq-Client": "mobile-v1" };
@@ -115,7 +120,7 @@ export function createMarketClient(value?: string, request: typeof fetch = fetch
     if (signal?.aborted) throw new Error("cancelled");
     const controller = new AbortController();
     const cancel = () => controller.abort();
-    const timer = setTimeout(cancel, 95000);
+    const timer = setTimeout(cancel, input.photo ? PHOTO_TIMEOUT : LOOKUP_TIMEOUT);
     signal?.addEventListener("abort", cancel);
     const post = (path: string, payload: object, key?: string) => request(origin + path, {
       method: "POST", credentials: "omit", redirect: "error", signal: controller.signal,
@@ -137,6 +142,9 @@ export function createMarketClient(value?: string, request: typeof fetch = fetch
         return parseResult(await reply.json(), input);
       }
       throw new Error("expired");
+    } catch (error) {
+      if (controller.signal.aborted) throw new Error(signal?.aborted ? "cancelled" : "search_timeout");
+      throw error;
     } finally {
       clearTimeout(timer);
       signal?.removeEventListener("abort", cancel);
@@ -168,7 +176,8 @@ async function postCustomer(payload: CustomerPayload, { url, anonKey }: Customer
     throw new Error("service_unavailable");
   const controller = new AbortController();
   const cancel = () => controller.abort();
-  const timeout = setTimeout(cancel, payload.action === "photo-markets" ? 12000 : 110000);
+  const timeout = setTimeout(cancel, payload.action === "photo-markets" ? AVAILABILITY_TIMEOUT
+    : payload.action === "search-photo" ? PHOTO_TIMEOUT : LOOKUP_TIMEOUT);
   signal?.addEventListener("abort", cancel);
   try {
     const res = await request(origin + "/functions/v1/marketplace-search", {
@@ -192,6 +201,9 @@ async function postCustomer(payload: CustomerPayload, { url, anonKey }: Customer
     if (data?.error === "invalid_photo" || data?.error === "photo_too_large") throw new Error("invalid_photo");
     if (!res.ok || data?.error || data?.ok !== true) throw new Error("invalid_response");
     return data;
+  } catch (error) {
+    if (controller.signal.aborted) throw new Error(signal?.aborted ? "cancelled" : "search_timeout");
+    throw error;
   } finally {
     clearTimeout(timeout);
     signal?.removeEventListener("abort", cancel);

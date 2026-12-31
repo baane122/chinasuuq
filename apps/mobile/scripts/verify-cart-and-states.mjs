@@ -436,7 +436,9 @@ await check("a screen crash lands on a boundary with a way back", async () => {
   }
 });
 
-const { listingProduct, listingQuantity, listingMessage, marketCartIssue, listingOptions } = await import("../src/lib/listingCart.ts");
+const { listingProduct, listingQuantity, listingMessage, marketCartIssue, listingOptions,
+  englishCartItems, marketCartTitle } = await import("../src/lib/listingCart.ts");
+const { englishListings, englishSelection, translationSources, translateListingTitles } = await import("../src/lib/listingTitles.ts");
 const { createListingLogin, stageListingForLogin } = await import("../src/lib/pendingListing.ts");
 const { priceBasket } = await import("../src/lib/basketPricing.ts");
 const supplier = {
@@ -445,6 +447,62 @@ const supplier = {
   minimum: "10件起批", orderIncrement: 6, seller: "Example", indicativeFrom: 35, indicativeTo: 70,
   priceTiers: [{ minQty: 10, maxQty: 23, price: 70 }, { minQty: 24, maxQty: null, price: 35 }],
 };
+
+await check("only Chinese supplier titles reach the translator and stale replies never overwrite a search", async () => {
+  const sources = translationSources([" 女鞋 ", "女鞋", "跑步鞋", "Running shoes", "鞋 https://private.invalid",
+    "鞋 user@example.invalid", "鞋 +86 123 456 7890", "鞋 file:///photo", "鞋 手机 １２３４５６７８９", "鞋\n包"]);
+  assert.deepEqual(sources, ["女鞋", "跑步鞋"]);
+  const controller = new AbortController();
+  let finish;
+  let published = false;
+  const obsolete = translateListingTitles(sources, (batch, lang) => {
+    assert.equal(lang, "en");
+    assert.deepEqual(batch, sources);
+    return new Promise(resolve => { finish = resolve; });
+  }, controller.signal, () => { published = true; });
+  controller.abort();
+  finish({ 女鞋: "Women’s shoes", 跑步鞋: "Running shoes" });
+  await obsolete;
+  assert.equal(published, false);
+
+  const updates = [];
+  await translateListingTitles([...sources, "鞋垫", "鞋柜", "耳机", "手表", "女装"], async () => ({
+    女鞋: "Women’s shoes", 跑步鞋: "Running shoes", 鞋垫: "鞋垫", 鞋柜: "https://untrusted.invalid",
+    耳机: "Phone +252612222222", 女装: "Women’s clothing",
+  }), new AbortController().signal, map => updates.push([...map.keys()]));
+  assert.deepEqual(updates, [["女鞋", "跑步鞋"], ["女鞋", "跑步鞋", "女装"]]);
+});
+
+await check("English titles follow details, old cart lines and WhatsApp without touching prices or source names", () => {
+  const names = new Map([["女鞋", "Women’s shoes"], ["跑步鞋", "Running shoes"]]);
+  const first = { ...supplier, title: "女鞋", minimum: 1, orderIncrement: 1 };
+  const second = { ...first, title: "跑步鞋", id: "88888", minimum: "1 pair", url: "https://detail.1688.com/offer/88888.html" };
+  const source = { market: "1688", items: [first, second] };
+  const translated = englishListings({ kind: "text", sources: [source] }, names);
+  const listing = translated.sources[0].items[0];
+  assert.deepEqual(listing, { ...first, title: "Women’s shoes", originalTitle: "女鞋" });
+  assert.equal(first.title, "女鞋");
+  const selected = englishSelection(translated, { ...second, indicativeFrom: 10 });
+  assert.equal(selected.title, "Running shoes");
+  assert.equal(selected.indicativeFrom, 10);
+  assert.equal(englishSelection(translated, { ...second, market: "alibaba" }).title, "跑步鞋");
+  assert.equal(englishSelection(translated, { ...second, title: "手表" }).title, "手表");
+  assert.match(listingMessage(listing, 1, "en"), /Women’s shoes[\s\S]+Quantity 1 unit\n/);
+  assert.match(listingMessage(selected, 1, "en"), /Running shoes[\s\S]+Quantity 1 pair\n/);
+  assert.doesNotMatch(listingMessage(selected, 1, "so"), /跑步鞋/);
+  assert.equal(listingProduct(listing).title_original, "女鞋");
+  assert.equal(listingProduct(listing).title_english, "Women’s shoes");
+  const old = [first, second].map(row => ({ product: listingProduct(row), quantity: 1, price_cny_snapshot: 70 }));
+  const unrelated = { product: product({ title_english: "女鞋" }) };
+  assert.equal(marketCartTitle(unrelated.product), "");
+  const display = englishCartItems([...old, unrelated], names);
+  assert.equal(display[2], unrelated);
+  for (let i = 0; i < old.length; i++) {
+    const original = old[i].product.title_original;
+    assert.equal(old[i].product.title_english, original);
+    assert.deepEqual(display[i], { ...old[i], product: { ...old[i].product, title_english: names.get(original) } });
+  }
+});
 
 await check("supplier MOQ identifies counts and units without reading pack sizes or sales as minimums", () => {
   for (const [minimum, qty, unit] of [[1,1,"units"],["1,000 pieces",1000,"pcs"],["MOQ: 5 sets",5,"sets"],

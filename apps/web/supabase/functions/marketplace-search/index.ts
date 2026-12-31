@@ -1,36 +1,49 @@
 import { createClient } from "jsr:@supabase/supabase-js@2";
+import { englishListings } from "./english-title.mjs";
 import { cleanJpeg } from "./clean-jpeg.mjs";
 import { photoStore, withPrivatePhoto } from "./private-photos.mjs";
-function dbClient() {
+function dbClient(signal?: AbortSignal) {
   return createClient(
     Deno.env.get("SUPABASE_URL")!,
     Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
-    { auth: { persistSession: false, autoRefreshToken: false } },
+    {
+      auth: { persistSession: false, autoRefreshToken: false },
+      global: {
+        fetch: (input, init) => fetch(input, {
+          ...init,
+          signal: AbortSignal.any([
+            AbortSignal.timeout(5000),
+            ...(signal ? [signal] : []),
+            ...(init?.signal ? [init.signal] : []),
+          ]),
+        }),
+      },
+    },
   );
 }
-async function key() {
-  const { data, error } = await dbClient().rpc(
+async function key(signal: AbortSignal) {
+  const { data, error } = await dbClient(signal).rpc(
     "marketplace_worker_credential",
     { p_provider: "apify" },
   );
   if (error || typeof data !== "string" || !data) throw Error("vault");
   return data;
 }
-async function read(url: string, headers: Record<string, string>) {
+async function read(url: string, headers: Record<string, string>, signal: AbortSignal) {
   const res = await fetch(url, {
     method: "GET",
     headers,
     redirect: "error",
-    signal: AbortSignal.timeout(10000),
+    signal: AbortSignal.any([signal, AbortSignal.timeout(4000)]),
     cache: "no-store",
   });
   return res.ok ? await res.json() : null;
 }
-async function apifyBalance(secret: string) {
+async function apifyBalance(secret: string, signal: AbortSignal) {
   const h = { Authorization: "Bearer " + secret };
   const [user, limits] = await Promise.all(
     ["", "/limits"].map((s) =>
-      read("https://api.apify.com/v2/users/me" + s, h),
+      read("https://api.apify.com/v2/users/me" + s, h, signal),
     ),
   );
   const plan = user?.data?.plan,
@@ -170,7 +183,15 @@ function job(m: string, kind: string, q: string): ActorJob {
 function totalUnits(j: ActorJob) {
   return Math.round(j.cap * 1e6) + Math.round((j.backup?.cap ?? 0) * 1e6);
 }
-async function lookup(j: ActorJob, secret: string, seconds = 90) {
+type SearchWindow = { end: number; signal: AbortSignal };
+// Leave one second for the provider to finish sending its response. All
+// attempts for one shopper action must fit in the same window.
+function secondsLeft(window: SearchWindow) {
+  return Math.floor((window.end - Date.now()) / 1000) - 1;
+}
+async function lookup(j: ActorJob, secret: string, window: SearchWindow) {
+  const seconds = secondsLeft(window);
+  if (window.signal.aborted || seconds < 1) return { status: 0, rows: [] };
   const h = {
     Authorization: "Bearer " + secret,
     "content-type": "application/json",
@@ -193,7 +214,7 @@ async function lookup(j: ActorJob, secret: string, seconds = 90) {
       redirect: "error",
       headers: h,
       body: JSON.stringify(j.i),
-      signal: AbortSignal.timeout((seconds + 4) * 1000),
+      signal: window.signal,
     });
     const b = await r.json().catch(() => null);
     if (!r.ok || !Array.isArray(b))
@@ -226,8 +247,8 @@ function reply(origin: string, data: unknown, status = 200) {
     headers,
   });
 }
-async function meter(action: "read" | "reserve", units = 0) {
-  const { data, error } = await dbClient().rpc("marketplace_pilot_meter", {
+async function meter(action: "read" | "reserve", signal: AbortSignal, units = 0) {
+  const { data, error } = await dbClient(signal).rpc("marketplace_pilot_meter", {
     p_action: action,
     p_units: units,
   });
@@ -236,6 +257,17 @@ async function meter(action: "read" | "reserve", units = 0) {
   return data;
 }
 const supported = ["1688", "alibaba", "chinagoods"];
+// Only public, fixed catalogue terms can share supplier results. Their exact
+// values are also checked by the database. No substring or fuzzy matching.
+const publicTerms = new Set([
+  "bags", "shoes", "sneakers", "sandals", "handbags", "backpacks",
+  "headphones", "wireless earbuds", "phones", "phone cases", "watches",
+  "dresses", "abayas", "t shirts", "shirts", "jeans", "laptops", "toys",
+  "sunglasses", "cookware", "water pumps", "solar panels",
+]);
+const aliases = new Map([
+  ["kabo", "shoes"], ["shoe", "shoes"], ["boorsooyin", "bags"], ["bag", "bags"],
+]);
 // The providers sometimes return highlighted HTML and escaped product names.
 // Keep display text only, with no links, phone numbers or contact fields.
 const entities: Record<string, string> = {
@@ -337,6 +369,7 @@ function normalize(
   expected: string | null,
 ) {
   const result = [];
+  const seen = new Set<string>();
   for (const r of rows) {
     if (
       !r ||
@@ -372,16 +405,15 @@ function normalize(
     const raw = r.productId ?? r.offerId ?? parsed?.productId;
     if (typeof raw !== "string" && !Number.isSafeInteger(raw)) continue;
     const id = String(raw);
-    const title =
-      cleanTitle(r.titleEn) ||
-      cleanTitle(r.title) ||
-      cleanTitle(r.productName) ||
-      cleanTitle(r.titleZh);
+    const rawTitle = cleanTitle(r.titleZh) || cleanTitle(r.title) || cleanTitle(r.productName);
+    const candidates = [r.titleEn, r.titleEnglish, r.englishTitle, r.productNameEn, r.title, r.productName].map(cleanTitle);
+    const title = candidates.find(t => /[a-z]/i.test(t) && !/[\u3400-\u9fff]/u.test(t))
+      || rawTitle || candidates.find(Boolean);
     if (
       !/^[1-9]\d{4,31}$/.test(id) ||
       !title ||
       (expected && id !== expected) ||
-      result.some((x) => x.id === id)
+      seen.has(id)
     )
       continue;
     if (parsed && parsed.productId !== id) continue;
@@ -407,10 +439,12 @@ function normalize(
       currency === "USD"
         ? ["USD", "$", "US$"].includes(r.currency)
         : r.currency === "CNY";
+    seen.add(id);
     result.push({
       market,
       id,
       title,
+      ...(rawTitle && rawTitle !== title ? { originalTitle: rawTitle } : {}),
       url,
       image: thumbnail(market, r),
       minimum: minimumOrder(
@@ -433,15 +467,17 @@ function normalize(
   }
   return result.slice(0, kind === "link" ? 1 : kind === "photo" ? 5 : 3);
 }
-async function photoAvailability() {
-  const budget = await meter("read");
+async function photoAvailability(remaining: number, signal: AbortSignal) {
   const markets = supported.filter((m) =>
-    budget.remaining >= totalUnits(job(m, "photo", ""))
+    remaining >= totalUnits(job(m, "photo", ""))
   );
-  if (!markets.length || budget.decision === "stopped" ||
-      !(await apifyBalance(await key())).allowed)
-    return { error: "allowance-stop" };
-  await photoStore(dbClient().storage);
+  if (!markets.length) return { error: "allowance-stop" };
+  // Checks are independent. No customer image has been uploaded here.
+  const [balance] = await Promise.all([
+    key(signal).then(secret => apifyBalance(secret, signal)),
+    photoStore(dbClient(signal).storage),
+  ]);
+  if (!balance.allowed) return { error: "allowance-stop" };
   return { ok: true, markets };
 }
 
@@ -461,6 +497,10 @@ async function networkKey(req: Request): Promise<string> {
   return Array.from(new Uint8Array(bytes), n => n.toString(16).padStart(2, "0")).join("");
 }
 
+// Coalesce only requests for the same allowlisted market + keyword in this
+// worker. Every caller still passes admission. The database remains authoritative
+// for all workers, including reservations, cooldown, expiry and the stop switch.
+const pending = new Map<string, ReturnType<typeof liveSearch>>();
 async function run(body: any, req: Request) {
   const { action, market } = body;
   const check = action === "photo-markets";
@@ -492,53 +532,94 @@ async function run(body: any, req: Request) {
         if (!q || q.length > 90 || !/^[\p{L}\p{N} ,&'()+-]+$/u.test(q))
           return { error: "invalid_keyword" };
         // Share only normalized public catalogue terms, never a photo or an arbitrary query.
-        const term = q.toLowerCase();
-        if (["shoes", "kabo", "bags", "boorsooyin"].includes(term)) {
-          q = term === "kabo" ? "shoes" : term === "boorsooyin" ? "bags" : term;
+        const term = q.toLowerCase().replace(/ +/g, " ");
+        const canonical = aliases.get(term) ?? term;
+        if (publicTerms.has(canonical)) {
+          q = canonical;
           cacheKey = market + ":" + q;
         }
       }
     }
   }
 
-  const { data: gate, error } = await dbClient().rpc("marketplace_customer_admit", {
-    p_client: await networkKey(req), p_action: action, p_cache_key: cacheKey,
+  const ms = check ? 8500 : upload ? 32000 : kind === "link" ? 20000 : 17000;
+  const window = {
+    end: Date.now() + ms,
+    signal: AbortSignal.any([req.signal, AbortSignal.timeout(ms)]),
+  };
+  const { signal } = window;
+  const client = await networkKey(req);
+  const admit = () => dbClient(signal).rpc("marketplace_customer_admit", {
+    p_client: client, p_action: action, p_cache_key: cacheKey,
   });
+  let { data: gate, error } = await admit();
+  // During rollout the previous database only accepts bags and shoes. Only
+  // retry that exact validation rejection, never a rate denial or network error.
+  if (cacheKey && q !== "bags" && q !== "shoes" && error?.message === "invalid customer search") {
+    cacheKey = null;
+    ({ data: gate, error } = await admit());
+  }
   if (error || !gate) throw Error("admission");
   if (gate.allowed !== true) return { error: "wait" };
-  if (check) return await photoAvailability();
+  // Reading the stop flag and budget in admission saves a round trip. Support
+  // the previous RPC response without losing the stop check on cached results.
+  const budget = gate.decision === undefined ? await meter("read", signal) : gate;
+  if (budget.decision === "stopped") return { error: "stopped" };
+  if (!["read", "busy"].includes(budget.decision) || !Number.isSafeInteger(budget.remaining))
+    throw Error("budget");
+  if (check) return await photoAvailability(budget.remaining, signal);
   if (cacheKey && gate.hit?.items?.length && typeof gate.hit.fetchedAt === "string") {
-    if ((await meter("read")).decision === "stopped") return { error: "stopped" };
     return { ok: true, items: gate.hit.items, cached: true, fetchedAt: gate.hit.fetchedAt };
   }
+  const shared = cacheKey && pending.get(cacheKey);
+  if (shared) return await shared;
+  if (budget.decision === "busy") return { error: "busy" };
   const pixels = upload ? cleanJpeg(body.photo) : null;
   if (upload && !pixels) return { error: "invalid_photo" };
   const j = job(market, kind, q);
-  const secret = await key();
-  const a = await apifyBalance(secret);
+  if (budget.remaining < totalUnits(j)) return { error: "allowance-stop" };
+  const work = liveSearch(market, kind, id, cacheKey, pixels, j, window);
+  if (!cacheKey) return await work;
+  pending.set(cacheKey, work);
+  try {
+    return await work;
+  } finally {
+    pending.delete(cacheKey);
+  }
+}
+
+async function liveSearch(
+  market: string, kind: string, id: string | null, cacheKey: string | null,
+  pixels: Uint8Array | null, j: ActorJob, window: SearchWindow,
+) {
+  const { signal } = window;
+  // Keep photo storage on an independent, bounded connection so the finally
+  // cleanup can still delete the temporary object if the shopper cancels.
+  const [[secret, a], files] = await Promise.all([
+    key(signal).then(async secret => [secret, await apifyBalance(secret, signal)] as const),
+    pixels ? photoStore(dbClient().storage) : null,
+  ]);
   if (!a.allowed) return { error: "allowance-stop" };
-  const files = pixels ? await photoStore(dbClient().storage) : null;
-  const b = await meter("reserve", totalUnits(j));
+  if (signal.aborted || secondsLeft(window) < 4) return { error: "provider_unavailable" };
+  const b = await meter("reserve", signal, totalUnits(j));
   if (b.decision !== "reserved") return { error: b.decision };
+  if (signal.aborted) return { error: "provider_unavailable" };
   let res = pixels && files
     ? await withPrivatePhoto(files, pixels, new URL(Deno.env.get("SUPABASE_URL")!).origin,
-      (signed: string) => lookup({ ...j, i: { ...j.i, imageUrls: [signed] } }, secret, 75))
-    : await lookup(j, secret, j.backup ? 35 : 90);
+      (signed: string) => lookup({ ...j, i: { ...j.i, imageUrls: [signed] } }, secret, window))
+    : await lookup(j, secret, window);
   let items = normalize(res.rows, market, kind, id);
-  // A successful Apify run can contain an error record and no products.
-  // Never fan out after account limits, invalid requests or authorization errors.
+  // Only a prompt, definitive failure or empty response may use the backup.
+  // A timeout or dropped connection can leave a provider run in progress.
   if (
-    j.backup &&
-    !items.length &&
-    (res.status === 0 ||
-      res.status >= 500 ||
-      [200, 201, 408].includes(res.status))
+    j.backup && !items.length && !signal.aborted && secondsLeft(window) >= 8 &&
+    [200, 201, 500, 502, 503].includes(res.status)
   ) {
-    if (!(await apifyBalance(secret)).allowed)
-      return { error: "allowance-stop" };
-    if ((await meter("read")).decision === "stopped")
-      return { error: "stopped" };
-    res = await lookup(j.backup, secret, 35);
+    const [balance, budget] = await Promise.all([apifyBalance(secret, signal), meter("read", signal)]);
+    if (!balance.allowed) return { error: "allowance-stop" };
+    if (budget.decision !== "read") return { error: "stopped" };
+    if (signal.aborted || secondsLeft(window) < 5) return { error: "provider_unavailable" };
+    res = await lookup(j.backup, secret, window);
     items = normalize(res.rows, market, kind, id);
   }
   if (res.status !== 201 && res.status !== 200)
@@ -550,13 +631,21 @@ async function run(body: any, req: Request) {
     };
 
   if (!items.length && res.rows.length) return { error: "unverified_result" };
+  const fetchedAt = new Date().toISOString();
   if (cacheKey && items.length) {
-    // The cache is optional. A write failure must not cause a second supplier request.
-    try {
-      await dbClient().rpc("marketplace_customer_store", { p_cache_key: cacheKey, p_items: items });
-    } catch { /* provide the current response without caching */ }
+    // Store public results without making a shopper wait for a database write.
+    // The cache is optional. A failure must not cause a second supplier request.
+    const store = async () => {
+      try {
+        await dbClient(AbortSignal.timeout(2000)).rpc("marketplace_customer_store",
+          { p_cache_key: cacheKey, p_items: items });
+      } catch { /* Return verified results even if storage is unavailable. */ }
+    };
+    const runtime = (globalThis as { EdgeRuntime?: { waitUntil(task: Promise<void>): void } }).EdgeRuntime;
+    if (runtime?.waitUntil) runtime.waitUntil(store());
+    else await store();
   }
-  return { ok: true, items, cached: false, fetchedAt: new Date().toISOString() };
+  return { ok: true, items, cached: false, fetchedAt };
 }
 // The platform verifies the JWT signature before the handler. Hosted functions
 // can have a different anon token from the legacy one shipped in the app.
@@ -620,7 +709,9 @@ Deno.serve(async (req) => {
     if (!body || Array.isArray(body) || typeof body !== "object")
       return reply(origin, { error: "invalid_input" }, 400);
     const result = await run(body, req);
-    return reply(origin, result, "error" in result && result.error === "wait" ? 429 : 200);
+    const response = "items" in result && Array.isArray(result.items)
+      ? { ...result, items: englishListings(result.items) } : result;
+    return reply(origin, response, "error" in result && result.error === "wait" ? 429 : 200);
   } catch {
     return reply(origin, { error: "service_unavailable" }, 503);
   }

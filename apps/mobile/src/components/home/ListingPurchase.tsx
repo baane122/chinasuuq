@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Alert, Linking, StyleSheet, Text, TextInput, View } from "react-native";
-import { Check, ChevronRight, MessageCircle, Minus, Plus, ShoppingCart } from "lucide-react-native";
+import { Check, MessageCircle, Minus, Plus, ShoppingCart } from "lucide-react-native";
 import { useRouter } from "expo-router";
 import { GlassPressable } from "@/components/ui/Glass";
 import { useCartStore } from "@/store/cart";
@@ -13,7 +13,7 @@ import { MIN_GOODS_CENTS, priceBasket } from "@/lib/basketPricing";
 import { formatUSD } from "@/lib/utils";
 import { stageListingForLogin } from "@/lib/pendingListing";
 import type { Listing } from "@/lib/marketApi";
-import { marketCartIssue, listingProduct, listingMessage, listingOptions, marketLineIssue, marketQuantity,
+import { displayUnit, marketCartIssue, listingProduct, listingMessage, listingOptions, marketLineIssue, marketQuantity,
   marketSnapshot, marketUnitPrice, MAX_MARKET_QUANTITY } from "@/lib/listingCart";
 
 type Props = {
@@ -34,20 +34,17 @@ export function ResultsCart() {
   const so = locale === "so";
   return <View style={s.dock}>
     {valid && <View style={s.meter}>
-      <View style={s.row}>
-        <Text style={s.label}>{so ? "Alaabta" : "Goods"} · {formatUSD(basket.goods / 100)}</Text>
-        <Text style={s.minimum}>{basket.kind === "short"
+      <Text style={s.label}>{so ? "Alaabta" : "Goods"} · {formatUSD(basket.goods / 100)}</Text>
+      <Text style={s.progressLabel}>{basket.kind === "short"
           ? so ? `Ka dhiman ${formatUSD(basket.missing / 100)}` : `${formatUSD(basket.missing / 100)} to minimum`
           : so ? "Ugu yaraan waa la gaaray" : "Minimum reached"}</Text>
-      </View>
       <View style={s.track}>
         <View style={[s.fill, { width: `${Math.min(100, basket.goods / MIN_GOODS_CENTS * 100)}%` }]} />
       </View>
     </View>}
-    <GlassPressable tone="primary" style={s.button} onPress={() => router.push("/cart")}>
+    <GlassPressable tone="primary" style={[s.button, s.viewCart]} onPress={() => router.push("/cart")}>
       <ShoppingCart size={18} color={COLORS.black} />
-      <Text style={s.action}>{locale === "so" ? "Eeg dambiisha" : "View cart"} · {lines.length}</Text>
-      <ChevronRight size={18} color={COLORS.black} />
+      <Text style={[s.action, s.cartAction]}>{locale === "so" ? "Eeg dambiisha" : "View cart"} · {lines.length}</Text>
     </GlassPressable>
   </View>;
 }
@@ -77,7 +74,7 @@ export function ListingPurchase({ item, fetchedAt, open, check }: Props) {
   const hasLink = !!product.source_url;
   const canCheck = hasLink && (item.market === "1688" || item.market === "alibaba");
   const minLabel = minimum === null ? l("Minimum not listed", "Tirada ugu yar lama sheegin")
-    : l("Min. ", "Ugu yaraan ") + minimum + " " + unit;
+    : l("Min. ", "Ugu yaraan ") + minimum + " " + displayUnit(unit, minimum, locale === "so");
   const checkLabel = minimum === null ? l("Check minimum", "Hubi tirada") : l("Check price", "Hubi qiimaha");
   const update = (value: string) => { setAmount(value); setFeedback(""); };
   const select = () => {
@@ -124,10 +121,10 @@ export function ListingPurchase({ item, fetchedAt, open, check }: Props) {
   const cta = inCart ? l("In cart", "Dambiisha") + " · " + inCart
     : ready ? l("Add to cart", "Ku dar dambiisha")
     : !hasLink || !canCheck ? l("View details", "Eeg faahfaahinta") : checkLabel;
-  const chosenPrice = price ? (item.currency === "CNY" ? "¥" : "$") + price.toLocaleString("en-US", {
+  const chosenPrice = !open && price ? (item.currency === "CNY" ? "¥" : "$") + price.toLocaleString("en-US", {
     minimumFractionDigits: 2, maximumFractionDigits: 6,
   }) : "";
-  const nextTier = product.market_order?.tiers.find(t => t.minQty > qty && t.price < (price ?? 0));
+  const nextTier = !open && product.market_order?.tiers.find(t => t.minQty > qty && t.price < (price ?? 0));
   const invalidAmount = ready && !snapshot;
   return (
     <View style={open ? s.compact : s.panel}>
@@ -135,10 +132,10 @@ export function ListingPurchase({ item, fetchedAt, open, check }: Props) {
         <Text style={s.minimum}>{minLabel}</Text>
         {!open && step > 1 && <Text style={s.hint}>{l("Step ", "Tallaabo ")}{step}</Text>}
       </View>
-      {!open && ready && !inCart && (
+      {!open && ready && (
         <View style={s.row}>
           <Text style={s.label}>{l("Quantity", "Tirada")}</Text>
-          <View style={s.counter}>
+          {inCart ? <Text style={s.selectedQty}>{inCart} {displayUnit(unit, inCart, locale === "so")}</Text> : <View style={s.counter}>
             <GlassPressable accessibilityLabel={l("Decrease quantity", "Yaree tirada")} style={s.step}
               disabled={qty <= first} onPress={() => update(String(Math.max(first, (Math.ceil(qty / step) - 1) * step)))}>
               <Minus color={COLORS.primaryDark} size={18} />
@@ -151,13 +148,13 @@ export function ListingPurchase({ item, fetchedAt, open, check }: Props) {
               onPress={() => update(String(Math.max(first, (Math.floor(qty / step) + 1) * step)))}>
               <Plus color={COLORS.primaryDark} size={18} />
             </GlassPressable>
-          </View>
+          </View>}
         </View>
       )}
-      {!open && nextTier && !inCart && <Text style={s.hint}>
-        {l("Next price break at ", "Qiimo dhimis marka la gaaro ")}{nextTier.minQty} {unit} · {item.currency === "CNY" ? "¥" : "$"}{nextTier.price}
+      {!open && nextTier && <Text style={s.hint}>
+        {l("Next price break at ", "Qiimo dhimis marka la gaaro ")}{nextTier.minQty} {displayUnit(unit, nextTier.minQty, locale === "so")} · {item.currency === "CNY" ? "¥" : "$"}{nextTier.price}
       </Text>}
-      {(!inCart || !open) && total && <View style={s.row}>
+      {total && <View style={s.row}>
         <Text style={s.hint}>{open ? l("Est. for ", "Qiyaas ") + qty : l("Est. ", "Qiyaas ") + qty + " × " + chosenPrice}</Text>
         <Text style={s.total}>{total}</Text>
       </View>}
@@ -169,12 +166,14 @@ export function ListingPurchase({ item, fetchedAt, open, check }: Props) {
       {!open && invalidAmount && <Text style={s.error}>{issue || l("Price unavailable for this quantity.", "Qiimahan lama helin.")}</Text>}
       {!!feedback && <Text accessibilityLiveRegion="polite" style={s.error}>{feedback}</Text>}
       {(!!open || ready || !!inCart || (canCheck && !!check)) && (
-        <GlassPressable tone={inCart ? "peach" : "primary"} style={s.button} disabled={checking || (!inCart && invalidAmount)}
+        <GlassPressable tone={inCart ? "peach" : "primary"} style={[s.button, open && s.compactButton]} disabled={checking || (!inCart && invalidAmount)}
           accessibilityLabel={cta + " · " + item.title}
           onPress={inCart ? () => router.push("/cart") : ready ? select : open ?? inspect}>
           {checking ? <ActivityIndicator color={COLORS.black} /> : inCart
             ? <Check size={16} color={COLORS.primaryDark} /> : ready ? <ShoppingCart size={16} color={COLORS.black} /> : null}
-          <Text style={[s.action, open && s.compactLabel]}>{checking ? l("Checking…", "Waa la hubinayaa…") : cta}</Text>
+          <Text style={[s.action, open && s.compactLabel, open && locale === "so" && s.somaliLabel]}>
+            {checking ? l("Checking…", "Waa la hubinayaa…") : cta}
+          </Text>
         </GlassPressable>
       )}
       {!open && <GlassPressable style={s.whatsapp} onPress={whatsapp} disabled={invalidAmount || checking}>
@@ -186,23 +185,30 @@ export function ListingPurchase({ item, fetchedAt, open, check }: Props) {
 }
 
 const s = StyleSheet.create({
-  compact: { gap: 7 },
+  compact: { gap: 5, flexGrow: 1 },
   panel: { backgroundColor: "#FFF9F3", borderColor: "#F0DED0", borderWidth: 1, padding: 14, gap: 12, borderRadius: 22 },
-  meter: { gap: 6, marginBottom: 9 },
+  meter: { flexBasis: 146, flexGrow: 1, gap: 4 },
+  viewCart: { flexBasis: 146, flexGrow: 1, paddingHorizontal: 6, gap: 5 },
+  cartAction: { fontSize: 13, letterSpacing: -0.2 },
+  progressLabel: { fontSize: 12, color: "#83421A", fontFamily: FONTS.medium },
   track: { height: 5, borderRadius: 3, backgroundColor: "#F4E6D8", overflow: "hidden" },
   fill: { height: 5, borderRadius: 3, backgroundColor: COLORS.primary },
-  dock: { backgroundColor: "#FFFDFA", paddingHorizontal: 18, paddingVertical: 9, borderTopColor: "#F0DED0", borderTopWidth: 1 },
+  dock: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 12, backgroundColor: "#FFFDFA",
+    paddingHorizontal: 14, paddingVertical: 10, borderTopColor: "#F0DED0", borderTopWidth: 1 },
   row: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 6 },
-  minimum: { fontSize: 13, color: "#6F3314", fontFamily: FONTS.semibold, flexShrink: 1 },
+  minimum: { fontSize: 12, lineHeight: 16, color: "#635348", fontFamily: FONTS.medium, flexShrink: 1 },
   hint: { fontSize: 12, color: "#735D50", fontFamily: FONTS.medium, flexShrink: 1 },
   total: { fontSize: 15, color: COLORS.black, fontFamily: FONTS.bold, letterSpacing: -0.3 },
   label: { fontSize: 14, color: COLORS.black, fontFamily: FONTS.semibold },
+  selectedQty: { fontFamily: FONTS.bold, color: COLORS.black, fontSize: 16, paddingVertical: 12, minHeight: 44 },
   counter: { flexDirection: "row", alignItems: "center", gap: 4 },
   step: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center" },
   input: { padding: 0, width: 70, textAlign: "center", fontSize: 17, color: COLORS.black, fontFamily: FONTS.bold },
   button: { minHeight: 46, borderRadius: 23, flexDirection: "row", gap: 6, alignItems: "center", justifyContent: "center", padding: 9 },
   action: { textAlign: "center", fontSize: 15, fontFamily: FONTS.bold, flexShrink: 1, color: COLORS.black },
-  compactLabel: { fontSize: 13 },
+  compactButton: { marginTop: "auto", minHeight: 44, padding: 6, gap: 5, shadowOpacity: 0.09, elevation: 1 },
+  compactLabel: { fontSize: 13, letterSpacing: -0.2, lineHeight: 16 },
+  somaliLabel: { fontSize: 12, letterSpacing: -0.3 },
   whatsapp: { minHeight: 46, borderWidth: 1, borderColor: "#B6DCCA", backgroundColor: "#EFFBF4", borderRadius: 23,
     flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, padding: 8 },
   whatsappLabel: { fontSize: 14, color: "#126941", fontFamily: FONTS.bold, flexShrink: 1, textAlign: "center" },

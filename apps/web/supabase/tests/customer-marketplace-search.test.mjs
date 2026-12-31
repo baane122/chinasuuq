@@ -13,7 +13,7 @@ const local = createRequire(entry);
 const source = ts.transpileModule(readFileSync(entry, "utf8"), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText;
-const boot = compileFunction(source, ["exports", "require", "Deno", "fetch"], { filename: entry.pathname });
+const boot = compileFunction(source, ["exports", "require", "Deno", "fetch", "Date", "globalThis"], { filename: entry.pathname });
 const origin = "https://example.supabase.co";
 const headers = {
   "content-type": "application/json", apikey: "public", authorization: "Bearer public",
@@ -38,11 +38,21 @@ function fixture(options = {}) {
     async rpc(name, args) {
       rpc.push({ name, ...args });
       if (name === options.fail) return { error: new Error("offline") };
-      if (name === "marketplace_customer_admit") return { data: { allowed: !options.denied, hit: options.hit ?? null } };
-      if (name === "marketplace_customer_store") return { data: true };
+      if (name === "marketplace_customer_admit") {
+        const budget = options.legacy ? {} : {
+          decision: options.admission ?? "read", remaining: options.remaining ?? 100000,
+        };
+        options.onAdmit?.();
+        return { data: { allowed: !options.denied, hit: options.hit ?? null, ...budget } };
+      }
+      if (name === "marketplace_customer_store") {
+        await options.onStore?.();
+        return { data: true };
+      }
       if (name === "marketplace_worker_credential" && args.p_provider === "apify") return { data: "provider-only" };
       if (name === "marketplace_pilot_meter" && ["read", "reserve"].includes(args.p_action)) {
-        const decision = options.decision ?? (args.p_action === "read" ? "read" : "reserved");
+        const decision = args.p_action === "read"
+          ? (options.read ?? options.decision ?? "read") : (options.decision ?? "reserved");
         return { data: { decision, remaining: options.remaining ?? 100000 } };
       }
       throw Error("Unexpected RPC " + name);
@@ -78,15 +88,17 @@ function fixture(options = {}) {
       monthlyUsageCycle: { endAt: new Date(Date.now() + (options.expired ? -1 : 3600000)) },
     } });
     runs.push({ u, input: JSON.parse(init.body), redirect: init.redirect });
+    await options.onActor?.(init.signal);
     return Response.json(options.rows ?? [listing], { status: options.status ?? 201 });
   }
   let handle;
   boot({}, id => id === "jsr:@supabase/supabase-js@2" ? { createClient: () => db } : local(id), {
     env: { get: name => env[name] }, serve: callback => { handle = callback; },
-  }, fetch);
-  async function post(body, override = {}) {
+  }, fetch, class extends Date { static now() { return options.now?.() ?? Date.now(); } },
+  { EdgeRuntime: options.runtime });
+  async function post(body, override = {}, signal) {
     const req = new Request(origin + "/functions/v1/marketplace-search", {
-      method: "POST", headers: { ...headers, ...override }, body: JSON.stringify(body),
+      method: "POST", headers: { ...headers, ...override }, body: JSON.stringify(body), signal,
     });
     const response = await handle(req, { remoteAddr: { hostname: "192.0.2.50" } });
     const raw = await response.text();
@@ -198,7 +210,7 @@ test("generic searches share verified listings while user-supplied links and spe
   assert.deepEqual(hit.data.items, data.items);
   assert.deepEqual(cached.runs, []);
   assert.ok(!cached.rpc.some(r => r.p_action === "reserve"));
-  const stopped = fixture({ decision: "stopped", hit: { items: data.items, fetchedAt: data.fetchedAt } });
+  const stopped = fixture({ admission: "stopped", hit: { items: data.items, fetchedAt: data.fetchedAt } });
   assert.equal((await stopped.post(keyword)).data.error, "stopped");
   for (const request of [link, { ...keyword, query: "My custom bags 6578" }]) {
     const fresh = fixture();
@@ -209,6 +221,90 @@ test("generic searches share verified listings while user-supplied links and spe
     assert.ok(!fresh.rpc.some(r => r.name === "marketplace_customer_store" || r.p_cache_key));
     assert.doesNotMatch(JSON.stringify(fresh.rpc), /private-tag|custom bags|192\.0\.2\.50/);
   }
+});
+
+test("cached shoes need just one admission RPC, with English titles and the original timestamp", async () => {
+  const hit = {
+    items: [{ market: "1688", id: "123456789", title: "女鞋厚底透气运动鞋", minimum: 1 }],
+    fetchedAt: new Date(Date.now() - 3600_000).toISOString(),
+  };
+  const f = fixture({ hit, remaining: 0 });
+  const { data } = await f.post({ ...keyword, query: " Kabo " });
+  assert.equal(data.cached, true);
+  assert.equal(data.fetchedAt, hit.fetchedAt);
+  assert.equal(data.items[0].title, "Women’s platform sneakers · Breathable");
+  assert.equal(data.items[0].minimum, 1);
+  assert.equal(f.rpc.length, 1);
+  assert.equal(f.rpc[0].p_cache_key, "1688:shoes");
+  assert.deepEqual(f.calls, []);
+  for (const opts of [{ admission: "stopped" }, { legacy: true, decision: "stopped" }]) {
+    const stopped = fixture({ ...opts, hit });
+    assert.deepEqual((await stopped.post(keyword)).data, { error: "stopped" });
+    assert.deepEqual(stopped.calls, []);
+  }
+});
+
+test("only exact public terms are shared, with one key per market", async () => {
+  for (const [query, expected] of [
+    ["  Wireless    Earbuds  ", "wireless earbuds"], ["shoe", "shoes"], ["BACKPACKS", "backpacks"],
+    ["my shoes", null], ["bags2", null], ["private handbags", null], ["toString", null],
+  ]) {
+    const f = fixture({ admission: "busy" });
+    const { data } = await f.post({ ...keyword, query, market: "alibaba" });
+    assert.equal(f.rpc[0].p_cache_key, expected ? "alibaba:" + expected : null);
+    assert.equal(data.error, "busy");
+    assert.deepEqual(f.calls, []);
+  }
+});
+
+test("paused, exhausted or too-frequent searches stop before the vault and provider checks", async () => {
+  for (const opts of [{ admission: "stopped" }, { admission: "busy" }, { remaining: 3999 }, { denied: true }]) {
+    const f = fixture(opts);
+    assert.ok((await f.post(keyword)).data.error);
+    assert.equal(f.rpc.length, 1);
+    assert.deepEqual(f.calls, []);
+  }
+  const race = fixture({ decision: "stopped" });
+  assert.equal((await race.post(keyword)).data.error, "stopped");
+  assert.equal(race.runs.length, 0);
+});
+
+test("concurrent shoppers on one worker share a public lookup, with independent admission", async () => {
+  const entered = Promise.withResolvers(), release = Promise.withResolvers(), admitted = Promise.withResolvers();
+  let count = 0;
+  const f = fixture({
+    onActor() { entered.resolve(); return release.promise; },
+    onAdmit() { if (++count === 2) admitted.resolve(); },
+  });
+  const first = f.post(keyword);
+  await entered.promise;
+  const second = f.post({ ...keyword, query: "Boorsooyin" }, { "cf-connecting-ip": "192.0.2.51" });
+  await admitted.promise;
+  await new Promise(resolve => setImmediate(resolve));
+  release.resolve();
+  const [a, b] = await Promise.all([first, second]);
+  assert.equal(a.data.ok, true);
+  assert.deepEqual(a.data, b.data);
+  assert.equal(f.rpc.filter(r => r.p_action === "reserve").length, 1);
+  assert.equal(f.runs.length, 1);
+  const clients = f.rpc.filter(r => r.name === "marketplace_customer_admit");
+  assert.notEqual(clients[0].p_client, clients[1].p_client);
+  assert.ok((await f.post(keyword)).data.ok);
+  assert.equal(f.runs.length, 2, "worker must release completed lookups");
+});
+
+test("the cache write runs outside the shopper response and never retries a provider", async () => {
+  const completion = Promise.withResolvers();
+  let background;
+  const f = fixture({
+    runtime: { waitUntil(promise) { background = promise; } },
+    onStore: () => completion.promise,
+  });
+  const { data } = await f.post(keyword);
+  assert.ok(data.ok && background);
+  completion.reject(Error("storage unavailable"));
+  await background;
+  assert.equal(f.runs.length, 1);
 });
 
 test("Alibaba.com and ChinaGoods each send the photo only to the selected market and reserve its exact cap", async () => {
@@ -232,13 +328,42 @@ test("Alibaba.com and ChinaGoods each send the photo only to the selected market
 });
 
 test("1688 fallback respects provider limits and is covered by one reservation", async () => {
-  for (const status of [402, 429, 500]) {
+  for (const status of [402, 408, 429, 500, 504]) {
     const f = fixture({ status });
     const { data } = await f.post(keyword);
-    assert.equal(data.error, status === 500 ? "provider_unavailable" : "provider_limit");
+    assert.equal(data.error, [402, 429].includes(status) ? "provider_limit" : "provider_unavailable");
     assert.equal(f.runs.length, status === 500 ? 2 : 1);
     assert.deepEqual(f.rpc.filter(r => r.p_action === "reserve").map(r => r.p_units), [4000]);
     assert.ok(f.runs.every(({ u }) => u.pathname.includes("1688")));
+  }
+});
+
+test("bounded actor requests use a single deadline including retries and free checks", async () => {
+  for (const [body, cap] of [[keyword, 16], [link, 19], [image, 31]]) {
+    const f = fixture();
+    assert.equal((await f.post(body)).data.ok, true);
+    const seconds = Number(f.runs[0].u.searchParams.get("timeout"));
+    assert.ok(seconds > 0 && seconds <= cap);
+  }
+  for (const elapsed of [5000, 12000]) {
+    let clock = Date.now();
+    const f = fixture({ now: () => clock, status: 500, onActor: () => { clock += elapsed; } });
+    assert.ok((await f.post(keyword)).data.error);
+    assert.deepEqual(f.runs.map(r => +r.u.searchParams.get("timeout")), elapsed === 5000 ? [16, 11] : [16]);
+  }
+  const stopped = fixture({ status: 500, read: "stopped" });
+  assert.equal((await stopped.post(keyword)).data.error, "stopped");
+  assert.equal(stopped.runs.length, 1);
+});
+
+test("cancellation does not dispatch a backup, and a temporary photo is still removed", async () => {
+  for (const request of [keyword, image]) {
+    const controller = new AbortController();
+    const f = fixture({ onActor(signal) { controller.abort(); signal.throwIfAborted(); } });
+    const { data } = await f.post(request, {}, controller.signal);
+    assert.equal(data.error, "provider_unavailable");
+    assert.equal(f.runs.length, 1);
+    assert.equal(f.removed.length, request === image ? 1 : 0);
   }
 });
 

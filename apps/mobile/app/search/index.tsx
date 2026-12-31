@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import {
   View,
   Text,
@@ -30,6 +30,7 @@ import * as Haptics from "expo-haptics";
 import { getProductsResult } from "@/db";
 import { categoryIllustration } from "@/components/home/categoryIllustration";
 import { BrowseRow, browseRows, type BrowseItem } from "@/components/home/BrowseRow";
+import { indexCatalogue } from "@/lib/pickCatalog";
 import { pickIndex } from "@/components/home/SavedPicks";
 import { getFxSync, useFx } from "@/lib/exchange";
 import { listingOptions, marketQuantity, MAX_MARKET_QUANTITY } from "@/lib/listingCart";
@@ -41,7 +42,7 @@ import { useBrowseCategories } from "@/components/home/useBrowseCategories";
 import { categoryLabel, productInCategory } from "@/api/categories";
 import { useI18n } from "@/lib/i18n";
 import { useAuthStore } from "@/store/auth";
-import { LoadingSpinner } from "@/components/ui/LoadingSpinner";
+import { ProductCardSkeleton } from "@/components/ui/SkeletonLoader";
 import { RouteErrorBoundary } from "@/components/ui/ErrorBoundary";
 import { Image } from "expo-image";
 import { aiRankProducts } from "@/lib/ai";
@@ -64,33 +65,6 @@ const SORTS: { key: SortKey; en: string; so: string; Icon: typeof ArrowUpDown }[
   { key: "rating", Icon: Star, en: "Top rated", so: "Qiimeynta ugu sarreysa" },
   { key: "sales", Icon: TrendingUp, en: "Best selling", so: "Ugu iibka badan" },
 ];
-
-function normalize(text: string): string {
-  return text.toLowerCase().trim();
-}
-
-// A product row's searchable text only changes when the row object changes,
-// so the lowercased target is built once per row (WeakMap keyed by identity)
-// instead of three template-string concats + a toLowerCase per keystroke per
-// product across the whole 200-item catalog.
-const matchTargetCache = new WeakMap<Product, string>();
-
-function matchTarget(p: Product): string {
-  let target = matchTargetCache.get(p);
-  if (target === undefined) {
-    target = [p.title_english, p.title_original, p.title_somali].filter(Boolean).join(" ").toLowerCase();
-    matchTargetCache.set(p, target);
-  }
-  return target;
-}
-
-// Prefer a direct title hit over a broad category hit. For example, a search
-// for "bag" should put handbags ahead of sandals in the Shoes & Bags category.
-function titleScore(title: string, tokens: string[]) {
-  if (tokens.length === 0) return 0;
-  return tokens.every(token => title.includes(token) ||
-    (/^[a-z]{3,}s$/.test(token) && !token.endsWith("ss") && title.includes(token.slice(0,-1)))) ? 1 : 0;
-}
 
 /**
  * Search sits between the customer and the buy button and had no boundary of
@@ -226,12 +200,8 @@ function SearchScreenContent({ useRouteDefaults }: { useRouteDefaults: boolean }
   const { width, fontScale } = useWindowDimensions();
 
   const [query, setQuery] = useState(searchText);
-  // Filtering (and therefore list re-layout) follows the settled query, not
-  // every keystroke: while the customer is typing, the visible results only
-  // recompute once input pauses for 250ms. No Supabase/DB fetch happens per
-  // keystroke at all — getProductsResult() runs once and serves the local
-  // cache — so this debounce is about JS-thread smoothness while typing.
-  const [debouncedQuery, setDebouncedQuery] = useState(query);
+  // Prioritize input over local grid updates. No timer or supplier call per key.
+  const deferredQuery = useDeferredValue(query);
   const [marketplaceFilter, setMarketplaceFilter] = useState<Selection>(initialMarket);
   const [category, setCategory] = useState(initialCategory);
   const [sort, setSort] = useState<SortKey>("relevance");
@@ -272,11 +242,6 @@ function SearchScreenContent({ useRouteDefaults }: { useRouteDefaults: boolean }
   useEffect(() => { setCategory(initialCategory); }, [initialCategory]);
   useEffect(() => { setQuery(searchText); }, [searchText]);
 
-  useEffect(() => {
-    const id = setTimeout(() => setDebouncedQuery(query), 250);
-    return () => clearTimeout(id);
-  }, [query]);
-
   // Category links can carry a table ID, a derived ID, or a suggestion slug.
   // Preserve this selection when the customer switches markets and back.
   const { cnyPerUsd } = useFx();
@@ -291,35 +256,22 @@ function SearchScreenContent({ useRouteDefaults }: { useRouteDefaults: boolean }
     setMarketplaceFilter("auto");
   };
 
-  // Split the settled query into tokens once; the filter then only does
-  // string.includes per product instead of re-splitting the query per product.
-  const queryTokens = useMemo(
-    () => normalize(debouncedQuery).split(/\s+/).filter(Boolean),
-    [debouncedQuery]
-  );
-
-  const catalogIndex = useMemo(() => products.map(product => {
-    const title = matchTarget(product);
+  const catalogIndex = useMemo(() => indexCatalogue(products, product => {
     const group = browse.categories.find(cat => productInCategory(product, cat));
-    const terms = [title, product.category, group?.nameEn, group?.nameSo].filter(Boolean).join(" ").toLowerCase();
-    return { product, title, terms };
+    return {
+      titles: [product.title_english, product.title_somali, product.title_original],
+      categories: [product.category, group?.nameEn, group?.nameSo],
+    };
   }), [products, browse.categories]);
 
-  // Keep the same keyword and category when offering matches from other markets.
-  const catalogueMatches = useMemo(() => catalogIndex.filter(({ product, terms }) =>
-    (!selectedCat || productInCategory(product, selectedCat)) &&
-    queryTokens.every(token => terms.includes(token))
-  ), [catalogIndex, queryTokens, selectedCat]);
+  // Keep the keyword and category when offering matches from other markets.
+  const catalogueMatches = useMemo(() => catalogIndex.search(deferredQuery, sort === "relevance")
+    .filter(product => !selectedCat || productInCategory(product, selectedCat)),
+    [catalogIndex, deferredQuery, selectedCat, sort]);
 
   const filteredProducts = useMemo(() => {
-    const list = catalogueMatches.filter(({ product }) => allSelected || product.marketplace === marketplaceFilter);
-    if (sort === "relevance") {
-      if (queryTokens.length) {
-        list.sort((a, b) => titleScore(b.title, queryTokens) - titleScore(a.title, queryTokens));
-      }
-      return list.map(row => row.product);
-    }
-    const ordered = list.map(row => row.product);
+    const ordered = catalogueMatches.filter(product => allSelected || product.marketplace === marketplaceFilter);
+    if (sort === "relevance") return ordered;
     const price = (product: Product) => product.price_cny_min > 0 && cnyPerUsd > 0
       ? product.price_cny_min / cnyPerUsd : product.price_usd_estimated;
     ordered.sort((a, b) => {
@@ -342,23 +294,15 @@ function SearchScreenContent({ useRouteDefaults }: { useRouteDefaults: boolean }
       }
     });
     return ordered;
-  }, [catalogueMatches, queryTokens, marketplaceFilter, allSelected, sort, cnyPerUsd]);
+  }, [catalogueMatches, marketplaceFilter, allSelected, sort, cnyPerUsd]);
 
   // Device picks are available even when the inventory endpoint is offline.
   // Keep a deliberate tab choice stable as the customer refines their query.
   const matchingPicks = useMemo(() => {
-    const ids = new Set(pickIndex.search(debouncedQuery).map(item => item.id));
-    const matches = browse.picks.filter(p => ids.has(p.id) && (!selectedCat || browse.groups.get(p.slug) === selectedCat.id));
-    if (!queryTokens.length) return matches;
-    const score = (p: (typeof matches)[number]) => titleScore(normalize(p.title + " " + p.titleSo), queryTokens);
-    // For local suggestions, keep direct title hits ahead of broad category
-    // matches (e.g. shoes sharing a category with bags).
-    if (!allSelected) {
-      const direct = matches.filter(p => score(p) > 0);
-      if (direct.length) return direct;
-    }
-    return matches.sort((a, b) => score(b) - score(a));
-  }, [browse, debouncedQuery, queryTokens, selectedCat, allSelected]);
+    const visible = new Set(browse.picks.map(p => p.id));
+    return pickIndex.search(deferredQuery).filter(p => visible.has(p.id) &&
+      (!selectedCat || browse.groups.get(p.slug) === selectedCat.id));
+  }, [browse, deferredQuery, selectedCat]);
   // While a live supplier search is pending, keep local suggestions available
   // and distinguish them from that supplier's listings.
   const liveSelection = !allSelected && marketplaceFilter !== "yiwugo" && !!query.trim();
@@ -402,7 +346,7 @@ function SearchScreenContent({ useRouteDefaults }: { useRouteDefaults: boolean }
   const aiGenRef = useRef(0);
 
   const runAiSearch = async () => {
-    if (!apiConfigured || looksLikeLink(debouncedQuery) || aiState === "loading" || debouncedQuery.trim().length < 3) return;
+    if (!apiConfigured || looksLikeLink(deferredQuery) || aiState === "loading" || deferredQuery.trim().length < 3) return;
     const gen = ++aiGenRef.current;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     setAiState("loading");
@@ -416,7 +360,7 @@ function SearchScreenContent({ useRouteDefaults }: { useRouteDefaults: boolean }
     // staring at a spinner. Cut our own losses at 8s and keep showing the
     // results unranked (aiState → failed hides the overlay ordering).
     const ranked = await Promise.race([
-      aiRankProducts(debouncedQuery.trim(), compact),
+      aiRankProducts(deferredQuery.trim(), compact),
       new Promise<null>((resolve) => setTimeout(() => resolve(null), 8_000)),
     ]).catch(() => null);
     if (gen !== aiGenRef.current) return;
@@ -441,7 +385,7 @@ function SearchScreenContent({ useRouteDefaults }: { useRouteDefaults: boolean }
     aiGenRef.current++;
     setAiState("idle");
     setAiOrder([]);
-  }, [debouncedQuery, sort, marketplaceFilter, selectedCat]);
+  }, [deferredQuery, sort, marketplaceFilter, selectedCat]);
 
   // AI-ordered + regular products, AI picks first when active
   const displayProducts = useMemo(() => {
@@ -458,7 +402,7 @@ function SearchScreenContent({ useRouteDefaults }: { useRouteDefaults: boolean }
   const list = useRef<FlatList<BrowseItem[]>>(null);
   useEffect(() => {
     list.current?.scrollToOffset({ offset: 0, animated: false });
-  }, [debouncedQuery, category, marketplaceFilter, sort, aiState]);
+  }, [deferredQuery, category, marketplaceFilter, sort, aiState]);
   const retry = (
     <GlassPressable
       tone="peach"
@@ -481,13 +425,13 @@ function SearchScreenContent({ useRouteDefaults }: { useRouteDefaults: boolean }
       setMarket={setMarketplaceFilter}
       query={query}
       setQuery={setQuery}
-      onExample={(term) => { setQuery(term); setDebouncedQuery(term); clearFilters(); }}
+      onExample={(term) => { setQuery(term); clearFilters(); }}
     >
-      {(controls) => (
+      {(controls, busy = false) => (
         <>
           <FlatList
             ref={list}
-            data={displayRows}
+            data={busy && query !== deferredQuery ? [] : displayRows}
             keyExtractor={rowKey}
             contentContainerStyle={styles.grid}
             keyboardShouldPersistTaps="handled"
@@ -495,7 +439,7 @@ function SearchScreenContent({ useRouteDefaults }: { useRouteDefaults: boolean }
             ListHeaderComponent={
               <View>
                 {controls}
-                {(!loading || onlyIdeas) && (
+                {!busy && (!loading || onlyIdeas) && (
                   <View style={styles.filters}>
                     <GlassPressable
                       accessibilityLabel={categoryTitle}
@@ -523,12 +467,12 @@ function SearchScreenContent({ useRouteDefaults }: { useRouteDefaults: boolean }
                     </GlassPressable>
                   </View>
                 )}
-                {(!loading || onlyIdeas) && <View style={styles.resultRow}>
+                {resultCount > 0 && (!busy || query === deferredQuery) && <View style={styles.resultRow}>
                   <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={styles.resultText}>
-                    {catalogueLabel}{resultCount > 0 ? " · " + resultCount : ""}
+                    {busy && onlyIdeas ? l("ChinaSuuq ideas", "Fikradaha ChinaSuuq") : catalogueLabel} · {resultCount}
                   </Text>
-                  {loading && <ActivityIndicator color={COLORS.primary} />}
-                  {aiState === "loading" && (
+                  {!busy && loading && <ActivityIndicator color={COLORS.primary} />}
+                  {!busy && aiState === "loading" && (
                     <GlassPressable
                       accessibilityRole="button"
                       onPress={clearAi}
@@ -538,7 +482,7 @@ function SearchScreenContent({ useRouteDefaults }: { useRouteDefaults: boolean }
                       <Text style={styles.aiText}>{l("Cancel AI", "Jooji AI")}</Text>
                     </GlassPressable>
                   )}
-                  {apiConfigured && filteredProducts.length > 1 && query === debouncedQuery && !looksLikeLink(query) && query.trim().length >= 3 && query.trim().length <= 160 && aiState !== "loading" && !loadFailed && (
+                  {!busy && apiConfigured && filteredProducts.length > 1 && query === deferredQuery && !looksLikeLink(query) && query.trim().length >= 3 && query.trim().length <= 160 && aiState !== "loading" && !loadFailed && (
                     <GlassPressable
                       accessibilityRole="button"
                       accessibilityState={{ selected: aiState === "done" }}
@@ -553,17 +497,17 @@ function SearchScreenContent({ useRouteDefaults }: { useRouteDefaults: boolean }
                     </GlassPressable>
                   )}
                 </View>}
-                {aiState === "failed" && (
+                {!busy && aiState === "failed" && (
                   <Text accessibilityLiveRegion="polite" style={styles.status}>
                     {l("AI is unavailable. Showing the original order.", "AI lama heli karo. Kala horreyntii hore ayaa muuqata.")}
                   </Text>
                 )}
-                {onlyIdeas && !loadFailed && (
+                {!busy && onlyIdeas && !loadFailed && (
                   <Text style={styles.status}>{ideaFallback
                     ? l("Saved examples · Supplier listings appear separately", "Tusaalooyin kaydsan · Natiijooyinka suuqu gooni ayay u soo baxaan")
                     : l("Sourcing ideas", "Fikrado aad qiime u dalban karto")}</Text>
                 )}
-                {loadFailed && onlyIdeas && (
+                {!busy && loadFailed && onlyIdeas && (
                   <View style={styles.failure}>
                     <Text style={styles.failureText}>{l("Catalogue unavailable. Showing ideas saved on this device.",
                       "Liiska lama heli karo. Waxaad arkaysaa fikradaha qalabkan ku kaydsan.")}</Text>
@@ -573,7 +517,14 @@ function SearchScreenContent({ useRouteDefaults }: { useRouteDefaults: boolean }
               </View>
             }
             ListEmptyComponent={
-              loading ? <LoadingSpinner fullScreen /> : liveSelection && !loadFailed ? (
+              busy || loading || query !== deferredQuery ? (
+                <View style={styles.placeholders} accessible={!busy}
+                  accessibilityState={{ busy: true }}
+                  accessibilityLabel={busy ? undefined : l("Loading products", "Alaabta waa la soo gelinayaa")}>
+                  <ProductCardSkeleton />
+                  <ProductCardSkeleton />
+                </View>
+              ) : liveSelection && !loadFailed ? (
                 <View style={styles.emptyState}>
                   <Text style={styles.emptySubtitle}>{l(
                     `Search ${names[marketplaceFilter]} above for live supplier listings.`,
@@ -739,6 +690,7 @@ const styles = StyleSheet.create({
   aiText: { flexShrink: 1, fontSize: 12, fontFamily: FONTS.bold, color: "#93400D" },
   aiActive: { borderColor: "#FF8936", backgroundColor: "#FFEAD0" },
   grid: { paddingBottom: 40, flexGrow: 1 },
+  placeholders: { flexDirection: "row", justifyContent: "space-between", padding: SPACING.lg },
   emptyState: { alignItems: "center", padding: SPACING.xxl },
   emptyImg: { width: 142, height: 142, borderRadius: 71, marginBottom: SPACING.md },
   emptyTitle: {

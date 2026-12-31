@@ -123,6 +123,11 @@ for (const shopper of shoppers) {
 for (const payload of [{ items: Array(4).fill(shoesItem) }, { cached: "true" }, { fetchedAt: "yesterday" }]) {
   await assert.rejects(customerSearch(shoes, async () => Response.json({ ok: true, items: [], ...payload })), /invalid_response/);
 }
+const namedShoe = { ...shoesItem, title: "Running shoes", originalTitle: "跑步鞋" };
+const namedResponse = originalTitle => customerSearch(shoes, async () =>
+  Response.json({ ok: true, items: [{ ...namedShoe, originalTitle }] }));
+assert.deepEqual((await namedResponse(namedShoe.originalTitle)).sources[0].items[0], namedShoe);
+for (const invalid of [{}, " ", "鞋".repeat(513)]) await assert.rejects(namedResponse(invalid), /invalid_response/);
 const link = { market: "auto", kind: "link", text: shoesItem.url };
 await assert.rejects(customerSearch(link, async () => Response.json({ ok: true, items: [shoesItem, shoesItem] })), /invalid_response/);
 const cachedLink = await customerSearch(link, async () => Response.json({ ok: true, items: [shoesItem], cached: true, fetchedAt }));
@@ -138,6 +143,25 @@ const synthetic = bytes => {
   return "data:image/jpeg;base64," + body.toString("base64");
 };
 const photoRequest = { market: "alibaba", photo: synthetic(64), consent: true };
+// Simulate an unresponsive connection without actually holding the test open.
+const delays = [];
+const stalled = async (_, { signal }) => new Promise((_, reject) => {
+  signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+});
+const originalTimeout = globalThis.setTimeout;
+try {
+  globalThis.setTimeout = (fn, ms) => {
+    delays.push(ms);
+    return originalTimeout(fn, 0);
+  };
+  await assert.rejects(customerSearch(shoes, stalled), /search_timeout/);
+  await assert.rejects(customerSearch(link, stalled), /search_timeout/);
+  await assert.rejects(searchCustomerPhoto(photoRequest, endpoint, undefined, stalled), /search_timeout/);
+  await assert.rejects(availableCustomerPhotoMarkets(endpoint, undefined, stalled), /search_timeout/);
+} finally {
+  globalThis.setTimeout = originalTimeout;
+}
+assert.deepEqual(delays, [24_000, 24_000, 36_000, 12_000]);
 const photoPosts = [];
 const reply = (data, status = 200) => async (url, init) => {
   checkRequest(url, init);
@@ -248,3 +272,37 @@ assert.match(camera, /onPress=.*onSearch\(\{ photo: data, market, consent: true 
 assert.match(studio, /request.current !== controller/);
 assert.match(studio, /busy && !keyword/);
 console.log("Verified per-market results, cancellation, late responses, timeout and shared shopper search UI.");
+
+const { createSearchMemory } = await import("../src/lib/unifiedSearch.ts");
+let time = Date.parse("2026-12-31T08:00:00Z");
+const memory = createSearchMemory(() => time);
+const instant = { ...local1688, state: "results", items: [shoesItem], cached: false, fetchedAt: new Date(time).toISOString() };
+const save = (key, src = instant, kind = "text") => memory.save(key, { kind, sources: [src] });
+save("  Running  Shoes  ");
+save("bags");
+assert.equal(memory.read("running shoes", "1688").sources[0].cached, true);
+assert.equal(memory.read("Running shoes", "1688").sources[0].items[0], shoesItem);
+assert.equal(memory.read("running shoes", "alibaba"), null);
+assert.equal(memory.read("running shoes", "auto").sources.length, 1);
+assert.equal(memory.read("running shoe", "auto"), null);
+assert.equal(createSearchMemory().read("bags","auto"), null);
+save("photo", instant, "photo");
+save("url", instant, "link");
+save("empty", { ...instant, items: [] });
+save("expired", { ...instant, fetchedAt: new Date(time - 4 * 3600000).toISOString() });
+for (const key of ["photo","url","empty","expired"]) assert.equal(memory.read(key, "auto"), null);
+save("near expiry", { ...instant, fetchedAt: new Date(time - 4 * 3600000 + 1000).toISOString() });
+assert.ok(memory.read("near expiry", "auto"));
+time += 60000;
+assert.equal(memory.read("near expiry", "auto"), null);
+save("running shoes", { ...instant, market:"alibaba" });
+assert.equal(memory.read("running shoes", "auto").sources.length, 2);
+memory.update("running shoes", { ...instant, items: [{...shoesItem, minimum: 12}] });
+assert.equal(memory.read("running shoes","1688").sources[0].items[0].minimum,12);
+time += 14 * 60000;
+assert.equal(memory.read("running shoes","1688"),null);
+assert.equal(memory.read("running shoes","auto").sources.length,1);
+for (let i=0; i<24; i++) save("item "+i);
+assert.equal(memory.read("running shoes","auto"),null);
+assert.ok(memory.read("item 0","auto"));
+console.log("Verified account-local keyword cache, distinct sources, expiry, detail updates, eviction, and no photo or link reuse.");

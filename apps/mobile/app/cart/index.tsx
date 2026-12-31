@@ -29,7 +29,8 @@ import { reviewBasket } from "@/lib/basketReview";
 import { BasketFigures, BasketReviewSheet, DeliveryPicker } from "@/components/cart/BasketReview";
 import type { CartItem as CartLine, Locale, Marketplace } from "@/types";
 import { moqOrderRules, describeMoq } from "@/lib/moqIngest";
-import { isMarketProduct, marketCartIssue, marketLineIssue, marketQuantity, MAX_MARKET_QUANTITY } from "@/lib/listingCart";
+import { displayUnit, isMarketProduct, marketCartIssue, marketLineIssue, marketQuantity, MAX_MARKET_QUANTITY } from "@/lib/listingCart";
+import { useEnglishCartItems } from "@/lib/useEnglishListings";
 import { validateCartItem } from "@/lib/cartValidation";
 import { RouteErrorBoundary } from "@/components/ui/ErrorBoundary";
 
@@ -59,8 +60,9 @@ function marketControls(item: CartLine, locale: Locale) {
   const issue = marketCartIssue(item, locale);
   const notes: string[] = [];
   if (minimum !== null) {
-    const floor = (locale === "so" ? "Dalabka ugu yar " : "Minimum order ") + minimum + " " + unit;
-    const multiple = (locale === "so" ? "ku dar " : "increments of ") + step + " " + unit;
+    const so = locale === "so";
+    const floor = (so ? "Dalabka ugu yar " : "Minimum order ") + minimum + " " + displayUnit(unit, minimum, so);
+    const multiple = (so ? "ku dar " : "increments of ") + step + " " + displayUnit(unit, step, so);
     notes.push(step > 1 ? floor + " · " + multiple : floor);
   }
   const usable = (n: number) => minimum !== null && Number.isSafeInteger(n) && n >= first &&
@@ -96,7 +98,8 @@ function CartScreenContent() {
   const router = useRouter();
   const user = useAuthStore((s) => s.user);
   const { t, locale } = useI18n();
-  const items = useCartStore((s) => s.items);
+  const savedItems = useCartStore((s) => s.items);
+  const items = useEnglishCartItems(savedItems);
   const updateQuantity = useCartStore((s) => s.updateQuantity);
   const removeItem = useCartStore((s) => s.removeItem);
   const getTotal = useCartStore((s) => s.getTotal);

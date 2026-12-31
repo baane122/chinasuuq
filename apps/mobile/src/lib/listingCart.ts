@@ -26,6 +26,18 @@ const unitOf = (value?: string) => {
   return Object.hasOwn(units, name) ? units[name] : "";
 };
 
+// Display only. Supplier keys and order options retain the canonical unit.
+const somaliUnits: Record<string, string> = {
+  units: "xabbo", pcs: "xabbo", pairs: "lammaane", sets: "xirmo", packs: "xirmo", bags: "bac",
+  boxes: "sanduuq", cartons: "kartoon", bottles: "dhalo", sheets: "xaashi", rolls: "duub",
+  bundles: "xirmo", packets: "baakad", cases: "sanduuq", dozens: "darsin", liters: "litir", tons: "tan",
+};
+export function displayUnit(unit: string, quantity: number, somali: boolean) {
+  if (somali && somaliUnits[unit]) return somaliUnits[unit];
+  if (quantity !== 1) return unit;
+  return unit === "boxes" ? "box" : unit.replace(/s$/, "");
+}
+
 export function listingQuantity(item: Pick<Listing, "minimum" | "minimumUnit" | "orderIncrement">) {
   const value = item.minimum;
   const raw = typeof value === "string" ? value.normalize("NFKC").trim().replace(/\s+minimum$/i, "").replace(/^最小起订量/, "起订量") : "";
@@ -75,6 +87,21 @@ const priceTiers = (rows: Listing["priceTiers"]) => {
 export const isMarketProduct = (product: Product) =>
   product.attributes?.chinasuuq_origin === "market-search" || product.id?.startsWith("market:") === true;
 
+// Do not forward catalogue entries or customer-created labels for translation.
+export function marketCartTitle(product: Product) {
+  if (!isMarketProduct(product)) return "";
+  const title = product.title_english || product.title_original;
+  return typeof title === "string" ? title.trim() : "";
+}
+
+export function englishCartItems(items: CartItem[], names: ReadonlyMap<string, string>) {
+  if (!names.size) return items;
+  return items.map(item => {
+    const title = names.get(marketCartTitle(item.product));
+    return title ? { ...item, product: { ...item.product, title_english: title } } : item;
+  });
+}
+
 export function marketQuantity(product: Product) {
   const rule = product.market_order;
   return listingQuantity({ minimum: rule?.minimum ?? null, orderIncrement: rule?.step, minimumUnit: rule?.unit });
@@ -97,7 +124,8 @@ export function marketLineIssue(product: Product, qty: number, locale: Locale): 
     return so ? "Xiriirka alaabta lama xaqiijin." : "Product link could not be verified.";
   if (minimum === null || product.moq !== minimum) return so ? "Hubi tirada ugu yar ee dalabka." : "Check the supplier minimum.";
   if (!count(qty)) return so ? "Geli tiro dhan oo u dhaxaysa 1 iyo 100,000." : "Enter a whole quantity from 1 to 100,000.";
-  if (qty < minimum) return so ? `Ugu yaraan ${minimum} ${unit}` : `Minimum order is ${minimum} ${unit}.`;
+  if (qty < minimum) return so ? `Ugu yaraan ${minimum} ${displayUnit(unit, minimum, so)}`
+    : `Minimum order is ${minimum} ${displayUnit(unit, minimum, so)}.`;
   if (qty % step) return so ? `Ku dalbo tiro ku dhufan ${step}.` : `Order in multiples of ${step}.`;
   if (!marketUnitPrice(product, qty) || !["CNY", "USD"].includes(product.market_order?.currency ?? ""))
     return so ? "Qiimaha alaabta lama xaqiijin." : "Check the unit price.";
@@ -147,7 +175,7 @@ export function listingProduct(item: Listing, fetchedAt?: string | null): Produc
   const image = item.image && /^https:\/\/[a-z0-9.-]+\.(?:alicdn|yiwugo|yiwugou|chinagoods)\.com\//i.test(item.image) ? item.image : null;
   return {
     id: "market:" + item.market + ":" + item.id, marketplace: item.market, source_product_id: item.id,
-    source_url: listingLink(item) ?? "", title_original: title, title_english: title, title_somali: "",
+    source_url: listingLink(item) ?? "", title_original: titleOf(item.originalTitle || item.title), title_english: title, title_somali: "",
     images: image ? [image] : [], category: "", variants: [], stock_status: "unknown",
     attributes: { chinasuuq_origin: "market-search", ...(item.seller ? { supplier: titleOf(item.seller) } : {}) },
     moq: minimum ?? 1, moq_source: minimum ? "regex" : null, moq_confidence: minimum ? 1 : 0,
@@ -170,7 +198,7 @@ export function listingMessage(item: Listing, qty: number | null, locale: Locale
     so ? "Salaan ChinaSuuq, waxaan rabaa inaan dalbado alaabtan." : "Hello ChinaSuuq, I’d like to buy this product.",
     titleOf(item.title).replace(/(?:https?:\/\/|www\.)\S+/gi, "").slice(0, 100),
     name + " · #" + item.id,
-    quantity ? (so ? "Tirada " : "Quantity ") + qty + " " + unit
+    quantity ? (so ? "Tirada " : "Quantity ") + qty + " " + displayUnit(unit, qty, so)
       : (so ? "Fadlan ii xaqiiji tirada ugu yar." : "Please confirm the minimum order."),
     listingLink(item),
     so ? "Fadlan ii xaqiiji qiimaha, kaydka iyo rarista." : "Please confirm the price, stock and shipping.",
