@@ -1,13 +1,13 @@
 {
   "_comment": "Provenance of apps/web/public/app/chinasuuq.apk. Written by `npm run apk:stamp` (apps/web/scripts/stamp-apk.mjs) and enforced by `npm run verify:apk`. sourceDigest covers only the files Metro bundles (apps/mobile/{app,src,assets} + configs), so docs and tooling edits do not force a rebuild.",
   "appVersion": "1.0.0",
-  "androidVersionCode": "9",
-  "easBuildId": "4ff501dc-5b96-418c-a290-707960ec27cf",
-  "gitCommit": "17b5c051f2022a6416cd630d65472c9f24193455",
-  "sha256": "1662453e1535cdb89e55135033aff304a8e305c06897038fc61d74b248db23c4",
-  "bytes": 63416481,
+  "androidVersionCode": "10",
+  "easBuildId": "c344acf1-5e78-49a7-9a8f-53f874a521cd",
+  "gitCommit": "b5fb6d58a0ba1aa9a5e9f20118eb9c05b6e78d36",
+  "sha256": "2866c8eb6e793f4147f71e085365c3eec71cbe0e3ef9b5857ccef6a7cc89dff5",
+  "bytes": 63462801,
   "entries": 1387,
-  "sourceDigest": "7621c5238e3681f50fabcec2604b03a4edfe3bc4ef0f4d47f534b1d20ba798c4",
-  "stampedAt": "2026-12-30T13:56:36.935Z",
+  "sourceDigest": "26a38bc9cf14e9b4fd9d4e73c27f983cef2b35f9df57c1c3df2bf1b6e49d6b12",
+  "stampedAt": "2026-12-31T14:40:37.289Z",
   "reason": null
 }
